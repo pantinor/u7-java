@@ -91,6 +91,15 @@ public class ObjectRenderingTest {
     }
 
     @Test
+    public void ambiguousTreeWallOverlapUsesExultsDiagonalChunkTraversal() {
+        shape(1, 1, 1, 7);
+        shape(2, 1, 4, 5);
+        // Northwest/southeast intervals disagree, so neither object supplies
+        // a strict dependency. The east chunk must follow the west chunk.
+        assertOrdered(object(1, 1023, 2263, 0), object(2, 1024, 2260, 0));
+    }
+
+    @Test
     public void flatGroundDecorationIsDrawnBeforeRaisedObjects() {
         shape(1, 1, 1, 0);
         shape(2, 1, 1, 5);

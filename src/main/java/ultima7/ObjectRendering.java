@@ -40,10 +40,14 @@ public class ObjectRendering {
             }
         }
 
-        // Keep unrelated objects deterministic; this is only a starting order for
-        // the dependency traversal, not a comparator for overlapping 3D objects.
-        infos.sort(Comparator.comparingInt((OrderingInfo info) -> info.ty)
-                .thenComparingInt(info -> info.tx).thenComparingInt(info -> info.object.tz));
+        // Match Exult's paint_map traversal: visit chunks along northeast
+        // diagonals, from west to east on each diagonal. Ambiguous overlaps at a
+        // chunk boundary depend on this starting order (e.g. a tree west of a wall).
+        // Explicit dependencies still take precedence over this traversal.
+        infos.sort(Comparator.comparingInt((OrderingInfo info) -> info.tx / 16 + info.ty / 16)
+                .thenComparingInt(info -> info.tx / 16)
+                .thenComparingInt(info -> info.ty).thenComparingInt(info -> info.tx)
+                .thenComparingInt(info -> info.object.tz));
         List<ObjectEntry> result = new ArrayList<>(infos.size());
         List<OrderingInfo> nonflat = new ArrayList<>();
         for (OrderingInfo info : infos) {
