@@ -54,6 +54,13 @@ public class Constants {
         byte[] tfa = IOUtils.toByteArray(tis);
         byte[] occludes = IOUtils.toByteArray(occis);
 
+        /*
+        XFORM.TBL:    flex file with shape transform tables
+          These are matrix used to transform the color of pixels that are seen
+          through semi-transparent effect (glass, cloud, blood...)
+          table     = 256 new_color (one for each possible color index)
+          new_color = byte  (the new color index to use)        
+        */
         xbb.position(0x80);
         for (int i = 0; i < 20; i++) {
             int offset = read4(xbb);
@@ -78,9 +85,33 @@ public class Constants {
             palettes.add(p);
             pbb.position(pos);
         }
-
+        
+        /*
+        SHAPES.VGA:   flex file with $464 shapes
+        $0..$95     the Game Tiles (floor)
+        $96..$3FF   the Game Shapes
+        $400..$40B  extra shapes (sex/skin/dress variants of Avatar)
+        $40C..$463  empty
+        */
+        
         sbb.position(0x54);
         int numRecords = read4(sbb);
+        
+        /*
+        TFA.DAT:      $400 entries (one for each Game Shape & Tiles)
+        tfa     = $400 triplet
+        triplet = tfa1, tfa2, tfa3
+        tfa1    = byte [b0..1 =?
+                        b2    =animated shape
+                        b3..4 =?
+                        b5..b7=height of shape]
+        tfa2    = byte [b0..b6=?
+                        b7    =is transparent (cannot be selected, cannot place item on it)]
+        tfa3    = byte [b0..b2=X size of the shape - 1  (number of tiles covered)
+                        b3..b5=Y size of the shape - 1  (number of tiles covered)
+                        b6    =is a light source
+                        b7    =contains transparency colors (light,dark,blood)]
+        */
 
         sbb.position(0x80);
         for (int i = 0; i < numRecords; i++) {

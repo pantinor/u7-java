@@ -10,15 +10,17 @@ import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import javax.imageio.ImageIO;
 
 public class MapRender {
 
     private static List<Palette> palettes = new ArrayList<>();
     private static List<Xform> xforms = new ArrayList<>();
-    private static final String STATICDIR = "c://Users//panti/Desktop//ULTIMA7//STATIC//";
-    private static final String GAMEDATDIR = "c://Users//panti/Desktop//ULTIMA7//GAMEDAT//";
+    private static final String STATICDIR = "d://ultima//ULTIMA7//STATIC//";
+    private static final String GAMEDATDIR = "d://ultima//ULTIMA7//GAMEDAT//";
 
     public static void main(String[] args) throws Exception {
 
@@ -88,6 +90,13 @@ public class MapRender {
             }
         }
 
+        /*
+        XFORM.TBL:    flex file with shape transform tables
+          These are matrix used to transform the color of pixels that are seen
+          through semi-transparent effect (glass, cloud, blood...)
+          table     = 256 new_color (one for each possible color index)
+          new_color = byte  (the new color index to use)        
+         */
         xbb.position(0x80);
         for (int i = 0; i < 20; i++) {
             int offset = read4(xbb);
@@ -113,6 +122,28 @@ public class MapRender {
             pbb.position(pos);
         }
 
+        /*
+        SHAPES.VGA:   flex file with $464 shapes
+        $0..$95     the Game Tiles (floor)
+        $96..$3FF   the Game Shapes
+        $400..$40B  extra shapes (sex/skin/dress variants of Avatar)
+        $40C..$463  empty
+         */
+ /*
+        TFA.DAT:      $400 entries (one for each Game Shape & Tiles)
+        tfa     = $400 triplet
+        triplet = tfa1, tfa2, tfa3
+        tfa1    = byte [b0..1 =?
+                        b2    =animated shape
+                        b3..4 =?
+                        b5..b7=height of shape]
+        tfa2    = byte [b0..b6=?
+                        b7    =is transparent (cannot be selected, cannot place item on it)]
+        tfa3    = byte [b0..b2=X size of the shape - 1  (number of tiles covered)
+                        b3..b5=Y size of the shape - 1  (number of tiles covered)
+                        b6    =is a light source
+                        b7    =contains transparency colors (light,dark,blood)]
+         */
         sbb.position(0x54);
         int numRecords = read4(sbb);
 
@@ -136,37 +167,41 @@ public class MapRender {
             rec.dims[2] = rec.tfa[0] >> 5;
         }
 
+        Map<Integer, Integer> shapeTypeCounts = new HashMap<>();
+        for (int i = 0; i < 15; i++) {
+            shapeTypeCounts.put(i, 0);
+        }
+
         for (Record rec : records) {
             sbb.position(rec.offset);
             sbb.get(rec.data);
             rec.set();
-            System.out.println(rec);
+            //System.out.println(rec);
+            int count = shapeTypeCounts.get(rec.shapeType());
+            shapeTypeCounts.put(rec.shapeType(), count + 1);
         }
 
-        if (true) {
-            return;
+        for (int i = 0; i < 15; i++) {
+            System.out.printf("Shape Type [%d] count [%d]\n", i, shapeTypeCounts.get(i));
+            if (shapeTypeCounts.get(i) > 0) {
+                packAtlasIndexFrames("shape-types-" + i, i, records, 512, 4000);
+            }
         }
 
-        TexturePacker.Settings settings = new TexturePacker.Settings();
-        settings.minWidth = 8;
-        settings.minHeight = 8;
-        settings.maxWidth = 512;
-        settings.maxHeight = 2056;
-        settings.paddingX = 0;
-        settings.paddingY = 0;
-        settings.fast = true;
-        settings.pot = false;
-        settings.grid = true;
-        settings.edgePadding = false;
-        settings.bleed = false;
-        settings.debug = false;
-        settings.alias = false;
-
+//        packAtlas("friendlies", 13, records, 2000, 4000);
+//        packAtlas("enemies", 12, records, 2000, 4000);
+//        packAtlas("scenery-base", 0, 0, 149, records, 512, 4000);
+//        packAtlas("scenery-extra", 0, 150, 1024, records, 2000, 4000);
+//        packAtlas("container", 6, records, 1000, 4000);
+//        packAtlas("buildings", 14, records, 2000, 4000);
+//        packAtlasIndexFrames("friendlies-index", 13, records, 512, 4000);
+//        packAtlasIndexFrames("enemies-index", 12, records, 512, 4000);
 //        packAtlas(0, 149, "base-tiles", records, settings);
 //        packAtlas(150, 300, "shape-tiles-1", records, settings);
 //        packAtlas(301, 600, "shape-tiles-2", records, settings);
-        packAtlas(410, 420, "shape-tiles-1", records, settings);
+//        packAtlas(410, 420, "shape-tiles-1", records, settings);
 //        packAtlas(900, 1024, "shape-tiles-4", records, settings);
+
         if (true) {
             return;
         }
@@ -182,10 +217,6 @@ public class MapRender {
             }
         }
         ImageIO.write(mapImage, "PNG", new File("target/regions-nw.png"));
-
-        if (true) {
-            return;
-        }
 
         for (int yy = 0, y = 0; yy < 6; yy++, y++) {
             for (int xx = 6, x = 0; xx < 12; xx++, x++) {
@@ -363,11 +394,12 @@ public class MapRender {
 
         @Override
         public String toString() {
-            //return String.format("Record %d offset [%d] len [%d] %s shapeSize [%d] offset count [%d] frames [%s] hgt [%d]",
-            //        this.num, this.offset, this.len, isRawChunkBits() ? "RAW" : "SHP", shapeSize(), offsetCount(), frames != null ? frames.length : this.len / 8 * 8, dims[2]);
-
-            return String.format("Record %d [%s] isField [%s] isAnimated [%s] isSolid [%s] is Water [%s] isDoor [%s] isLightSource [%s] frames[%d]",
-                    this.num, isRawChunkBits() ? "RAW" : "SHP", isField(), isAnimated(), isSolid(), isWater(), isDoor(), isLightSource(), frames != null ? frames.length : this.len / 8 * 8);
+            return String.format("Record %d [%s] type [%d] frames[%d] width [%d] height [%d]",
+                    this.num, isRawChunkBits() ? "RAW" : "SHP", shapeType(),
+                    frames != null ? frames.length : this.len / 8 * 8,
+                    frames != null && frames.length > 0 ? frames[0].width : 0,
+                    frames != null && frames.length > 0 ? frames[0].height : 0
+            );
         }
 
         void set() {
@@ -536,6 +568,10 @@ public class MapRender {
 
         boolean isTranslucent() {
             return (tfa[2] & (1 << 7)) != 0;
+        }
+
+        int shapeType() {
+            return (tfa[1] & 0x0F);
         }
 
     }
@@ -798,16 +834,134 @@ public class MapRender {
                 | (bb.get(idx + 1) & 0xff) << 8;
     }
 
-    private static void packAtlas(int start, int end, String atlasName, List<Record> records, TexturePacker.Settings settings) {
+    private static void packAtlas(String atlasName, int shapeType, int start, int end, List<Record> records, int maxWidth, int maxHeight) {
+
+        TexturePacker.Settings settings = new TexturePacker.Settings();
+        settings.minWidth = 8;
+        settings.minHeight = 8;
+        settings.maxWidth = maxWidth;
+        settings.maxHeight = maxHeight;
+        settings.paddingX = 0;
+        settings.paddingY = 0;
+        settings.fast = true;
+        settings.pot = false;
+        settings.grid = true;
+        settings.edgePadding = false;
+        settings.bleed = false;
+        settings.debug = false;
+        settings.alias = false;
+
         TexturePacker tp = new TexturePacker(settings);
         for (Record rec : records) {
+            if (rec.shapeType() != shapeType) {
+                continue;
+            }
             if (rec.num < start || rec.num > end) {
                 continue;
             }
             System.out.printf("Packing images for %d\n", rec.num);
             for (Frame f : rec.frames) {
-                String name = String.format("shape-%d_%d", rec.num, f.number);
+                if (f.width < 1 || f.height < 1) {
+                    continue;
+                }
+                boolean hasData = false;
+                for (int i = 0; i < f.pixels.capacity(); i++) {
+                    if (f.pixels.array()[i] != 0) {
+                        hasData = true;
+                    }
+                }
+                if (!hasData) {
+                    continue;
+                }
+                String name = String.format("%s-%d_%d", atlasName, rec.num, f.number);
                 tp.addImage(f.bi, name);
+            }
+        }
+        tp.pack(new File("target/"), atlasName);
+    }
+
+    private static void packAtlas(String atlasName, int shapeType, List<Record> records, int maxWidth, int maxHeight) {
+
+        TexturePacker.Settings settings = new TexturePacker.Settings();
+        settings.minWidth = 8;
+        settings.minHeight = 8;
+        settings.maxWidth = maxWidth;
+        settings.maxHeight = maxHeight;
+        settings.paddingX = 0;
+        settings.paddingY = 0;
+        settings.fast = true;
+        settings.pot = false;
+        settings.grid = true;
+        settings.edgePadding = false;
+        settings.bleed = false;
+        settings.debug = false;
+        settings.alias = false;
+
+        TexturePacker tp = new TexturePacker(settings);
+        for (Record rec : records) {
+            if (rec.shapeType() != shapeType) {
+                continue;
+            }
+            System.out.printf("Packing images for %d\n", rec.num);
+            for (Frame f : rec.frames) {
+                if (f.width < 1 || f.height < 1) {
+                    continue;
+                }
+                boolean hasData = false;
+                for (int i = 0; i < f.pixels.capacity(); i++) {
+                    if (f.pixels.array()[i] != 0) {
+                        hasData = true;
+                    }
+                }
+                if (!hasData) {
+                    continue;
+                }
+                String name = String.format("%s-%d_%d", atlasName, rec.num, f.number);
+                tp.addImage(f.bi, name);
+            }
+        }
+        tp.pack(new File("target/"), atlasName);
+    }
+
+    private static void packAtlasIndexFrames(String atlasName, int shapeType, List<Record> records, int maxWidth, int maxHeight) {
+
+        TexturePacker.Settings settings = new TexturePacker.Settings();
+        settings.minWidth = 8;
+        settings.minHeight = 8;
+        settings.maxWidth = maxWidth;
+        settings.maxHeight = maxHeight;
+        settings.paddingX = 0;
+        settings.paddingY = 0;
+        settings.fast = true;
+        settings.pot = false;
+        settings.grid = true;
+        settings.edgePadding = false;
+        settings.bleed = false;
+        settings.debug = false;
+        settings.alias = false;
+
+        TexturePacker tp = new TexturePacker(settings);
+        for (Record rec : records) {
+            if (rec.shapeType() != shapeType) {
+                continue;
+            }
+            //System.out.printf("Packing images for %d\n", rec.num);
+            for (Frame f : rec.frames) {
+                if (f.width < 1 || f.height < 1) {
+                    continue;
+                }
+                boolean hasData = false;
+                for (int i = 0; i < f.pixels.capacity(); i++) {
+                    if (f.pixels.array()[i] != 0) {
+                        hasData = true;
+                    }
+                }
+                if (!hasData) {
+                    continue;
+                }
+                String name = String.format("%s-%d_%d", atlasName, rec.num, f.number);
+                tp.addImage(f.bi, name);
+                break;
             }
         }
         tp.pack(new File("target/"), atlasName);
