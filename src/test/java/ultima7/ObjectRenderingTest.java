@@ -69,6 +69,22 @@ public class ObjectRenderingTest {
     }
 
     @Test
+    public void northWallDoesNotCoverTheBodyPosedInFrontOfIt() {
+        shape(1, 4, 1, 5);
+        shape(2, 3, 4, 1);
+        // Body 414/frame 26 at Trinsic overlaps the back wall's footprint,
+        // but its anchor is two tiles farther south and must remain visible.
+        assertOrdered(object(1, 1068, 2180, 0), object(2, 1066, 2182, 0));
+    }
+
+    @Test
+    public void tallerObjectCanStillCoverSmallerObjectAtTheSameAnchor() {
+        shape(1, 1, 1, 1);
+        shape(2, 1, 1, 5);
+        assertOrdered(object(1, 10, 10, 0), object(2, 10, 10, 0));
+    }
+
+    @Test
     public void dependenciesCrossChunkAndRegionBoundaries() {
         shape(1, 1, 1, 4);
         assertOrdered(object(1, 255, 255, 0), object(1, 256, 256, 0));

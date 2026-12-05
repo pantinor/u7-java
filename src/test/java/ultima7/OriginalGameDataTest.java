@@ -155,20 +155,6 @@ public class OriginalGameDataTest {
             Rectangle view = new Rectangle(1044 * 8, 2175 * 8, 50 * 8, 48 * 8);
             long start = System.nanoTime();
             List<ObjectEntry> ordered = ObjectRendering.orderObjects(objects, 0, view);
-            if (Boolean.getBoolean("ultima7.traceRendering")) {
-                for (int i = 0; i < ordered.size(); i++) {
-                    ObjectEntry object = ordered.get(i);
-                    int ox = object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx;
-                    int oy = object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty;
-                    if (ox >= 1058 && ox <= 1076 && oy >= 2180 && oy <= 2192) {
-                        Record record = Constants.RECORDS.get(object.shapeIndex);
-                        System.out.printf("TRACE %d shape=%d %s frame=%d tile=%d,%d,%d dims=%s extents=%s deps=%s%n", i,
-                                object.shapeIndex, Shapes.SHAPE_NAMES.get(object.shapeIndex), object.frameIndex, ox, oy, object.tz,
-                                java.util.Arrays.toString(record.dims), ObjectRendering.frameFor(object, 0),
-                                object.dependents.stream().map(e -> e.shapeIndex + ":" + e.tx + "," + e.ty + "," + e.tz).collect(java.util.stream.Collectors.joining(";")));
-                    }
-                }
-            }
             System.out.printf("Trinsic: %d visible objects ordered in %.2f ms%n", ordered.size(), (System.nanoTime() - start) / 1e6);
             for (int i = 0; i < ordered.size(); i++) {
                 ObjectEntry object = ordered.get(i);
@@ -186,6 +172,10 @@ public class OriginalGameDataTest {
             assertTrue(table >= 0 && tree >= 0 && shovel >= 0 && wall >= 0, "Expected objects from the Trinsic scene");
             assertTrue(table < tree, "Tree canopy must cover the table behind it");
             assertTrue(shovel < wall, "Wall must cover the shovel behind it");
+            int redFigure = findObject(ordered, 414, 1066, 2182);
+            int backWall = findObject(ordered, 355, 1068, 2180);
+            assertTrue(redFigure >= 0 && backWall >= 0, "Expected red body and back wall");
+            assertTrue(backWall < redFigure, "Red figure must remain visible in front of the north wall");
             Constants.Palette palette = new Constants.Palette(0, Constants.readFlex(read(root.resolve("PALETTES.FLX"))).get(0));
             BufferedImage preview = new BufferedImage((int) view.width, (int) view.height, BufferedImage.TYPE_INT_ARGB);
             for (Chunk[] row : region.chunks) {
@@ -215,6 +205,23 @@ public class OriginalGameDataTest {
             }
             Path output = Path.of("target", "trinsic-order.png");
             ImageIO.write(preview, "png", output.toFile());
+            ObjectEntry figure = ordered.get(redFigure);
+            Frame figureFrame = ObjectRendering.frameFor(figure, 0);
+            int figureX = (1066 + 1) * 8 - 1 - figureFrame.xleft - (int) view.x;
+            int figureY = (2182 + 1) * 8 - 1 - figureFrame.yabove - (int) view.y;
+            int visibleHeadPixels = 0;
+            for (int y = 0; y < figureFrame.height / 3; y++) {
+                for (int x = 0; x < figureFrame.width; x++) {
+                    int index = figureFrame.pixels.get(y * figureFrame.width + x) & 255;
+                    if (index != Constants.TRANSPARENT_INDEX) {
+                        int expected = (palette.rgb(index) >>> 8) | 0xff000000;
+                        assertEquals(preview.getRGB(figureX + x, figureY + y), expected,
+                                "Red figure's head must not be overwritten by the back wall");
+                        visibleHeadPixels++;
+                    }
+                }
+            }
+            assertTrue(visibleHeadPixels > 0);
             assertFalse(ordered.isEmpty());
         } finally {
             Constants.RECORDS.clear();

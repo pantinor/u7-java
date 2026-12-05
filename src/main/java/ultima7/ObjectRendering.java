@@ -151,8 +151,16 @@ public class ObjectRendering {
             if (a.zsize == 0 || b.zsize == 0) {
                 return Integer.compare(a.zsize, b.zsize);
             }
-            if (a.object.tz == b.object.tz && a.zsize - b.zsize > 1) {
-                return 1;
+            if (a.object.tz == b.object.tz) {
+                // A taller sprite wins this tie only when its anchor is also
+                // southeast. Height alone must not pull
+                // a north wall over a foreground body whose footprint overlaps it.
+                if (a.zsize - b.zsize > 1 && a.tx >= b.tx && a.ty >= b.ty) {
+                    return 1;
+                }
+                if (b.zsize - a.zsize > 1 && b.tx >= a.tx && b.ty >= a.ty) {
+                    return -1;
+                }
             }
         }
         if (x >= 0 && y >= 0 && z >= 0) {
