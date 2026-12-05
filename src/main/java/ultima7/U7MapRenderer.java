@@ -2,6 +2,8 @@ package ultima7;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.OrthographicCamera;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
@@ -11,6 +13,8 @@ import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.Disposable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import ultima7.Constants.Chunk;
 import ultima7.Constants.Frame;
 import static ultima7.Constants.MAP_TILE_HEIGHT;
@@ -31,6 +35,18 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     private final Batch batch;
     private final Rectangle viewBounds;
     private final int spriteMargin;
+    private IndexedSurface indexedSurface;
+    private final Map<Frame, ResolvedSprite> resolvedSprites = new IdentityHashMap<>();
+
+    private static class ResolvedSprite {
+        final Pixmap pixels;
+        final TextureRegion region;
+
+        ResolvedSprite(Frame frame) {
+            pixels = new Pixmap(frame.width, frame.height, Pixmap.Format.RGBA8888);
+            region = new TextureRegion(new Texture(pixels));
+        }
+    }
 
     public U7MapRenderer(Region[][] map, float unitScale) {
         this(map, unitScale, new SpriteBatch());
@@ -76,6 +92,16 @@ public class U7MapRenderer implements MapRenderer, Disposable {
 
             this.stateTime += Gdx.graphics.getDeltaTime() / 1;
 
+            Rectangle worldView = new Rectangle(viewBounds.x / unitScale,
+                    MAP_TILE_HEIGHT * TILE_DIM - (viewBounds.y + viewBounds.height) / unitScale,
+                    viewBounds.width / unitScale, viewBounds.height / unitScale);
+            int surfaceWidth = (int) Math.ceil(worldView.width) + 2;
+            int surfaceHeight = (int) Math.ceil(worldView.height) + 2;
+            if (indexedSurface == null || indexedSurface.width != surfaceWidth || indexedSurface.height != surfaceHeight) {
+                indexedSurface = new IndexedSurface(surfaceWidth, surfaceHeight, Constants.xforms);
+            }
+            indexedSurface.reset((int) Math.floor(worldView.x), (int) Math.floor(worldView.y));
+
             int layerWidth = MAP_TILE_WIDTH;
             int layerHeight = MAP_TILE_HEIGHT;
 
@@ -114,6 +140,8 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                         Shape nearby = chunk.shapes[15 - cy][cx == 0 ? cx + 1 : cx - 1];
                         Record ground = RECORDS.get(nearby.shapeIndex);
                         if (ground.isRawChunkBits() && ground.frames.length > 0) {
+                            indexedSurface.draw(ground.frames[nearby.frameIndex], col * TILE_DIM,
+                                    (MAP_TILE_HEIGHT - row - 1) * TILE_DIM, false);
                             batch.draw(ground.frames[nearby.frameIndex].texture, x, y, dim, dim);
                         }
                         x += layerTileWidth;
@@ -121,6 +149,8 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                     }
 
                     TextureRegion tr = rec.frames[shape.frameIndex].texture;
+                    indexedSurface.draw(rec.frames[shape.frameIndex], col * TILE_DIM,
+                            (MAP_TILE_HEIGHT - row - 1) * TILE_DIM, false);
                     batch.draw(tr, x, y, dim, dim);
 
                     x += layerTileWidth;
@@ -128,9 +158,6 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                 y -= layerTileHeight;
             }
 
-            Rectangle worldView = new Rectangle(viewBounds.x / unitScale,
-                    MAP_TILE_HEIGHT * TILE_DIM - (viewBounds.y + viewBounds.height) / unitScale,
-                    viewBounds.width / unitScale, viewBounds.height / unitScale);
             List<ObjectEntry> candidates = new ArrayList<>();
             int firstChunkX = Math.max(0, (int) Math.floor(worldView.x / 128) - spriteMargin);
             int lastChunkX = Math.min(191, (int) Math.floor((worldView.x + worldView.width) / 128) + spriteMargin);
@@ -179,6 +206,20 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         float rx = (hotspotX - frame.xleft) * unitScale;
         float ry = (MAP_TILE_HEIGHT * TILE_DIM - hotspotY - frame.ybelow - 1) * unitScale;
 
+        int worldX = hotspotX - frame.xleft;
+        int worldY = hotspotY - frame.yabove;
+        indexedSurface.draw(frame, worldX, worldY, rec.isTranslucent());
+        if (rec.isTranslucent() && frame.hasTranslucentPixels()) {
+            ResolvedSprite resolved = resolvedSprites.computeIfAbsent(frame, ResolvedSprite::new);
+            // A frame can be used by several windows with different backgrounds.
+            // Flush queued draws before changing its resolved texture.
+            batch.flush();
+            indexedSurface.copySpriteColors(frame, worldX, worldY, Constants.palettes.get(Constants.PALETTE_DAY),
+                    resolved.pixels.getPixels());
+            resolved.region.getTexture().draw(resolved.pixels, 0, 0);
+            tr = resolved.region;
+        }
+
         batch.draw(tr, rx, ry, frame.width * unitScale, frame.height * unitScale);
     }
 
@@ -198,6 +239,11 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     @Override
     public void dispose() {
         batch.dispose();
+        for (ResolvedSprite sprite : resolvedSprites.values()) {
+            sprite.region.getTexture().dispose();
+            sprite.pixels.dispose();
+        }
+        resolvedSprites.clear();
     }
 
 }

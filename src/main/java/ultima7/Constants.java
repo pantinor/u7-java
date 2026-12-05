@@ -411,6 +411,16 @@ public class Constants {
         TextureRegion texture;
         ByteBuffer pixels;
 
+        boolean hasTranslucentPixels() {
+            for (int i = 0; i < pixels.capacity(); i++) {
+                int color = pixels.get(i) & 255;
+                if (color >= IndexedSurface.FIRST_TRANSLUCENT && color < TRANSPARENT_INDEX) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         public Frame(int number, int xright, int xleft, int yabove, int ybelow) {
             this.xright = xright;
             this.xleft = xleft;
@@ -620,7 +630,8 @@ public class Constants {
 
                 this.frames[f].texture = new TextureRegion(new Texture(this.frames[f].bi));
 
-                this.frames[f].pixels = null;
+                // Retain palette indices: XFORM.TBL maps the background's index,
+                // which cannot be recovered reliably from an RGBA texture.
             }
 
             if (this.isAnimated() && frames.length > 0) {

@@ -99,57 +99,13 @@ public class OriginalGameDataTest {
                 }
                 Constants.RECORDS.add(record);
             }
-            Region region = new Region(100); // Trinsic: region [8][4], U7IFIX64 / U7IREG64.
-            ByteBuffer map = read(root.resolve("U7MAP"));
-            ByteBuffer chunks = read(root.resolve("U7CHUNKS"));
-            for (int cy = 0; cy < 16; cy++) {
-                for (int cx = 0; cx < 16; cx++) {
-                    int id = Constants.read2(map, 100 * 512 + (cy * 16 + cx) * 2);
-                    Shape[][] tiles = new Shape[16][16];
-                    Chunk chunk = new Chunk(4, 8, cx, cy, id, tiles);
-                    region.chunks[cy][cx] = chunk;
-                    for (int ty = 0; ty < 16; ty++) {
-                        for (int tx = 0; tx < 16; tx++) {
-                            int packed = Constants.read2(chunks, id * 512 + (ty * 16 + tx) * 2);
-                            Shape shape = new Shape(packed & 1023, (packed >> 10) & 31);
-                            tiles[ty][tx] = shape;
-                            Record record = Constants.RECORDS.get(shape.shapeIndex);
-                            if (!record.isRawChunkBits()) {
-                                ObjectEntry object = new ObjectEntry();
-                                object.shapeIndex = shape.shapeIndex;
-                                object.frameIndex = shape.frameIndex;
-                                object.tx = tx;
-                                object.ty = ty;
-                                object.currentChunk = chunk;
-                                object.frame = record.frames[shape.frameIndex];
-                                chunk.objects.add(object);
-                            }
-                        }
-                    }
-                }
-            }
-            Path savedObjects = root.resolveSibling("GAMEDAT").resolve("U7IREG64");
-            if (!Files.exists(savedObjects)) {
-                throw new SkipException("Trinsic scene check requires GAMEDAT/U7IREG64");
-            }
-            Constants.readIRegObjects(region, read(savedObjects));
-            List<byte[]> fixed = Constants.readFlex(read(root.resolve("U7IFIX64")));
-            for (int i = 0; i < fixed.size(); i++) {
-                if (fixed.get(i) == null) {
-                    continue;
-                }
-                Constants.ObjectEntries entries = new Constants.ObjectEntries(i, 0, fixed.get(i).length, fixed.get(i), true);
-                entries.set();
-                Chunk chunk = region.chunks[i / 16][i % 16];
-                for (ObjectEntry object : entries.entries) {
-                    object.currentChunk = chunk;
-                    chunk.objects.add(object);
-                }
-            }
+            List<Region> regions = java.util.Arrays.asList(loadRegion(root, 99), loadRegion(root, 100));
             List<ObjectEntry> objects = new ArrayList<>();
-            for (Chunk[] row : region.chunks) {
-                for (Chunk chunk : row) {
-                    objects.addAll(chunk.objects);
+            for (Region region : regions) {
+                for (Chunk[] row : region.chunks) {
+                    for (Chunk chunk : row) {
+                        objects.addAll(chunk.objects);
+                    }
                 }
             }
             Rectangle view = new Rectangle(1044 * 8, 2175 * 8, 50 * 8, 48 * 8);
@@ -177,32 +133,8 @@ public class OriginalGameDataTest {
             assertTrue(redFigure >= 0 && backWall >= 0, "Expected red body and back wall");
             assertTrue(backWall < redFigure, "Red figure must remain visible in front of the north wall");
             Constants.Palette palette = new Constants.Palette(0, Constants.readFlex(read(root.resolve("PALETTES.FLX"))).get(0));
-            BufferedImage preview = new BufferedImage((int) view.width, (int) view.height, BufferedImage.TYPE_INT_ARGB);
-            for (Chunk[] row : region.chunks) {
-                for (Chunk chunk : row) {
-                    for (int y = 0; y < 16; y++) {
-                        for (int x = 0; x < 16; x++) {
-                            Shape tile = chunk.shapes[y][x];
-                            Record record = Constants.RECORDS.get(tile.shapeIndex);
-                            if (!record.isRawChunkBits()) {
-                                tile = chunk.shapes[y][x == 0 ? 1 : x - 1];
-                                record = Constants.RECORDS.get(tile.shapeIndex);
-                            }
-                            if (record.isRawChunkBits()) {
-                                blit(preview, record.frames[tile.frameIndex], palette,
-                                        (1024 + chunk.cx * 16 + x) * 8, (2048 + chunk.cy * 16 + y) * 8, view);
-                            }
-                        }
-                    }
-                }
-            }
-            for (ObjectEntry object : ordered) {
-                Frame frame = ObjectRendering.frameFor(object, 0);
-                int x = object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx;
-                int y = object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty;
-                blit(preview, frame, palette, (x + 1) * 8 - 1 - 4 * object.tz - frame.xleft,
-                        (y + 1) * 8 - 1 - 4 * object.tz - frame.yabove, view);
-            }
+            List<Constants.Xform> transforms = readTransforms(root);
+            BufferedImage preview = renderScene(regions, ordered, palette, view, transforms, true);
             Path output = Path.of("target", "trinsic-order.png");
             ImageIO.write(preview, "png", output.toFile());
             ObjectEntry figure = ordered.get(redFigure);
@@ -222,6 +154,8 @@ public class OriginalGameDataTest {
                 }
             }
             assertTrue(visibleHeadPixels > 0);
+            verifyStainedGlass(regions, objects, palette, transforms);
+            verifyBoundaryTree(regions, objects, palette, transforms);
             assertFalse(ordered.isEmpty());
         } finally {
             Constants.RECORDS.clear();
@@ -229,18 +163,163 @@ public class OriginalGameDataTest {
         }
     }
 
-    private static void blit(BufferedImage target, Frame frame, Constants.Palette palette, int worldX, int worldY, Rectangle view) {
-        int left = worldX - (int) view.x;
-        int top = worldY - (int) view.y;
-        for (int y = Math.max(0, -top); y < frame.height && top + y < target.getHeight(); y++) {
-            for (int x = Math.max(0, -left); x < frame.width && left + x < target.getWidth(); x++) {
-                int index = frame.pixels.get(y * frame.width + x) & 255;
-                if (index != Constants.TRANSPARENT_INDEX) {
-                    int rgba = palette.rgb(index);
-                    target.setRGB(left + x, top + y, (rgba >>> 8) | 0xff000000);
+    private static Region loadRegion(Path root, int regionId) throws Exception {
+    Region region = new Region(regionId);
+    ByteBuffer map = read(root.resolve("U7MAP"));
+    ByteBuffer chunks = read(root.resolve("U7CHUNKS"));
+    for (int cy = 0; cy < 16; cy++) {
+        for (int cx = 0; cx < 16; cx++) {
+            int id = Constants.read2(map, regionId * 512 + (cy * 16 + cx) * 2);
+            Shape[][] tiles = new Shape[16][16];
+            Chunk chunk = new Chunk(regionId % 12, regionId / 12, cx, cy, id, tiles);
+            region.chunks[cy][cx] = chunk;
+            for (int ty = 0; ty < 16; ty++) {
+                for (int tx = 0; tx < 16; tx++) {
+                    int packed = Constants.read2(chunks, id * 512 + (ty * 16 + tx) * 2);
+                    Shape shape = new Shape(packed & 1023, (packed >> 10) & 31);
+                    tiles[ty][tx] = shape;
+                    Record record = Constants.RECORDS.get(shape.shapeIndex);
+                    if (!record.isRawChunkBits()) {
+                        ObjectEntry object = new ObjectEntry();
+                        object.shapeIndex = shape.shapeIndex;
+                        object.frameIndex = shape.frameIndex;
+                        object.tx = tx;
+                        object.ty = ty;
+                        object.currentChunk = chunk;
+                        object.frame = record.frames[shape.frameIndex];
+                        chunk.objects.add(object);
+                    }
                 }
             }
         }
+    }
+    Path savedObjects = root.resolveSibling("GAMEDAT").resolve(String.format("U7IREG%02X", regionId));
+    if (!Files.exists(savedObjects)) {
+        throw new SkipException("Scene check requires region save data");
+    }
+    Constants.readIRegObjects(region, read(savedObjects));
+    List<byte[]> fixed = Constants.readFlex(read(root.resolve(String.format("U7IFIX%02X", regionId))));
+    for (int i = 0; i < fixed.size(); i++) {
+        if (fixed.get(i) == null) {
+            continue;
+        }
+        Constants.ObjectEntries entries = new Constants.ObjectEntries(i, 0, fixed.get(i).length, fixed.get(i), true);
+        entries.set();
+        Chunk chunk = region.chunks[i / 16][i % 16];
+        for (ObjectEntry object : entries.entries) {
+            object.currentChunk = chunk;
+            chunk.objects.add(object);
+        }
+    }
+        return region;
+    }
+
+    private static List<Constants.Xform> readTransforms(Path root) throws Exception {
+        List<Constants.Xform> transforms = new ArrayList<>();
+        List<byte[]> entries = Constants.readFlex(read(root.resolve("XFORM.TBL")));
+        for (int i = 0; i < entries.size(); i++) {
+            Constants.Xform transform = null;
+            if (entries.get(i) != null) {
+                transform = new Constants.Xform(i);
+                System.arraycopy(entries.get(i), 0, transform.outputIndices, 0, 256);
+            }
+            transforms.add(transform);
+        }
+        return transforms;
+    }
+
+    private static BufferedImage renderScene(List<Region> regions, List<ObjectEntry> ordered, Constants.Palette palette,
+            Rectangle view, List<Constants.Xform> transforms, boolean useTranslucency) {
+        IndexedSurface surface = new IndexedSurface((int) view.width, (int) view.height, transforms);
+        surface.reset((int) view.x, (int) view.y);
+        for (Region region : regions) {
+        for (Chunk[] row : region.chunks) {
+            for (Chunk chunk : row) {
+                for (int y = 0; y < 16; y++) {
+                    for (int x = 0; x < 16; x++) {
+                        Shape tile = chunk.shapes[y][x];
+                        Record record = Constants.RECORDS.get(tile.shapeIndex);
+                        if (!record.isRawChunkBits()) {
+                            tile = chunk.shapes[y][x == 0 ? 1 : x - 1];
+                            record = Constants.RECORDS.get(tile.shapeIndex);
+                        }
+                        if (record.isRawChunkBits()) {
+                            surface.draw(record.frames[tile.frameIndex],
+                                    (chunk.sx * 256 + chunk.cx * 16 + x) * 8, (chunk.sy * 256 + chunk.cy * 16 + y) * 8, false);
+                        }
+                    }
+                }
+            }
+        }
+        }
+        for (ObjectEntry object : ordered) {
+            Frame frame = ObjectRendering.frameFor(object, 0);
+            int x = object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx;
+            int y = object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty;
+            surface.draw(frame, (x + 1) * 8 - 1 - 4 * object.tz - frame.xleft,
+                    (y + 1) * 8 - 1 - 4 * object.tz - frame.yabove,
+                    useTranslucency && Constants.RECORDS.get(object.shapeIndex).isTranslucent());
+        }
+        BufferedImage image = new BufferedImage(surface.width, surface.height, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < surface.height; y++) {
+            for (int x = 0; x < surface.width; x++) {
+                int rgba = palette.rgb(surface.pixelAt((int) view.x + x, (int) view.y + y));
+                image.setRGB(x, y, (rgba >>> 8) | 0xff000000);
+            }
+        }
+        return image;
+    }
+
+    private static void verifyStainedGlass(List<Region> regions, List<ObjectEntry> objects, Constants.Palette palette,
+            List<Constants.Xform> transforms) throws Exception {
+        Rectangle view = new Rectangle(1014 * 8, 2207 * 8, 48 * 8, 44 * 8);
+        List<ObjectEntry> ordered = ObjectRendering.orderObjects(objects, 0, view);
+        int windowCount = 0;
+        java.util.Set<Integer> specialColors = new java.util.HashSet<>();
+        for (ObjectEntry object : ordered) {
+            if ((object.shapeIndex == 438 || object.shapeIndex == 732) && object.frameIndex == 4) {
+                Record record = Constants.RECORDS.get(object.shapeIndex);
+                assertTrue(record.isTranslucent());
+                Frame frame = ObjectRendering.frameFor(object, 0);
+                assertTrue(frame.hasTranslucentPixels());
+                for (int i = 0; i < frame.pixels.capacity(); i++) {
+                    int color = frame.pixels.get(i) & 255;
+                    if (color >= 238 && color < 255) {
+                        specialColors.add(color);
+                    }
+                }
+                windowCount++;
+            }
+        }
+        assertTrue(windowCount >= 3, "Expected the chapel's stained-glass windows");
+        assertTrue(specialColors.size() >= 3, "Glass must contain several distinct transform colors");
+        BufferedImage before = renderScene(regions, ordered, palette, view, transforms, false);
+        BufferedImage after = renderScene(regions, ordered, palette, view, transforms, true);
+        int changed = 0;
+        for (int y = 0; y < after.getHeight(); y++) {
+            for (int x = 0; x < after.getWidth(); x++) {
+                if (after.getRGB(x, y) != before.getRGB(x, y)) {
+                    changed++;
+                }
+            }
+        }
+        assertTrue(changed > 0, "Translucent panes must not use ordinary palette colors");
+        ImageIO.write(before, "png", Path.of("target", "stained-glass-before.png").toFile());
+        ImageIO.write(after, "png", Path.of("target", "stained-glass-after.png").toFile());
+        System.out.printf("Chapel: %d glass windows, source transform colors %s, %d corrected pixels%n",
+                windowCount, specialColors, changed);
+    }
+
+    private static void verifyBoundaryTree(List<Region> regions, List<ObjectEntry> objects, Constants.Palette palette,
+            List<Constants.Xform> transforms) throws Exception {
+        Rectangle view = new Rectangle(1008 * 8, 2245 * 8, 36 * 8, 32 * 8);
+        List<ObjectEntry> ordered = ObjectRendering.orderObjects(objects, 0, view);
+        BufferedImage preview = renderScene(regions, ordered, palette, view, transforms, true);
+        ImageIO.write(preview, "png", Path.of("target", "tree-wall-boundary.png").toFile());
+        int tree = findObject(ordered, 453, 1023, 2263);
+        int wall = findObject(ordered, 349, 1024, 2260);
+        assertTrue(tree >= 0 && wall >= 0, "Expected tree and west wall at the region boundary");
+        assertTrue(tree < wall, "East chunk's wall must cover the overlapping tree edge");
     }
 
     private static int findObject(List<ObjectEntry> objects, int shape, int x, int y) {
