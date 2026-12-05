@@ -137,6 +137,35 @@ public class ObjectRenderingTest {
         assertTrue(ObjectRendering.orderObjects(Collections.singletonList(tree), 0, new Rectangle(0, 0, 8, 8)).isEmpty());
     }
 
+    @Test
+    public void triggerMarkersAreHiddenWhileVisiblePortalEffectsRemain() {
+        shape(Shapes.EGG, 1, 1, 1);
+        shape(Shapes.TRAP, 1, 1, 0);
+        shape(157, 1, 1, 5);
+        Constants.RECORDS.get(157).tfa[1] = Shapes.hatchable;
+        ObjectEntry music = object(Shapes.EGG, 10, 10, 0);
+        music.frameIndex = 2;
+        ObjectEntry usecode = object(Shapes.EGG, 11, 10, 0);
+        usecode.frameIndex = 7;
+        ObjectEntry launcher = object(Shapes.TRAP, 10, 11, 0);
+        launcher.frameIndex = 2;
+        ObjectEntry portal = object(157, 12, 10, 0);
+        List<ObjectEntry> order = ObjectRendering.orderObjects(Arrays.asList(music, usecode, launcher, portal), 0, null);
+        assertEquals(order.size(), 1);
+        assertSame(order.get(0), portal);
+    }
+
+    @Test
+    public void visibleBlackGateAndMoongatesAreNotHiddenAsDebugTriggers() {
+        List<ObjectEntry> gates = new ArrayList<>();
+        for (int shape : new int[]{305, 776, 777}) {
+            shape(shape, 1, 1, 5);
+            Constants.RECORDS.get(shape).tfa[1] = Shapes.hatchable;
+            gates.add(object(shape, 10 + gates.size(), 10, 0));
+        }
+        assertEquals(ObjectRendering.orderObjects(gates, 0, null).size(), 3);
+    }
+
     private void assertOrdered(ObjectEntry back, ObjectEntry front) {
         for (List<ObjectEntry> input : Arrays.asList(Arrays.asList(back, front), Arrays.asList(front, back))) {
             List<ObjectEntry> order = ObjectRendering.orderObjects(input, 0, null);

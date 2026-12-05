@@ -6,8 +6,10 @@ import java.util.Map;
 public class Shapes {
 
     public static final int PATH = 607;
+    public static final int TRAP = 200;
+    public static final int EGG = 275;
     public static final int BARGE = 961;
-    public static final int[] SKIP_IDS = new int[]{PATH, BARGE};
+    public static final int[] SKIP_IDS = new int[]{PATH, BARGE, EGG, TRAP};
     public static final int[] ROOF_IDS = new int[]{156, 161, 162, 164, 165, 166, 167, 169, 170, 171, 172, 173, 174, 175, 176, 223, 891, 908, 954, 956, 962, 963, 966};
     public static final int[] MOUNTAIN_IDS = new int[]{180, 182, 183, 195, 196, 197, 324, 396, 969, 983};
 

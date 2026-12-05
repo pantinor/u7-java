@@ -156,6 +156,10 @@ public class OriginalGameDataTest {
             assertTrue(visibleHeadPixels > 0);
             verifyStainedGlass(regions, objects, palette, transforms);
             verifyBoundaryTree(regions, objects, palette, transforms);
+            verifyWalkingAndDoors(regions, objects);
+            verifyWalkingCursorPixels(root, palette);
+            assertTrue(objects.stream().anyMatch(e -> e.shapeIndex == Shapes.EGG), "Original trigger markers remain in the data");
+            assertTrue(ordered.stream().noneMatch(e -> e.shapeIndex == Shapes.EGG), "Editor-only eggs must not be drawn");
             assertFalse(ordered.isEmpty());
         } finally {
             Constants.RECORDS.clear();
@@ -332,5 +336,75 @@ public class OriginalGameDataTest {
             }
         }
         return -1;
+    }
+
+    private static void verifyWalkingAndDoors(List<Region> regions, List<ObjectEntry> objects) {
+        Region[][] map = new Region[12][12];
+        for (Region region : regions) {
+            map[region.id / 12][region.id % 12] = region;
+        }
+        WorldCollision collision = new WorldCollision(map, Constants.RECORDS);
+        assertEquals(collision.findWalkingLift(1060, 2209, 0, 4), -1, "Tree trunk must block walking");
+        assertEquals(collision.findWalkingLift(1063, 2180, 0, 4), -1, "Solid wall must block walking");
+        assertEquals(collision.findWalkingLift(1059, 2182, 0, 4), 1, "A low bed allows a one-lift step");
+        PlayerMovement walker = new PlayerMovement(collision, 4);
+        walker.setPosition(1023, 2244, 0);
+        assertTrue(walker.tryMove(Constants.Direction.EAST), "Open ground across a region boundary must be walkable");
+        assertEquals(walker.getX(), 1024);
+
+        ObjectEntry door = objects.get(findObject(objects, 376, 1071, 2188));
+        int shape = door.shapeIndex;
+        int frame = door.frameIndex;
+        Frame sprite = door.frame;
+        DoorInteraction interaction = new DoorInteraction(collision);
+        try {
+            assertEquals(door.frameIndex, 9);
+            assertEquals(collision.findWalkingLift(1069, 2188, 0, 4), 0, "Original open doorway is passable");
+            assertEquals(interaction.toggleNearest(1069, 2189, 0, 4), DoorInteraction.Result.CLOSED);
+            assertEquals(door.shapeIndex, 270);
+            assertEquals(door.frameIndex, 8);
+            assertEquals(collision.findWalkingLift(1069, 2188, 0, 4), -1, "Closing the door must block the opening");
+            assertEquals(interaction.toggleNearest(1069, 2189, 0, 4), DoorInteraction.Result.OPENED);
+            assertEquals(collision.findWalkingLift(1069, 2188, 0, 4), 0, "Reopening must clear the opening immediately");
+            door.frameIndex = 10;
+            assertEquals(interaction.toggleNearest(1069, 2189, 0, 4), DoorInteraction.Result.LOCKED);
+            door.frameIndex = 11;
+            assertEquals(interaction.toggleNearest(1069, 2189, 0, 4), DoorInteraction.Result.MAGIC_LOCKED);
+        } finally {
+            door.shapeIndex = shape;
+            door.frameIndex = frame;
+            door.frame = sprite;
+        }
+    }
+
+    private static void verifyWalkingCursorPixels(Path root, Constants.Palette palette) throws Exception {
+        byte[] bytes = Files.readAllBytes(root.resolve("POINTERS.SHP"));
+        Record pointers = new Record(0, 0, bytes.length, bytes);
+        pointers.decodeFrames();
+        try {
+            for (int index : new int[]{0, 8, 9, 10, 11, 12, 13, 14, 15}) {
+                Frame frame = pointers.frames[index];
+                com.badlogic.gdx.graphics.Pixmap image = MovementCursor.pixels(frame, palette);
+                try {
+                    assertEquals(image.getWidth(), 32);
+                    assertEquals(image.getHeight(), 32);
+                    assertTrue(frame.xleft * 2 >= 0 && frame.xleft * 2 < 32);
+                    assertTrue(frame.yabove * 2 >= 0 && frame.yabove * 2 < 32);
+                    for (int y = 0; y < frame.height; y++) {
+                        for (int x = 0; x < frame.width; x++) {
+                            int expected = palette.rgb(frame.pixels.get(y * frame.width + x) & 255);
+                            assertEquals(image.getPixel(x * 2, y * 2), expected);
+                            assertEquals(image.getPixel(x * 2 + 1, y * 2 + 1), expected);
+                        }
+                    }
+                } finally {
+                    image.dispose();
+                }
+            }
+        } finally {
+            for (Frame frame : pointers.frames) {
+                frame.bi.dispose();
+            }
+        }
     }
 }

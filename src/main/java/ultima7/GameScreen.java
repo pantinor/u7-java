@@ -2,6 +2,7 @@ package ultima7;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input.Keys;
+import com.badlogic.gdx.Input.Buttons;
 import com.badlogic.gdx.InputMultiplexer;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
@@ -10,15 +11,16 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.Vector2;
+import java.nio.file.Paths;
+import java.io.IOException;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.actions.Actions;
 import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
-import ultima7.Constants.Chunk;
 import ultima7.Constants.Direction;
 import static ultima7.Constants.MAP_TILE_HEIGHT;
-import static ultima7.Constants.REGIONS;
 import static ultima7.Constants.TILE_DIM;
 import static ultima7.Ultima7.MAP_VIEWPORT_DIM;
 import static ultima7.Ultima7.SCREEN_HEIGHT;
@@ -35,9 +37,30 @@ public class GameScreen extends BaseScreen {
     Texture debugGridTexture = Constants.getTexture(Color.YELLOW, 1, 1);
     Texture debugPointerTexture = Constants.getTexture(Color.RED, TILE_DIM * 2, TILE_DIM * 2);
 
-    private Direction movingDirection = null;
+    private static final int MAP_SCREEN_X = 32;
+    private static final int MAP_SCREEN_Y = 80;
+    private static final int POINTER_X = TILE_DIM * 52;
+    private static final int POINTER_Y = TILE_DIM * 56;
+    private final PlayerMovement movement;
+    private final MovementCursor movementCursor;
+    private final DoorInteraction doors;
+    private final Vector2 mouseUi = new Vector2();
+    private boolean mouseInMap;
+    private boolean useKeyHeld;
+    private String status = "";
+    private float statusUntil;
 
     public GameScreen() {
+        int avatarHeight = Constants.RECORDS.size() > 721 ? Constants.RECORDS.get(721).get3dHeight() : 4;
+        WorldCollision collision = new WorldCollision(Constants.REGIONS, Constants.RECORDS);
+        movement = new PlayerMovement(collision, Math.max(1, avatarHeight));
+        doors = new DoorInteraction(collision);
+        try {
+            movementCursor = new MovementCursor(Paths.get(Constants.STATICDIR, "POINTERS.SHP"),
+                    Constants.palettes.get(Constants.PALETTE_DAY));
+        } catch (IOException exception) {
+            throw new IllegalStateException("Unable to load walking cursors", exception);
+        }
         batch = new SpriteBatch();
 
         stage = new Stage(viewport);
@@ -74,27 +97,44 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void hide() {
+        movement.clearInput();
+        useKeyHeld = false;
+        movementCursor.reset();
+    }
+
+    @Override
+    public void pause() {
+        movement.clearInput();
+        useKeyHeld = false;
+        movementCursor.reset();
     }
 
     @Override
     public void setMapPixelCoords(Vector3 v, int tilex, int tiley) {
-        v.set(tilex * TILE_DIM * unitScale, MAP_TILE_HEIGHT * unitScale - tiley * TILE_DIM * unitScale, 0);
+        if (v == newMapPixelCoords) {
+            movement.setPosition(tilex, tiley, 0);
+        }
+        tileToWorld(v, tilex, tiley, 0, unitScale);
+    }
+
+    static void tileToWorld(Vector3 target, int x, int y, int lift, float scale) {
+        float liftPixels = lift * TILE_DIM * scale / 2;
+        target.set(x * TILE_DIM * scale - liftPixels,
+                (MAP_TILE_HEIGHT - y - 1) * TILE_DIM * scale + liftPixels, lift);
+    }
+
+    private void updateMapPixelCoords() {
+        tileToWorld(newMapPixelCoords, movement.getX(), movement.getY(), movement.getLift(), unitScale);
     }
 
     @Override
     public void setCurrentMapCoords(Vector3 v) {
-        float dx = TILE_DIM * 40;
-        float dy = TILE_DIM * 4906;
-
-        Vector3 tmp = camera.unproject(new Vector3(dx, dy, 0), 32, 80, MAP_VIEWPORT_DIM, MAP_VIEWPORT_DIM);
-        v.set(Math.round(tmp.x / TILE_DIM), (MAP_TILE_HEIGHT - Math.round(tmp.y) - TILE_DIM) / TILE_DIM, 0);
-
-        v.set(v.x / unitScale, v.y / unitScale, 0);
+        v.set(movement.getX(), movement.getY(), movement.getLift());
     }
 
     @Override
     public void resize(int width, int height) {
-        viewport.update(width, height, false);
+        viewport.update(width, height, true);
         mapViewPort.update(width, height, false);
     }
 
@@ -110,26 +150,33 @@ public class GameScreen extends BaseScreen {
             return;
         }
 
+        updateMouseAim(Gdx.input.getX(), Gdx.input.getY());
+        if (movement.isMouseWalking() && !Gdx.input.isButtonPressed(Buttons.RIGHT)) {
+            movement.setMouseWalking(false);
+        }
+        movementCursor.show(movement.getPointerDirection(), mouseInMap);
+        stage.act(delta);
+        // Keep the walking tile under the marker in the map frame at any window size.
         camera.position.set(
-                newMapPixelCoords.x + 128,
-                newMapPixelCoords.y + 43000,
+                newMapPixelCoords.x + camera.viewportWidth / 2 - POINTER_X,
+                newMapPixelCoords.y + camera.viewportHeight / 2 - POINTER_Y,
                 0);
 
         camera.update();
 
         renderer.setView(camera.combined,
-                camera.position.x - TILE_DIM * 64,
-                camera.position.y - TILE_DIM * 48,
-                MAP_VIEWPORT_DIM - TILE_DIM,
-                MAP_VIEWPORT_DIM - TILE_DIM);
+                camera.position.x - camera.viewportWidth / 2 + MAP_SCREEN_X,
+                camera.position.y - camera.viewportHeight / 2 + MAP_SCREEN_Y,
+                MAP_VIEWPORT_DIM, MAP_VIEWPORT_DIM);
 
         renderer.render();
 
+        batch.setProjectionMatrix(stage.getCamera().combined);
         batch.begin();
 
         batch.draw(Ultima7.backGround, 0, 0);
 
-        batch.draw(debugPointerTexture, TILE_DIM * 52, TILE_DIM * 56);
+        batch.draw(debugPointerTexture, POINTER_X, POINTER_Y);
         //batch.draw(Constants.RECORDS.get(721).frames[0].texture, TILE_DIM * 52, TILE_DIM * 56);
 
         //drawDebugGrid(debugGridTexture, batch, TILE_DIM * unitScale);
@@ -141,82 +188,103 @@ public class GameScreen extends BaseScreen {
         int sy = ny * 8 / 2048;
         int cx = ((nx * 8) - (sx * 2048)) / 128;
         int cy = ((ny * 8) - (sy * 2048)) / 128;
-        Ultima7.font.draw(batch, String.format("[%d, %d] region [%d][%d] chunk [%d][%d]", nx, ny, sy, sx, cy, cx), 200, SCREEN_HEIGHT - 24);
+        String location = String.format("[%d, %d, z=%d] region [%d][%d] chunk [%d][%d]", nx, ny, (int) v.z, sy, sx, cy, cx);
+        Ultima7.font.draw(batch, location + (time < statusUntil ? "  " + status : ""), 200, SCREEN_HEIGHT - 24);
 
         batch.end();
 
         mapStage.act();
         mapStage.draw();
 
-        stage.act();
         stage.draw();
 
     }
 
     @Override
     public boolean keyDown(int keycode) {
-        if (keycode == Keys.UP) {
-            this.movingDirection = Direction.NORTH;
-        } else if (keycode == Keys.DOWN) {
-            this.movingDirection = Direction.SOUTH;
-        } else if (keycode == Keys.RIGHT) {
-            this.movingDirection = Direction.EAST;
-        } else if (keycode == Keys.LEFT) {
-            this.movingDirection = Direction.WEST;
+        if (keycode == Keys.E) {
+            if (!useKeyHeld) {
+                useKeyHeld = true;
+                log(doors.toggleNearest(movement.getX(), movement.getY(), movement.getLift(), movement.getHeight()).message);
+            }
+            return true;
+        }
+        Direction direction = arrowDirection(keycode);
+        if (direction == null) {
+            return false;
+        }
+        movement.press(direction);
+        return true;
+    }
+
+    @Override
+    public boolean keyUp(int keycode) {
+        if (keycode == Keys.E) {
+            useKeyHeld = false;
+            return true;
+        }
+        Direction direction = arrowDirection(keycode);
+        if (direction == null) {
+            return false;
+        }
+        movement.release(direction);
+        return true;
+    }
+
+    private static Direction arrowDirection(int keycode) {
+        switch (keycode) {
+            case Keys.UP: return Direction.NORTH;
+            case Keys.DOWN: return Direction.SOUTH;
+            case Keys.RIGHT: return Direction.EAST;
+            case Keys.LEFT: return Direction.WEST;
+            default: return null;
+        }
+    }
+
+    private void updateMouseAim(int screenX, int screenY) {
+        mouseUi.set(screenX, screenY);
+        viewport.unproject(mouseUi);
+        mouseInMap = mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
+                && mouseUi.y >= MAP_SCREEN_Y && mouseUi.y < MAP_SCREEN_Y + MAP_VIEWPORT_DIM;
+        if (mouseInMap) {
+            movement.aim((mouseUi.x - POINTER_X - TILE_DIM * unitScale / 2) / unitScale,
+                    (mouseUi.y - POINTER_Y - TILE_DIM * unitScale / 2) / unitScale);
+        } else {
+            movement.aim(0, 0);
+        }
+    }
+
+    @Override
+    public boolean mouseMoved(int screenX, int screenY) {
+        super.mouseMoved(screenX, screenY);
+        updateMouseAim(screenX, screenY);
+        return mouseInMap;
+    }
+
+    @Override
+    public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+        updateMouseAim(screenX, screenY);
+        if (button == Buttons.RIGHT && mouseInMap) {
+            movement.setMouseWalking(true);
+            return true;
         }
         return false;
     }
 
     @Override
-    public boolean keyUp(int keycode) {
-
-        this.movingDirection = null;
-
-        Vector3 v = new Vector3();
-        setCurrentMapCoords(v);
-
-        if (keycode == Keys.U) {
-
-        } else if (keycode == Keys.E || keycode == Keys.K) {
-
-        } else if (keycode == Keys.G) {
-
-        } else if (keycode == Keys.T) {
-
-        }
-
-        finishTurn((int) v.x, (int) v.y);
-
-        return false;
+    public boolean touchDragged(int screenX, int screenY, int pointer) {
+        updateMouseAim(screenX, screenY);
+        return movement.isMouseWalking();
     }
 
-    private boolean preMove(Vector3 current, Direction dir) {
-
-        int nx = (int) current.x;
-        int ny = (int) current.y;
-
-        if (dir == Direction.NORTH) {
-            ny = (int) current.y - 1;
+    @Override
+    public boolean touchUp(int screenX, int screenY, int pointer, int button) {
+        updateMouseAim(screenX, screenY);
+        if (button == Buttons.RIGHT && movement.isMouseWalking()) {
+            movement.setMouseWalking(false);
+            return true;
         }
-        if (dir == Direction.SOUTH) {
-            ny = (int) current.y + 1;
-        }
-        if (dir == Direction.WEST) {
-            nx = (int) current.x - 1;
-        }
-        if (dir == Direction.EAST) {
-            nx = (int) current.x + 1;
-        }
-
-        //TODO check if blocked here
-        int sx = nx * 8 / 2048;
-        int sy = ny * 8 / 2048;
-        int cx = ((nx * 8) - (sx * 2048)) / 128;
-        int cy = ((ny * 8) - (sy * 2048)) / 128;
-
-        Chunk chunk = REGIONS[sy][sx].chunks[cy][cx];
-
-        return true;
+        return false;
     }
 
     @Override
@@ -226,6 +294,8 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void log(String s) {
+        status = s;
+        statusUntil = time + 2;
     }
 
     @Override
@@ -235,7 +305,21 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
-        return false;
+        boolean wasWalking = movement.isMouseWalking();
+        movement.setMouseWalking(false);
+        return wasWalking;
+    }
+
+    @Override
+    public void dispose() {
+        movement.clearInput();
+        movementCursor.dispose();
+        renderer.dispose();
+        batch.dispose();
+        debugGridTexture.dispose();
+        debugPointerTexture.dispose();
+        mapStage.dispose();
+        stage.dispose();
     }
 
     public class GameTimer implements Runnable {
@@ -251,35 +335,11 @@ public class GameScreen extends BaseScreen {
     }
 
     public class AvatarMovementTimer implements Runnable {
-
         @Override
         public void run() {
-            if (movingDirection != null) {
-
-                Vector3 v = new Vector3();
-                setCurrentMapCoords(v);
-
-                if (movingDirection == Direction.NORTH) {
-                    if (preMove(v, Direction.NORTH)) {
-                        newMapPixelCoords.y = newMapPixelCoords.y + TILE_DIM * unitScale;
-                        v.y -= 1;
-                    }
-                } else if (movingDirection == Direction.SOUTH) {
-                    if (preMove(v, Direction.SOUTH)) {
-                        newMapPixelCoords.y = newMapPixelCoords.y - TILE_DIM * unitScale;
-                        v.y += 1;
-                    }
-                } else if (movingDirection == Direction.EAST) {
-                    if (preMove(v, Direction.EAST)) {
-                        newMapPixelCoords.x = newMapPixelCoords.x + TILE_DIM * unitScale;
-                        v.x += 1;
-                    }
-                } else if (movingDirection == Direction.WEST) {
-                    if (preMove(v, Direction.WEST)) {
-                        newMapPixelCoords.x = newMapPixelCoords.x - TILE_DIM * unitScale;
-                        v.x -= 1;
-                    }
-                }
+            if (movement.step()) {
+                updateMapPixelCoords();
+                finishTurn(movement.getX(), movement.getY());
             }
         }
     }
