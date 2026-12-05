@@ -12,6 +12,7 @@ import com.badlogic.gdx.utils.Disposable;
 import java.util.ArrayList;
 import java.util.List;
 import ultima7.Constants.Chunk;
+import ultima7.Constants.Frame;
 import static ultima7.Constants.MAP_TILE_HEIGHT;
 import static ultima7.Constants.MAP_TILE_WIDTH;
 import ultima7.Constants.ObjectEntry;
@@ -29,19 +30,37 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     private final float dim;
     private final Batch batch;
     private final Rectangle viewBounds;
-    private final List<Chunk> renderingChunks = new ArrayList<>();
+    private final int spriteMargin;
 
     public U7MapRenderer(Region[][] map, float unitScale) {
+        this(map, unitScale, new SpriteBatch());
+    }
+
+    U7MapRenderer(Region[][] map, float unitScale, Batch batch) {
         this.map = map;
         this.unitScale = unitScale;
         this.dim = TILE_DIM * unitScale;
         this.viewBounds = new Rectangle();
-        this.batch = new SpriteBatch();
+        this.batch = batch;
+        int reach = TILE_DIM;
+        for (Record record : RECORDS) {
+            if (record != null && record.frames != null) {
+                for (Frame frame : record.frames) {
+                    reach = Math.max(reach, Math.max(Math.max(Math.abs(frame.xleft), Math.abs(frame.xright)),
+                            Math.max(Math.abs(frame.yabove), Math.abs(frame.ybelow))));
+                }
+            }
+        }
+        // Lift can move sprites northwest by up to 15 * 4 original pixels.
+        spriteMargin = (reach + 15 * TILE_DIM / 2 + TILE_DIM + 127) / 128;
     }
 
     @Override
     public void setView(OrthographicCamera camera) {
-
+        setView(camera.combined,
+                camera.position.x - camera.viewportWidth * camera.zoom / 2,
+                camera.position.y - camera.viewportHeight * camera.zoom / 2,
+                camera.viewportWidth * camera.zoom, camera.viewportHeight * camera.zoom);
     }
 
     @Override
@@ -66,7 +85,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
             int col1 = Math.max(0, (int) (viewBounds.x / layerTileWidth));
             int col2 = Math.min(layerWidth, (int) ((viewBounds.x + viewBounds.width + layerTileWidth) / layerTileWidth));
             int row1 = Math.max(0, (int) (viewBounds.y / layerTileHeight));
-            int row2 = Math.min(layerHeight, (int) ((viewBounds.y + viewBounds.height + layerTileHeight) / layerTileHeight));
+            int row2 = Math.min(layerHeight - 1, (int) ((viewBounds.y + viewBounds.height + layerTileHeight) / layerTileHeight));
 
             float y = row2 * layerTileHeight;
             float startX = col1 * layerTileWidth;
@@ -90,108 +109,49 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                     Shape shape = chunk.shapes[15 - cy][cx];
                     Record rec = RECORDS.get(shape.shapeIndex);
 
-                    if (!renderingChunks.contains(chunk)) {
-                        renderingChunks.add(chunk);
+                    if (!rec.isRawChunkBits() || rec.frames.length == 0) {
+                        // Preserve the terrain fill beneath RLE sprites, using the adjacent tile.
+                        Shape nearby = chunk.shapes[15 - cy][cx == 0 ? cx + 1 : cx - 1];
+                        Record ground = RECORDS.get(nearby.shapeIndex);
+                        if (ground.isRawChunkBits() && ground.frames.length > 0) {
+                            batch.draw(ground.frames[nearby.frameIndex].texture, x, y, dim, dim);
+                        }
+                        x += layerTileWidth;
+                        continue;
                     }
 
                     TextureRegion tr = rec.frames[shape.frameIndex].texture;
-
-                    if (tr.getRegionWidth() != 8 && tr.getRegionHeight() != 8) {
-                        x += layerTileWidth;
-                        continue;
-                    }
-
-                    batch.draw(tr.getTexture(), x, y, dim, dim);
+                    batch.draw(tr, x, y, dim, dim);
 
                     x += layerTileWidth;
                 }
                 y -= layerTileHeight;
             }
 
-            y = row2 * layerTileHeight;
-            startX = col1 * layerTileWidth;
-
-            for (int row = row2; row >= row1; row--) {
-
-                float x = startX;
-                for (int col = col1; col < col2; col++) {
-
-                    int sx = col / 256;
-                    int sy = row / 256;
-
-                    int scx = (col - sx * 256) / 16;
-                    int scy = (row - sy * 256) / 16;
-
-                    int cx = (col - sx * 256) - (scx * 16);
-                    int cy = (row - sy * 256) - (scy * 16);
-
-                    Region region = map[11 - sy][sx];
-                    Chunk chunk = region.chunks[15 - scy][scx];
-                    Shape shape = chunk.shapes[15 - cy][cx];
-                    Record rec = RECORDS.get(shape.shapeIndex);
-
-                    if (rec.isRawChunkBits()) {
-                        x += layerTileWidth;
-                        continue;
+            Rectangle worldView = new Rectangle(viewBounds.x / unitScale,
+                    MAP_TILE_HEIGHT * TILE_DIM - (viewBounds.y + viewBounds.height) / unitScale,
+                    viewBounds.width / unitScale, viewBounds.height / unitScale);
+            List<ObjectEntry> candidates = new ArrayList<>();
+            int firstChunkX = Math.max(0, (int) Math.floor(worldView.x / 128) - spriteMargin);
+            int lastChunkX = Math.min(191, (int) Math.floor((worldView.x + worldView.width) / 128) + spriteMargin);
+            int firstChunkY = Math.max(0, (int) Math.floor(worldView.y / 128) - spriteMargin);
+            int lastChunkY = Math.min(191, (int) Math.floor((worldView.y + worldView.height) / 128) + spriteMargin);
+            for (int cy = firstChunkY; cy <= lastChunkY; cy++) {
+                for (int cx = firstChunkX; cx <= lastChunkX; cx++) {
+                    Region region = map[cy / 16][cx / 16];
+                    if (region != null && region.chunks[cy % 16][cx % 16] != null) {
+                        candidates.addAll(region.chunks[cy % 16][cx % 16].objects);
                     }
-
-                    {
-                        //HACK to cover up those black empty blocks by the trees - draw a nearby square underneath it (tile to left)
-                        Shape tmps = chunk.shapes[scy][scx == 0 ? scx + 1 : scx - 1];
-                        Record tmprec = RECORDS.get(tmps.shapeIndex);
-                        if (tmprec.isRawChunkBits()) {
-                            TextureRegion ttr = tmprec.frames[tmps.frameIndex].texture;
-                            batch.draw(ttr.getTexture(), x, y, dim, dim);
-                        }
-                    }
-
-                    TextureRegion tr = null;
-                    if (rec.isAnimated()) {
-                        tr = (TextureRegion) rec.anim.getKeyFrame(this.stateTime, true);
-                    } else {
-                        tr = rec.frames[shape.frameIndex].texture;
-                    }
-
-                    float tx = x - tr.getRegionWidth() * unitScale + dim;
-                    float ty = y;
-
-                    batch.draw(tr, tx, ty, tr.getRegionWidth() * unitScale, tr.getRegionHeight() * unitScale);
-                    x += layerTileWidth;
                 }
-                y -= layerTileHeight;
             }
-
-            for (Chunk chunk : renderingChunks) {
-                if (!chunk.objects.isEmpty()) {
-                    for (int i = chunk.objects.size() - 1; i >= 0; i--) {
-                        ObjectEntry e = chunk.objects.get(i);
-                        drawObjectWithDependencies(e);
-                    }
-                }
+            for (ObjectEntry object : ObjectRendering.orderObjects(candidates, stateTime, worldView)) {
+                drawObject(object);
             }
 
         } finally {
-            renderingChunks.clear();
             endRender();
         }
 
-    }
-
-    /**
-     * Paint the dependents first and the object itself last.
-     *
-     * @param e
-     */
-    private void drawObjectWithDependencies(ObjectEntry e) {
-        if (!e.flat) {
-            if (!e.dependents.isEmpty()) {
-                for (int i = e.dependents.size() - 1; i >= 0; i--) {
-                    ObjectEntry dep = e.dependents.get(i);
-                    drawObject(dep);
-                }
-            }
-            drawObject(e);
-        }
     }
 
     private void drawObject(ObjectEntry e) {
@@ -202,33 +162,24 @@ public class U7MapRenderer implements MapRenderer, Disposable {
             return;
         }
 
-        if (rec.isTransparent()) {
+        if (rec.frames.length == 0) {
             return;
         }
 
         Chunk chunk = e.currentChunk;
 
-        TextureRegion tr = null;
-        if (rec.isAnimated()) {
-            tr = (TextureRegion) rec.anim.getKeyFrame(this.stateTime, true);
-        } else {
-            tr = rec.frames[e.frameIndex < rec.frames.length ? e.frameIndex : rec.frames.length - 1].texture;
-        }
+        Frame frame = ObjectRendering.frameFor(e, stateTime);
+        TextureRegion tr = frame.texture;
 
-        int ex = e.tx;
-        int ey = e.ty;
+        // Exult anchors the hotspot at the bottom-right pixel of the object's tile.
+        // Apply signed frame extents before scaling and converting to LibGDX's Y-up coordinates.
+        int lift = TILE_DIM * e.tz / 2;
+        int hotspotX = (chunk.sx * 256 + chunk.cx * 16 + e.tx + 1) * TILE_DIM - 1 - lift;
+        int hotspotY = (chunk.sy * 256 + chunk.cy * 16 + e.ty + 1) * TILE_DIM - 1 - lift;
+        float rx = (hotspotX - frame.xleft) * unitScale;
+        float ry = (MAP_TILE_HEIGHT * TILE_DIM - hotspotY - frame.ybelow - 1) * unitScale;
 
-        float lft = (dim * e.tz) / 2;
-
-        ex += 1;
-        ey += 1;
-
-        float rx = (chunk.sx * 2048 * unitScale) + (16 * dim * chunk.cx) + (dim * ex - 1 - lft);
-        float ry = (chunk.sy * 2048 * unitScale) + (16 * dim * chunk.cy) + (dim * ey - 1 - lft);
-
-        rx -= tr.getRegionWidth() * unitScale;
-
-        batch.draw(tr, rx, 2048 * unitScale * 12 - ry, tr.getRegionWidth() * unitScale, tr.getRegionHeight() * unitScale);
+        batch.draw(tr, rx, ry, frame.width * unitScale, frame.height * unitScale);
     }
 
     @Override

@@ -7,15 +7,14 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.Array;
-import java.io.FileInputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
-import org.apache.commons.io.IOUtils;
 
 public class Constants {
 
@@ -26,6 +25,7 @@ public class Constants {
     public static final String GAMEDATDIR = "D://ultima//ULTIMA7//GAMEDAT//";
 
     public static final int TILE_DIM = 8;
+    public static final int TRANSPARENT_INDEX = 255;
     public static final int MAP_TILE_WIDTH = (2048 * 12) / TILE_DIM;
     public static final int MAP_TILE_HEIGHT = (2048 * 12) / TILE_DIM;
 
@@ -38,21 +38,13 @@ public class Constants {
 
     public static void init() throws Exception {
 
-        FileInputStream cis = new FileInputStream(STATICDIR + "U7CHUNKS");
-        FileInputStream mis = new FileInputStream(STATICDIR + "U7MAP");
-        FileInputStream sis = new FileInputStream(STATICDIR + "SHAPES.VGA");
-        FileInputStream pis = new FileInputStream(STATICDIR + "PALETTES.FLX");
-        FileInputStream tis = new FileInputStream(STATICDIR + "TFA.DAT");
-        FileInputStream xis = new FileInputStream(STATICDIR + "XFORM.TBL");
-        FileInputStream occis = new FileInputStream(STATICDIR + "OCCLUDE.DAT");
-
-        ByteBuffer cbb = ByteBuffer.wrap(IOUtils.toByteArray(cis)).order(ByteOrder.LITTLE_ENDIAN);
-        ByteBuffer mbb = ByteBuffer.wrap(IOUtils.toByteArray(mis)).order(ByteOrder.LITTLE_ENDIAN);
-        ByteBuffer sbb = ByteBuffer.wrap(IOUtils.toByteArray(sis)).order(ByteOrder.LITTLE_ENDIAN);
-        ByteBuffer pbb = ByteBuffer.wrap(IOUtils.toByteArray(pis)).order(ByteOrder.LITTLE_ENDIAN);
-        ByteBuffer xbb = ByteBuffer.wrap(IOUtils.toByteArray(xis)).order(ByteOrder.LITTLE_ENDIAN);
-        byte[] tfa = IOUtils.toByteArray(tis);
-        byte[] occludes = IOUtils.toByteArray(occis);
+        ByteBuffer cbb = readFile(STATICDIR + "U7CHUNKS");
+        ByteBuffer mbb = readFile(STATICDIR + "U7MAP");
+        ByteBuffer sbb = readFile(STATICDIR + "SHAPES.VGA");
+        ByteBuffer pbb = readFile(STATICDIR + "PALETTES.FLX");
+        ByteBuffer xbb = readFile(STATICDIR + "XFORM.TBL");
+        byte[] tfa = Files.readAllBytes(Paths.get(STATICDIR + "TFA.DAT"));
+        byte[] occludes = Files.readAllBytes(Paths.get(STATICDIR + "OCCLUDE.DAT"));
 
         /*
         XFORM.TBL:    flex file with shape transform tables
@@ -61,29 +53,24 @@ public class Constants {
           table     = 256 new_color (one for each possible color index)
           new_color = byte  (the new color index to use)        
         */
-        xbb.position(0x80);
-        for (int i = 0; i < 20; i++) {
-            int offset = read4(xbb);
-            int len = read4(xbb);
-            int pos = xbb.position();
-            Xform xform = new Xform(i);
-            xbb.position(offset);
-            xbb.get(xform.outputIndices);
+        List<byte[]> transformEntries = readFlex(xbb);
+        for (int i = 0; i < transformEntries.size(); i++) {
+            byte[] entry = transformEntries.get(i);
+            Xform xform = null;
+            if (entry != null) {
+                if (entry.length != 256) {
+                    throw new IllegalArgumentException("Invalid transform length at index " + i);
+                }
+                xform = new Xform(i);
+                System.arraycopy(entry, 0, xform.outputIndices, 0, 256);
+            }
             xforms.add(xform);
-            xbb.position(pos);
         }
 
-        pbb.position(0x80);
-        for (int i = 0; i < 8; i++) {
-            int offset = read4(pbb);
-            int len = read4(pbb);
-            int pos = pbb.position();
-            byte[] entry = new byte[len];
-            pbb.position(offset);
-            pbb.get(entry);
-            Palette p = new Palette(i, entry);
-            palettes.add(p);
-            pbb.position(pos);
+        List<byte[]> paletteEntries = readFlex(pbb);
+        for (int i = 0; i < paletteEntries.size(); i++) {
+            byte[] entry = paletteEntries.get(i);
+            palettes.add(entry == null ? null : new Palette(i, entry));
         }
         
         /*
@@ -122,13 +109,7 @@ public class Constants {
             Record rec = new Record(i, offset, len, entry);
             RECORDS.add(rec);
 
-            rec.tfa[0] = tfa[i * 3];
-            rec.tfa[1] = tfa[i * 3 + 1];
-            rec.tfa[2] = tfa[i * 3 + 2];
-
-            rec.dims[0] = (1 + (tfa[2] & 7));
-            rec.dims[1] = (1 + ((tfa[2] >> 3) & 7));
-            rec.dims[2] = ((tfa[0] >> 5) & 7);
+            rec.setShapeInfo(tfa);
         }
 
         for (Record rec : RECORDS) {
@@ -144,7 +125,9 @@ public class Constants {
             BitSet bitset = BitSet.valueOf(new byte[]{bits});
             for (int b = 0; b < 8; b++) {
                 if (bitset.get(b)) {
-                    RECORDS.get(shnum + b).occludes = true;
+                    if (shnum + b < RECORDS.size()) {
+                        RECORDS.get(shnum + b).occludes = true;
+                    }
                 }
             }
         }
@@ -186,7 +169,7 @@ public class Constants {
                                     e.tx = tilex;
                                     e.ty = tiley;
                                     e.tz = 0;
-                                    e.flat = true;
+                                    e.flat = r.get3dHeight() == 0;
                                     e.shapeIndex = s.shapeIndex;
                                     e.frameIndex = s.frameIndex;
                                     e.frame = r.frames[e.frameIndex];
@@ -205,22 +188,6 @@ public class Constants {
                 Region region = REGIONS[yy][xx];
                 getIRegObjects(region, "U7IREG");//these files do not exist until after game data is saved
                 getFixedObjects(region, "U7IFIX");
-            }
-        }
-
-        for (int yy = 0; yy < 12; yy++) {
-            for (int xx = 0; xx < 12; xx++) {
-                Region region = REGIONS[yy][xx];
-                for (int y = 0; y < 16; y++) {
-                    for (int x = 0; x < 16; x++) {
-                        Chunk c = region.chunks[y][x];
-                        if (!c.objects.isEmpty()) {
-                            for (ObjectEntry e : c.objects) {
-                                //ObjectRendering.addObjectDependencies(e);
-                            }
-                        }
-                    }
-                }
             }
         }
 
@@ -309,7 +276,7 @@ public class Constants {
                             neighborChunk = REGIONS[sy - 1][sx + 1].chunks[15][0];
                         } else if (cy == 0 && cx < 15) {
                             neighborChunk = REGIONS[sy - 1][sx].chunks[15][cx + 1];
-                        } else if (cy < 15 && cx == 15) {
+                        } else if (cy > 0 && cx == 15) {
                             neighborChunk = REGIONS[sy][sx + 1].chunks[cy - 1][0];
                         } else {
                             neighborChunk = REGIONS[sy][sx].chunks[cy - 1][cx + 1];
@@ -336,7 +303,7 @@ public class Constants {
                         if (cy == 15) {
                             neighborChunk = REGIONS[sy + 1][sx].chunks[0][cx];
                         } else {
-                            neighborChunk = REGIONS[sy][sx].chunks[cy - 1][cx];
+                            neighborChunk = REGIONS[sy][sx].chunks[cy + 1][cx];
                         }
                         break;
                     }
@@ -356,7 +323,7 @@ public class Constants {
                         if (cy == 15 && cx == 0) {
                             neighborChunk = REGIONS[sy + 1][sx - 1].chunks[0][15];
                         } else if (cy == 15 && cx > 0) {
-                            neighborChunk = REGIONS[sy][sx - 1].chunks[0][cx - 1];
+                            neighborChunk = REGIONS[sy + 1][sx].chunks[0][cx - 1];
                         } else if (cy < 15 && cx == 0) {
                             neighborChunk = REGIONS[sy][sx - 1].chunks[cy + 1][15];
                         } else {
@@ -453,15 +420,23 @@ public class Constants {
             this.width = xright + xleft + 1;
             this.height = yabove + ybelow + 1;
             this.bi = new Pixmap(width, height, Format.RGBA8888);
+            this.bi.setBlending(Pixmap.Blending.None);
             this.pixels = ByteBuffer.allocate(width * height);
+            Arrays.fill(this.pixels.array(), (byte) TRANSPARENT_INDEX);
         }
 
         public Frame(int number, int width, int height) {
             this.number = number;
             this.width = width;
             this.height = height;
+            this.xleft = width;
+            this.yabove = height;
+            this.xright = -1;
+            this.ybelow = -1;
             this.bi = new Pixmap(width, height, Format.RGBA8888);
+            this.bi.setBlending(Pixmap.Blending.None);
             this.pixels = ByteBuffer.allocate(width * height);
+            Arrays.fill(this.pixels.array(), (byte) TRANSPARENT_INDEX);
         }
 
         @Override
@@ -493,6 +468,16 @@ public class Constants {
             this.bb = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         }
 
+        void setShapeInfo(byte[] shapeInfo) {
+            // Some archives have extra Avatar shapes with no corresponding TFA entry.
+            for (int b = 0; b < 3; b++) {
+                tfa[b] = num * 3 + b < shapeInfo.length ? shapeInfo[num * 3 + b] & 0xff : 0;
+            }
+            dims[0] = 1 + (tfa[2] & 7);
+            dims[1] = 1 + ((tfa[2] >> 3) & 7);
+            dims[2] = (tfa[0] >> 5) & 7;
+        }
+
         @Override
         public String toString() {
             return String.format("Record %d [%s] isField [%s] isAnimated [%s] isSolid [%s] is Water [%s] isDoor [%s] isLightSource [%s] hgt [%d] frames[%d]",
@@ -500,13 +485,22 @@ public class Constants {
                     frames != null ? frames.length : this.len / 8 * 8);
         }
 
-        void set() {
+        void decodeFrames() {
+
+            bb.clear();
+            if (len == 0) {
+                frames = new Frame[0];
+                return;
+            }
 
             int nframes;
 
             if (!isRawChunkBits()) {
                 nframes = offsetCount();
 
+                if (nframes <= 0 || (long) nframes * 4 + 4 > len) {
+                    throw new IllegalArgumentException("Invalid frame table for shape " + num);
+                }
                 if (nframes > 0) {
 
                     this.frames = new Frame[nframes];
@@ -518,8 +512,14 @@ public class Constants {
 
                     for (int n = 0; n < nframes; n++) {
 
+                        int frameEnd = n + 1 < nframes ? offsets[n + 1] : len;
+                        if (offsets[n] < 4 + nframes * 4 || frameEnd > len || frameEnd - offsets[n] < 8) {
+                            throw new IllegalArgumentException("Invalid frame offset for shape " + num);
+                        }
+                        this.bb.limit(frameEnd);
                         this.bb.position(offsets[n]);
 
+                        // These extents are signed: some images lie entirely to one side of the hotspot.
                         int xright = bb.getShort();
                         int xleft = bb.getShort();
                         int yabove = bb.getShort();
@@ -531,7 +531,10 @@ public class Constants {
                         this.frames[n] = new Frame(n, xright, xleft, yabove, ybelow);
 
                         while (true) {
-                            int scanData = bb.getShort();
+                            if (!bb.hasRemaining()) {
+                                break; // Original archives also contain empty frames with only extents.
+                            }
+                            int scanData = read2(bb);
                             int scanLen = scanData >> 1;
                             int encoded = scanData & 1;
 
@@ -542,7 +545,12 @@ public class Constants {
                             int offsetX = bb.getShort();
                             int offsetY = bb.getShort();
 
-                            int pixPtr = (yabove + offsetY) * width + (xleft + offsetX);
+                            int px = xleft + offsetX;
+                            int py = yabove + offsetY;
+                            if (px < 0 || py < 0 || py >= height || px + scanLen > width) {
+                                throw new IllegalArgumentException("Span outside frame for shape " + num);
+                            }
+                            int pixPtr = py * width + px;
                             this.frames[n].pixels.position(pixPtr);
 
                             if (encoded == 0) {
@@ -555,6 +563,10 @@ public class Constants {
                                     int runData = bb.get() & 0xff;
                                     int runLen = runData >> 1;
                                     int repeat = runData & 1;
+
+                                    if (runLen == 0 || runLen > scanLen) {
+                                        throw new IllegalArgumentException("Invalid RLE run for shape " + num);
+                                    }
 
                                     if (repeat == 0) {
                                         for (int b = 0; b < runLen; b++) {
@@ -587,29 +599,20 @@ public class Constants {
                 }
             }
 
-            int transparent = 0;
+        }
 
-            for (int f = 0; f < nframes; f++) {
+        void set() {
+            decodeFrames();
+
+            for (int f = 0; f < frames.length; f++) {
 
                 this.frames[f].pixels.position(0);
-                int[][] data = new int[this.frames[f].height][this.frames[f].width];
 
                 for (int y = 0; y < this.frames[f].height; y++) {
                     for (int x = 0; x < this.frames[f].width; x++) {
+
                         int idx = this.frames[f].pixels.get() & 0xff;
-                        data[y][x] = idx;
-                    }
-                }
-
-                for (int y = 0; y < this.frames[f].height; y++) {
-                    for (int x = 0; x < this.frames[f].width; x++) {
-
-                        int idx = data[y][x];
                         int rgb = palettes.get(PALETTE_DAY).rgb(idx);
-
-                        if (!isRawChunkBits() && idx == transparent && checkAllAdjacentsAreTransparent(data, y, x, transparent)) {
-                            rgb = 0;
-                        }
 
                         this.frames[f].bi.drawPixel(x, y, rgb);
                     }
@@ -620,18 +623,18 @@ public class Constants {
                 this.frames[f].pixels = null;
             }
 
-            if (this.isAnimated()) {
+            if (this.isAnimated() && frames.length > 0) {
                 Array<TextureRegion> arr = new Array<>();
-                for (int f = 0; f < nframes; f++) {
+                for (int f = 0; f < frames.length; f++) {
                     arr.add(this.frames[f].texture);
                 }
-                this.anim = new Animation(.3f, arr);
+                this.anim = new Animation(.3f, arr, Animation.PlayMode.LOOP);
             }
 
         }
 
         boolean isRawChunkBits() {
-            return this.len != shapeSize();
+            return this.len < 4 || this.len != shapeSize();
         }
 
         int shapeSize() {
@@ -670,7 +673,7 @@ public class Constants {
             return this.occludes;
         }
 
-        boolean isTransparent() {
+        boolean isNotSelectable() {
             return (tfa[1] & (1 << 7)) != 0;
         }
 
@@ -735,6 +738,9 @@ public class Constants {
         int[] palette = new int[768];
 
         public Palette(int num, byte[] data) {
+            if (data.length != 256 * 3) {
+                throw new IllegalArgumentException("Invalid palette length at index " + num);
+            }
             this.num = num;
             this.data = data;
 
@@ -746,6 +752,9 @@ public class Constants {
         }
 
         int rgb(int idx, int xformIndex) {
+            if (idx == TRANSPARENT_INDEX) {
+                return 0;
+            }
             Xform xf = xforms.get(xformIndex);
             int ix = xf.outputIndices[idx] & 0xff;
 
@@ -758,6 +767,9 @@ public class Constants {
         }
 
         int rgb(int idx) {
+            if (idx == TRANSPARENT_INDEX) {
+                return 0;
+            }
 
             int r = palette[3 * idx];
             int g = palette[3 * idx + 1];
@@ -784,8 +796,7 @@ public class Constants {
         String chars = "0123456789abcdef";
         String fname = (prefix + chars.charAt(region.id / 16) + chars.charAt(region.id % 16)).toUpperCase();
 
-        FileInputStream is = new FileInputStream((STATICDIR) + fname);
-        ByteBuffer bb = ByteBuffer.wrap(IOUtils.toByteArray(is)).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer bb = readFile(STATICDIR + fname);
 
         bb.position(0x54);
         int num = read4(bb);
@@ -853,10 +864,10 @@ public class Constants {
             return;
         }
 
-        FileInputStream is = new FileInputStream(GAMEDATDIR + fname);
-        ByteBuffer bb = ByteBuffer.wrap(IOUtils.toByteArray(is)).order(ByteOrder.LITTLE_ENDIAN);
+        readIRegObjects(region, readFile(GAMEDATDIR + fname));
+    }
 
-        //System.out.printf("%s - Region [%d] %s\n", fname, region.id, bb.toString());
+    static void readIRegObjects(Region region, ByteBuffer bb) {
         while (bb.position() < bb.limit()) {
 
             int index_id = -1;
@@ -883,7 +894,7 @@ public class Constants {
                 continue;
             }
 
-            if (bb.position() + len >= bb.limit()) {
+            if (bb.position() + len > bb.limit()) {
                 break;
             }
 
@@ -928,6 +939,7 @@ public class Constants {
                 bb.get();
                 e.tz = (bb.get() >> 4) & 0xf;
                 bb.get();
+                bb.get(); // Flags: consume all twelve bytes before the next entry.
             }
 
             chunk.objects.add(e);
@@ -1067,23 +1079,32 @@ public class Constants {
                 | (bb.get(idx + 1) & 0xff) << 8;
     }
 
-    private static boolean checkAllAdjacentsAreTransparent(int[][] data, int y, int x, int transparent) {
+    private static ByteBuffer readFile(String path) throws java.io.IOException {
+        return ByteBuffer.wrap(Files.readAllBytes(Paths.get(path))).order(ByteOrder.LITTLE_ENDIAN);
+    }
 
-        if (y + 1 < data.length && data[y + 1][x] != transparent) {
-            return false;
+    static List<byte[]> readFlex(ByteBuffer archive) {
+        int count = read4(archive, 0x54);
+        if (count < 0 || 0x80L + 8L * count > archive.limit()) {
+            throw new IllegalArgumentException("Invalid FLX record count");
         }
-        if (y - 1 > 0 && data[y - 1][x] != transparent) {
-            return false;
+        List<byte[]> entries = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            int offset = read4(archive, 0x80 + i * 8);
+            int length = read4(archive, 0x84 + i * 8);
+            if (offset == 0 || length == 0) {
+                entries.add(null); // Preserve archive indices across empty slots.
+                continue;
+            }
+            if (offset < 0 || length < 0 || (long) offset + length > archive.limit()) {
+                throw new IllegalArgumentException("Invalid FLX entry at index " + i);
+            }
+            byte[] entry = new byte[length];
+            archive.position(offset);
+            archive.get(entry);
+            entries.add(entry);
         }
-        if (x + 1 < data[y].length && data[y][x + 1] != transparent) {
-            return false;
-        }
-        if (x - 1 > 0 && data[y][x - 1] != transparent) {
-            return false;
-        }
-
-        return true;
-
+        return entries;
     }
 
     public static Texture getTexture(Color color, int w, int h) {

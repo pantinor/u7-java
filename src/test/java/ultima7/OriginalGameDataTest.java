@@ -1,0 +1,250 @@
+package ultima7;
+
+import com.badlogic.gdx.utils.GdxNativesLoader;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.ArrayList;
+import java.awt.image.BufferedImage;
+import javax.imageio.ImageIO;
+import com.badlogic.gdx.math.Rectangle;
+import org.testng.SkipException;
+import org.testng.annotations.Test;
+import ultima7.Constants.Frame;
+import ultima7.Constants.Record;
+import ultima7.Constants.Chunk;
+import ultima7.Constants.Region;
+import ultima7.Constants.Shape;
+import ultima7.Constants.ObjectEntry;
+import static org.testng.Assert.*;
+
+public class OriginalGameDataTest {
+
+    @Test
+    public void decodeOriginalArchives() throws Exception {
+        String directory = System.getProperty("ultima7.staticDir");
+        if (directory == null) {
+            throw new SkipException("Set -Dultima7.staticDir to an original Ultima VII STATIC directory");
+        }
+        Path root = Path.of(directory);
+        GdxNativesLoader.load();
+        List<byte[]> shapes = Constants.readFlex(read(root.resolve("SHAPES.VGA")));
+        byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));
+        int frameCount = 0;
+        int signedExtentCount = 0;
+        for (int i = 0; i < shapes.size(); i++) {
+            byte[] bytes = shapes.get(i);
+            if (bytes == null) {
+                bytes = new byte[0];
+            }
+            Record record = new Record(i, 0, bytes.length, bytes);
+            record.setShapeInfo(tfa);
+            record.decodeFrames();
+            for (Frame frame : record.frames) {
+                try {
+                    assertEquals(frame.pixels.capacity(), frame.width * frame.height);
+                    if (frame.xright < 0 || frame.ybelow < 0) {
+                        signedExtentCount++;
+                    }
+                    frameCount++;
+                } finally {
+                    frame.bi.dispose();
+                }
+            }
+        }
+        int paletteCount = 0;
+        for (byte[] bytes : Constants.readFlex(read(root.resolve("PALETTES.FLX")))) {
+            if (bytes != null) {
+                new Constants.Palette(paletteCount++, bytes);
+            }
+        }
+        int transformCount = 0;
+        for (byte[] bytes : Constants.readFlex(read(root.resolve("XFORM.TBL")))) {
+            if (bytes != null) {
+                assertEquals(bytes.length, 256);
+                transformCount++;
+            }
+        }
+        assertTrue(frameCount > 0);
+        System.out.printf("Original data: %d shapes, %d frames, %d signed extents, %d palettes, %d transforms%n",
+                shapes.size(), frameCount, signedExtentCount, paletteCount, transformCount);
+    }
+
+    private static ByteBuffer read(Path file) throws Exception {
+        return ByteBuffer.wrap(Files.readAllBytes(file)).order(ByteOrder.LITTLE_ENDIAN);
+    }
+
+    @Test
+    public void orderOriginalTrinsicScene() throws Exception {
+        String directory = System.getProperty("ultima7.staticDir");
+        if (directory == null) {
+            throw new SkipException("Set -Dultima7.staticDir to an original Ultima VII STATIC directory");
+        }
+        Path root = Path.of(directory);
+        GdxNativesLoader.load();
+        List<Record> saved = new ArrayList<>(Constants.RECORDS);
+        try {
+            Constants.RECORDS.clear();
+            List<byte[]> shapes = Constants.readFlex(read(root.resolve("SHAPES.VGA")));
+            byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));
+            for (int i = 0; i < shapes.size(); i++) {
+                byte[] bytes = shapes.get(i) == null ? new byte[0] : shapes.get(i);
+                Record record = new Record(i, 0, bytes.length, bytes);
+                record.setShapeInfo(tfa);
+                record.decodeFrames();
+                for (Frame frame : record.frames) {
+                    frame.bi.dispose(); // Preview uses the indexed pixels directly, without a GPU.
+                }
+                Constants.RECORDS.add(record);
+            }
+            Region region = new Region(100); // Trinsic: region [8][4], U7IFIX64 / U7IREG64.
+            ByteBuffer map = read(root.resolve("U7MAP"));
+            ByteBuffer chunks = read(root.resolve("U7CHUNKS"));
+            for (int cy = 0; cy < 16; cy++) {
+                for (int cx = 0; cx < 16; cx++) {
+                    int id = Constants.read2(map, 100 * 512 + (cy * 16 + cx) * 2);
+                    Shape[][] tiles = new Shape[16][16];
+                    Chunk chunk = new Chunk(4, 8, cx, cy, id, tiles);
+                    region.chunks[cy][cx] = chunk;
+                    for (int ty = 0; ty < 16; ty++) {
+                        for (int tx = 0; tx < 16; tx++) {
+                            int packed = Constants.read2(chunks, id * 512 + (ty * 16 + tx) * 2);
+                            Shape shape = new Shape(packed & 1023, (packed >> 10) & 31);
+                            tiles[ty][tx] = shape;
+                            Record record = Constants.RECORDS.get(shape.shapeIndex);
+                            if (!record.isRawChunkBits()) {
+                                ObjectEntry object = new ObjectEntry();
+                                object.shapeIndex = shape.shapeIndex;
+                                object.frameIndex = shape.frameIndex;
+                                object.tx = tx;
+                                object.ty = ty;
+                                object.currentChunk = chunk;
+                                object.frame = record.frames[shape.frameIndex];
+                                chunk.objects.add(object);
+                            }
+                        }
+                    }
+                }
+            }
+            Path savedObjects = root.resolveSibling("GAMEDAT").resolve("U7IREG64");
+            if (!Files.exists(savedObjects)) {
+                throw new SkipException("Trinsic scene check requires GAMEDAT/U7IREG64");
+            }
+            Constants.readIRegObjects(region, read(savedObjects));
+            List<byte[]> fixed = Constants.readFlex(read(root.resolve("U7IFIX64")));
+            for (int i = 0; i < fixed.size(); i++) {
+                if (fixed.get(i) == null) {
+                    continue;
+                }
+                Constants.ObjectEntries entries = new Constants.ObjectEntries(i, 0, fixed.get(i).length, fixed.get(i), true);
+                entries.set();
+                Chunk chunk = region.chunks[i / 16][i % 16];
+                for (ObjectEntry object : entries.entries) {
+                    object.currentChunk = chunk;
+                    chunk.objects.add(object);
+                }
+            }
+            List<ObjectEntry> objects = new ArrayList<>();
+            for (Chunk[] row : region.chunks) {
+                for (Chunk chunk : row) {
+                    objects.addAll(chunk.objects);
+                }
+            }
+            Rectangle view = new Rectangle(1044 * 8, 2175 * 8, 50 * 8, 48 * 8);
+            long start = System.nanoTime();
+            List<ObjectEntry> ordered = ObjectRendering.orderObjects(objects, 0, view);
+            if (Boolean.getBoolean("ultima7.traceRendering")) {
+                for (int i = 0; i < ordered.size(); i++) {
+                    ObjectEntry object = ordered.get(i);
+                    int ox = object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx;
+                    int oy = object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty;
+                    if (ox >= 1058 && ox <= 1076 && oy >= 2180 && oy <= 2192) {
+                        Record record = Constants.RECORDS.get(object.shapeIndex);
+                        System.out.printf("TRACE %d shape=%d %s frame=%d tile=%d,%d,%d dims=%s extents=%s deps=%s%n", i,
+                                object.shapeIndex, Shapes.SHAPE_NAMES.get(object.shapeIndex), object.frameIndex, ox, oy, object.tz,
+                                java.util.Arrays.toString(record.dims), ObjectRendering.frameFor(object, 0),
+                                object.dependents.stream().map(e -> e.shapeIndex + ":" + e.tx + "," + e.ty + "," + e.tz).collect(java.util.stream.Collectors.joining(";")));
+                    }
+                }
+            }
+            System.out.printf("Trinsic: %d visible objects ordered in %.2f ms%n", ordered.size(), (System.nanoTime() - start) / 1e6);
+            for (int i = 0; i < ordered.size(); i++) {
+                ObjectEntry object = ordered.get(i);
+                String name = Shapes.SHAPE_NAMES.getOrDefault(object.shapeIndex, "");
+                if (name.equals("TREE") || name.equals("TABLE") || name.equals("SHOVEL")) {
+                    System.out.printf("order=%d shape=%d %s tile=%d,%d,%d%n", i, object.shapeIndex, name,
+                            object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx,
+                            object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty, object.tz);
+                }
+            }
+            int table = findObject(ordered, 1018, 1061, 2204);
+            int tree = findObject(ordered, 453, 1060, 2209);
+            int shovel = findObject(ordered, 625, 1065, 2205);
+            int wall = findObject(ordered, 497, 1064, 2207);
+            assertTrue(table >= 0 && tree >= 0 && shovel >= 0 && wall >= 0, "Expected objects from the Trinsic scene");
+            assertTrue(table < tree, "Tree canopy must cover the table behind it");
+            assertTrue(shovel < wall, "Wall must cover the shovel behind it");
+            Constants.Palette palette = new Constants.Palette(0, Constants.readFlex(read(root.resolve("PALETTES.FLX"))).get(0));
+            BufferedImage preview = new BufferedImage((int) view.width, (int) view.height, BufferedImage.TYPE_INT_ARGB);
+            for (Chunk[] row : region.chunks) {
+                for (Chunk chunk : row) {
+                    for (int y = 0; y < 16; y++) {
+                        for (int x = 0; x < 16; x++) {
+                            Shape tile = chunk.shapes[y][x];
+                            Record record = Constants.RECORDS.get(tile.shapeIndex);
+                            if (!record.isRawChunkBits()) {
+                                tile = chunk.shapes[y][x == 0 ? 1 : x - 1];
+                                record = Constants.RECORDS.get(tile.shapeIndex);
+                            }
+                            if (record.isRawChunkBits()) {
+                                blit(preview, record.frames[tile.frameIndex], palette,
+                                        (1024 + chunk.cx * 16 + x) * 8, (2048 + chunk.cy * 16 + y) * 8, view);
+                            }
+                        }
+                    }
+                }
+            }
+            for (ObjectEntry object : ordered) {
+                Frame frame = ObjectRendering.frameFor(object, 0);
+                int x = object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx;
+                int y = object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty;
+                blit(preview, frame, palette, (x + 1) * 8 - 1 - 4 * object.tz - frame.xleft,
+                        (y + 1) * 8 - 1 - 4 * object.tz - frame.yabove, view);
+            }
+            Path output = Path.of("target", "trinsic-order.png");
+            ImageIO.write(preview, "png", output.toFile());
+            assertFalse(ordered.isEmpty());
+        } finally {
+            Constants.RECORDS.clear();
+            Constants.RECORDS.addAll(saved);
+        }
+    }
+
+    private static void blit(BufferedImage target, Frame frame, Constants.Palette palette, int worldX, int worldY, Rectangle view) {
+        int left = worldX - (int) view.x;
+        int top = worldY - (int) view.y;
+        for (int y = Math.max(0, -top); y < frame.height && top + y < target.getHeight(); y++) {
+            for (int x = Math.max(0, -left); x < frame.width && left + x < target.getWidth(); x++) {
+                int index = frame.pixels.get(y * frame.width + x) & 255;
+                if (index != Constants.TRANSPARENT_INDEX) {
+                    int rgba = palette.rgb(index);
+                    target.setRGB(left + x, top + y, (rgba >>> 8) | 0xff000000);
+                }
+            }
+        }
+    }
+
+    private static int findObject(List<ObjectEntry> objects, int shape, int x, int y) {
+        for (int i = 0; i < objects.size(); i++) {
+            ObjectEntry object = objects.get(i);
+            int ox = object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx;
+            int oy = object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty;
+            if (object.shapeIndex == shape && ox == x && oy == y && object.tz == 0) {
+                return i;
+            }
+        }
+        return -1;
+    }
+}

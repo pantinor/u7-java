@@ -61,9 +61,9 @@ public class GameScreen extends BaseScreen {
         stage.addAction(Actions.forever(seq2));
 
         //setMapPixelCoords(this.newMapPixelCoords, 1022, 2216);
-        setMapPixelCoords(this.newMapPixelCoords, 244, 245);
+        //setMapPixelCoords(this.newMapPixelCoords, 244, 245);
         //real game start point
-        //setMapPixelCoords(this.newMapPixelCoords, 1069, 2195);
+        setMapPixelCoords(this.newMapPixelCoords, 1069, 2195);
 
     }
 

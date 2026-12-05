@@ -1,78 +1,190 @@
 package ultima7;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import ultima7.Constants.Chunk;
+import com.badlogic.gdx.math.Rectangle;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+import ultima7.Constants.Frame;
 import ultima7.Constants.ObjectEntry;
-import static ultima7.Constants.RECORDS;
 import ultima7.Constants.Record;
+import static ultima7.Constants.RECORDS;
+import static ultima7.Constants.TILE_DIM;
 
 public class ObjectRendering {
 
-    private static final BoundingBox bb1 = new BoundingBox();
-    private static final BoundingBox bb2 = new BoundingBox();
-    private static final Vector3 max = new Vector3();
-    private static final Vector3 min = new Vector3();
+    /**
+     * Order overlapping sprites using their world footprints and lift. The volume
+     * model follows Exult's objs/ordinfo.h: a tile position is the southeast corner
+     * of the footprint, and height is measured in lift units, not image pixels.
+     * view is in unscaled world pixels with Y increasing southward.
+     */
+    static List<ObjectEntry> orderObjects(List<ObjectEntry> objects, float stateTime, Rectangle view) {
+        List<OrderingInfo> infos = new ArrayList<>();
+        Set<ObjectEntry> unique = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (ObjectEntry object : objects) {
+            if (!unique.add(object) || Shapes.isSkip(object.shapeIndex)) {
+                continue;
+            }
+            Record record = RECORDS.get(object.shapeIndex);
+            if (record.frames.length == 0) {
+                continue;
+            }
+            OrderingInfo info = new OrderingInfo(object, stateTime);
+            object.flat = object.tz == 0 && info.zsize == 0;
+            object.dependents.clear();
+            if (view == null || info.area.overlaps(view)) {
+                infos.add(info);
+            }
+        }
 
-    public static void addObjectDependencies(ObjectEntry e) {
-        addObjectDependencies(e, Chunk.Neighbor.SELF);
-//        addObjectDependencies(e, Chunk.Neighbor.BELOW);
-//        addObjectDependencies(e, Chunk.Neighbor.RIGHT);
-//        addObjectDependencies(e, Chunk.Neighbor.BELOW_RIGHT);
-//        addObjectDependencies(e, Chunk.Neighbor.ABOVE);
-//        addObjectDependencies(e, Chunk.Neighbor.LEFT);
-//        addObjectDependencies(e, Chunk.Neighbor.ABOVE_LEFT);
-    }
-
-    private static void addObjectDependencies(ObjectEntry e, Chunk.Neighbor neighbor) {
-        Chunk targetChunk = e.currentChunk.getNeighbor(neighbor);
-        if (targetChunk != null && !e.flat) {
-            for (ObjectEntry dep : targetChunk.objects) {
-                if (!dep.equals(e)) {
-                    if (isDependent(e, dep)) {
-                        if (!e.dependents.contains(dep)) {
-                            e.dependents.add(dep);
-                        }
-                    }
+        // Keep unrelated objects deterministic; this is only a starting order for
+        // the dependency traversal, not a comparator for overlapping 3D objects.
+        infos.sort(Comparator.comparingInt((OrderingInfo info) -> info.ty)
+                .thenComparingInt(info -> info.tx).thenComparingInt(info -> info.object.tz));
+        List<ObjectEntry> result = new ArrayList<>(infos.size());
+        List<OrderingInfo> nonflat = new ArrayList<>();
+        for (OrderingInfo info : infos) {
+            if (info.object.flat) {
+                result.add(info.object);
+            } else {
+                nonflat.add(info);
+            }
+        }
+        for (int i = 0; i < nonflat.size(); i++) {
+            OrderingInfo a = nonflat.get(i);
+            for (int j = i + 1; j < nonflat.size(); j++) {
+                OrderingInfo b = nonflat.get(j);
+                int order = compare(a, b);
+                if (order < 0) {
+                    b.object.dependents.add(a.object);
+                } else if (order > 0) {
+                    a.object.dependents.add(b.object);
                 }
             }
         }
+        Set<ObjectEntry> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (OrderingInfo info : nonflat) {
+            appendDependencies(info.object, visited, result);
+        }
+        return result;
     }
 
-    private static void set(ObjectEntry e, Record rec, BoundingBox bb) {
-        int ex = e.tx;
-        int ey = e.ty;
-        int lft = e.tz * 4;
-
-        float rx = e.currentChunk.sx * 2048 + e.currentChunk.cx * 128 + (8 * ex);
-        float ry = e.currentChunk.sy * 2048 + e.currentChunk.cy * 128 + (8 * ey);
-
-        min.set(rx, ry, lft + rec.get3dHeight());
-        max.set(rx + e.frame.width, ry + e.frame.height, lft + rec.get3dHeight());
-
-        bb.set(min, max);
+    private static void appendDependencies(ObjectEntry object, Set<ObjectEntry> visited, List<ObjectEntry> result) {
+        // Mark before descending, as Exult does, so ambiguous cycles cannot loop
+        // forever and an object reached through several dependencies is drawn once.
+        if (!visited.add(object)) {
+            return;
+        }
+        for (ObjectEntry prerequisite : object.dependents) {
+            appendDependencies(prerequisite, visited, result);
+        }
+        result.add(object);
     }
 
-    private static boolean check(ObjectEntry e, Record r) {
-        return r.isBuilding() || r.isDoor() || r.isUnusable();
+    static Frame frameFor(ObjectEntry object, float stateTime) {
+        Record record = RECORDS.get(object.shapeIndex);
+        int index = record.anim == null ? Math.min(object.frameIndex, record.frames.length - 1)
+                : record.anim.getKeyFrameIndex(stateTime);
+        return record.frames[index];
     }
 
-    private static boolean isDependent(ObjectEntry e1, ObjectEntry e2) {
+    private static class OrderingInfo {
+        final ObjectEntry object;
+        final Record record;
+        final Rectangle area;
+        final int tx, ty, xmin, ymin, zmin, zmax, zsize;
 
-        Record rec1 = RECORDS.get(e1.shapeIndex);
-        Record rec2 = RECORDS.get(e2.shapeIndex);
+        OrderingInfo(ObjectEntry object, float stateTime) {
+            this.object = object;
+            record = RECORDS.get(object.shapeIndex);
+            tx = object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx;
+            ty = object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty;
+            xmin = tx - record.get3dXtiles(object.frameIndex) + 1;
+            ymin = ty - record.get3dYtiles(object.frameIndex) + 1;
+            zsize = record.get3dHeight();
+            zmin = object.tz - (zsize == 0 ? 1 : 0);
+            zmax = object.tz + zsize - 1;
+            Frame frame = frameFor(object, stateTime);
+            int lift = object.tz * TILE_DIM / 2;
+            area = new Rectangle((tx + 1) * TILE_DIM - 1 - lift - frame.xleft,
+                    (ty + 1) * TILE_DIM - 1 - lift - frame.yabove, frame.width, frame.height);
+        }
+    }
 
-        if (check(e1, rec1) && check(e2, rec2)) {
-            
-            set(e1, rec1, bb1);
-            set(e2, rec2, bb2);
+    // Inclusive interval ordering also handles containment: the larger footprint
+    // starts farther northwest and ends farther southeast.
+    private static int compareRange(int minA, int maxA, int minB, int maxB) {
+        if (maxA < minB) {
+            return -1;
+        }
+        if (maxB < minA) {
+            return 1;
+        }
+        int startOrder = Integer.compare(minA, minB);
+        return startOrder != 0 ? startOrder : Integer.compare(maxB, maxA);
+    }
 
-            if (bb1.intersects(bb2)) {
-                return true;
+    private static boolean overlaps(int minA, int maxA, int minB, int maxB) {
+        return minA <= maxB && minB <= maxA;
+    }
+
+    private static int compare(OrderingInfo a, OrderingInfo b) {
+        if (!a.area.overlaps(b.area)) {
+            return 0;
+        }
+        int x = compareRange(a.xmin, a.tx, b.xmin, b.tx);
+        int y = compareRange(a.ymin, a.ty, b.ymin, b.ty);
+        int z = compareRange(a.zmin, a.zmax, b.zmin, b.zmax);
+        boolean xover = overlaps(a.xmin, a.tx, b.xmin, b.tx);
+        boolean yover = overlaps(a.ymin, a.ty, b.ymin, b.ty);
+        boolean zover = overlaps(a.zmin, a.zmax, b.zmin, b.zmax);
+        if (x == 0 && y == 0 && z == 0) {
+            if (a.area.width < b.area.width && a.area.height < b.area.height) {
+                return -1;
+            }
+            return a.area.width > b.area.width && a.area.height > b.area.height ? 1 : 0;
+        }
+        if (xover && yover && zover) {
+            if (a.zsize == 0 || b.zsize == 0) {
+                return Integer.compare(a.zsize, b.zsize);
+            }
+            if (a.object.tz == b.object.tz && a.zsize - b.zsize > 1) {
+                return 1;
             }
         }
-
-        return false;
+        if (x >= 0 && y >= 0 && z >= 0) {
+            return 1;
+        }
+        if (x <= 0 && y <= 0 && z <= 0) {
+            return -1;
+        }
+        if (yover) {
+            if (xover) {
+                return z;
+            }
+            if (zover || z == 0 || x == z) {
+                return x;
+            }
+            if (a.zmax / 5 < b.zmin / 5 && b.record.occludes()) {
+                return -1;
+            }
+            return b.zmax / 5 < a.zmin / 5 && a.record.occludes() ? 1 : 0;
+        }
+        if (xover) {
+            return zover || z == 0 || y == z ? y : 0;
+        }
+        if (x == -1 && y == -1) {
+            return zover || z <= 0 ? -1 : 0;
+        }
+        if (x == 1 && y == 1) {
+            if (zover || z >= 0) {
+                return 1;
+            }
+            return a.zmax / 5 < b.zmin / 5 ? -1 : 0;
+        }
+        return 0;
     }
-
 }
