@@ -15,7 +15,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 
 public class Ultima7 extends Game {
 
-    public static final int SCREEN_WIDTH = 1088;
+    public static final int SCREEN_WIDTH = 1456;
     public static final int SCREEN_HEIGHT = 912;
 
     public static final int MAP_VIEWPORT_DIM = 768;

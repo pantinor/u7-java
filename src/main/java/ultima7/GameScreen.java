@@ -209,9 +209,7 @@ public class GameScreen extends BaseScreen {
         batch.draw(Ultima7.backGround, 0, 0);
 
         batch.draw(debugPointerTexture, POINTER_X, POINTER_Y);
-        //batch.draw(Constants.RECORDS.get(721).frames[0].texture, TILE_DIM * 52, TILE_DIM * 56);
 
-        //drawDebugGrid(debugGridTexture, batch, TILE_DIM * unitScale);
         Vector3 v = new Vector3();
         setCurrentMapCoords(v);
         int nx = (int) v.x;
