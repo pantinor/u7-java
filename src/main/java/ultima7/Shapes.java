@@ -683,7 +683,7 @@ public class Shapes {
         SHAPE_NAMES.put(612, "SURF");
         SHAPE_NAMES.put(613, "SURF");
         SHAPE_NAMES.put(614, "CLEAVER");
-        SHAPE_NAMES.put(615, "KNIFEVES");
+        SHAPE_NAMES.put(615, "KNIVES");
         SHAPE_NAMES.put(616, "BOTTLE");
         SHAPE_NAMES.put(617, "THE_TIME_LORD");
         SHAPE_NAMES.put(618, "SCYTHE");
