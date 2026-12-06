@@ -55,6 +55,8 @@ public class GameScreen extends BaseScreen {
     private float lastWinchClickY;
     private boolean mouseInMap;
     private boolean useKeyHeld;
+    private boolean goToKeyHeld;
+    private GoToDialog goTo;
     private String status = "";
     private float statusUntil;
 
@@ -106,6 +108,8 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void hide() {
+        dismissGoTo();
+        goToKeyHeld = false;
         peek.dismiss();
         movement.clearInput();
         useKeyHeld = false;
@@ -115,6 +119,8 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void pause() {
+        dismissGoTo();
+        goToKeyHeld = false;
         peek.dismiss();
         movement.clearInput();
         useKeyHeld = false;
@@ -149,6 +155,9 @@ public class GameScreen extends BaseScreen {
     public void resize(int width, int height) {
         viewport.update(width, height, true);
         mapViewPort.update(width, height, false);
+        if (goTo != null) {
+            goTo.centerOn(stage);
+        }
     }
 
     @Override
@@ -222,6 +231,24 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public boolean keyDown(int keycode) {
+        if (goTo != null) {
+            if (keycode == Keys.ESCAPE) {
+                dismissGoTo();
+                return true;
+            }
+            if (keycode == Keys.ENTER || keycode == Keys.NUMPAD_ENTER) {
+                goTo.submit();
+                return true;
+            }
+            return false; // Let the modal stage handle typing, Tab, and field cursor keys.
+        }
+        if (keycode == Keys.G) {
+            if (!goToKeyHeld) {
+                goToKeyHeld = true;
+                openGoTo();
+            }
+            return true;
+        }
         if (peek.keyDown(keycode)) {
             movement.clearInput();
             useKeyHeld = false;
@@ -248,6 +275,12 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public boolean keyUp(int keycode) {
+        if (keycode == Keys.G) {
+            goToKeyHeld = false;
+        }
+        if (goTo != null) {
+            return false;
+        }
         if (peek.keyUp(keycode)) {
             return true;
         }
@@ -273,10 +306,30 @@ public class GameScreen extends BaseScreen {
         }
     }
 
+    private void openGoTo() {
+        peek.dismiss();
+        movement.clearInput();
+        movementCursor.reset();
+        useKeyHeld = false;
+        lastClickedWinch = null;
+        goTo = new GoToDialog(Ultima7.skin, Ultima7.font, movement.getX(), movement.getY(), (x, y) -> {
+            movement.clearInput();
+            setMapPixelCoords(newMapPixelCoords, x, y);
+            log("Teleported to " + x + ", " + y + ".");
+        }, () -> goTo = null);
+        goTo.open(stage);
+    }
+
+    private void dismissGoTo() {
+        if (goTo != null) {
+            goTo.dismiss();
+        }
+    }
+
     private void updateMouseAim(int screenX, int screenY) {
         mouseUi.set(screenX, screenY);
         viewport.unproject(mouseUi);
-        mouseInMap = !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
+        mouseInMap = goTo == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
                 && mouseUi.y >= MAP_SCREEN_Y && mouseUi.y < MAP_SCREEN_Y + MAP_VIEWPORT_DIM;
         if (mouseInMap) {
             movement.aim((mouseUi.x - POINTER_X - TILE_DIM * unitScale / 2) / unitScale,
@@ -295,6 +348,9 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+        if (goTo != null) {
+            return false;
+        }
         if (peek.isVisible()) {
             return true;
         }
@@ -369,6 +425,7 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void dispose() {
+        dismissGoTo();
         peek.dispose();
         movement.clearInput();
         movementCursor.dispose();
@@ -395,7 +452,7 @@ public class GameScreen extends BaseScreen {
     public class AvatarMovementTimer implements Runnable {
         @Override
         public void run() {
-            if (movement.step()) {
+            if (goTo == null && !peek.isVisible() && movement.step()) {
                 updateMapPixelCoords();
                 finishTurn(movement.getX(), movement.getY());
             }

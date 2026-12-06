@@ -20,6 +20,12 @@ Hold **P** to peek at a popup overview centered on the walker, zoomed out 4x
 and map interactions are suspended while peeking. The overview uses the same
 roof cutaways and cave masking as the normal view.
 
+Press **G** to enter X/Y tile coordinates and teleport to ground level. Both axes
+accept whole numbers from **0 to 3071**. Press **Enter** or click **Teleport** to
+go; invalid input stays in the dialog with an error. **Escape** or **Cancel**
+closes it without moving. Walking and map interactions are suspended while the
+dialog is open.
+
 Roofs and upper floors cut away when the walker passes underneath solid overhead
 geometry, using the first occupied level at least four lifts above the walker's
 feet. They return when the walker leaves. Mountain faces remain visible; Black
