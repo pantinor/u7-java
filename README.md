@@ -15,6 +15,18 @@ or solid objects. Special doors such as portcullises require their game mechanis
 Double-click a nearby gate winch with the left mouse button to raise or lower its
 linked portcullis.
 
+Hold **P** to peek at a popup overview centered on the walker, zoomed out 4x
+(four times the normal map width and height). Release **P** to close it. Walking
+and map interactions are suspended while peeking. The overview uses the same
+roof cutaways and cave masking as the normal view.
+
+Roofs and upper floors cut away when the walker passes underneath solid overhead
+geometry, using the first occupied level at least four lifts above the walker's
+feet. They return when the walker leaves. Mountain faces remain visible; Black
+Gate mountain caps additionally define dungeon coverage, with the surrounding
+map masked in black while inside a cave. Cutaways do not change collision or
+remove objects from the world.
+
 The loader reads game data from an external Ultima VII installation at
 `D:/ultima/ULTIMA7/STATIC` and `D:/ultima/ULTIMA7/GAMEDAT`. Adjust `STATICDIR` and
 `GAMEDATDIR` in `Constants.java` if your installation is elsewhere. Game data is

@@ -36,6 +36,10 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     private final Batch batch;
     private final Rectangle viewBounds;
     private final int spriteMargin;
+    private final WorldVisibility visibility;
+    private boolean hasObserver;
+    private int observerX, observerY, observerLift;
+    private Texture blackTexture;
     private IndexedSurface indexedSurface;
     private List<ObjectEntry> drawnObjects = Collections.emptyList();
     private final Map<Frame, ResolvedSprite> resolvedSprites = new IdentityHashMap<>();
@@ -60,6 +64,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         this.dim = TILE_DIM * unitScale;
         this.viewBounds = new Rectangle();
         this.batch = batch;
+        this.visibility = new WorldVisibility(new WorldCollision(map, RECORDS));
         int reach = TILE_DIM;
         for (Record record : RECORDS) {
             if (record != null && record.frames != null) {
@@ -93,6 +98,9 @@ public class U7MapRenderer implements MapRenderer, Disposable {
             beginRender();
 
             this.stateTime += Gdx.graphics.getDeltaTime() / 1;
+            if (hasObserver) {
+                visibility.update(observerX, observerY, observerLift);
+            }
 
             Rectangle worldView = new Rectangle(viewBounds.x / unitScale,
                     MAP_TILE_HEIGHT * TILE_DIM - (viewBounds.y + viewBounds.height) / unitScale,
@@ -173,10 +181,11 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                     }
                 }
             }
-            drawnObjects = ObjectRendering.orderObjects(candidates, stateTime, worldView);
+            drawnObjects = ObjectRendering.orderObjects(candidates, stateTime, worldView, visibility.getCutoffLift());
             for (ObjectEntry object : drawnObjects) {
                 drawObject(object);
             }
+            drawDungeonMask(worldView);
 
         } finally {
             endRender();
@@ -188,7 +197,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
 
         Record rec = RECORDS.get(e.shapeIndex);
 
-        if (Shapes.isSkip(e.shapeIndex)) {
+        if (Shapes.isEditorMarker(e.shapeIndex)) {
             return;
         }
 
@@ -227,7 +236,26 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     }
 
     public ObjectEntry pickObject(float worldX, float worldY) {
-        return ObjectRendering.pickObject(drawnObjects, worldX, worldY, stateTime);
+        return visibility.isMasked(worldX, worldY) ? null
+                : ObjectRendering.pickObject(drawnObjects, worldX, worldY, stateTime);
+    }
+
+    public void setObserver(int tileX, int tileY, int lift) {
+        observerX = tileX;
+        observerY = tileY;
+        observerLift = lift;
+        hasObserver = true;
+    }
+
+    private void drawDungeonMask(Rectangle worldView) {
+        for (Rectangle span : visibility.maskedSpans(worldView)) {
+            if (blackTexture == null) {
+                blackTexture = Constants.getTexture(com.badlogic.gdx.graphics.Color.BLACK, 1, 1);
+            }
+            batch.draw(blackTexture, span.x * unitScale,
+                    (MAP_TILE_HEIGHT * TILE_DIM - span.y - span.height) * unitScale,
+                    span.width * unitScale, span.height * unitScale);
+        }
     }
 
     @Override
@@ -246,6 +274,9 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     @Override
     public void dispose() {
         batch.dispose();
+        if (blackTexture != null) {
+            blackTexture.dispose();
+        }
         for (ResolvedSprite sprite : resolvedSprites.values()) {
             sprite.region.getTexture().dispose();
             sprite.pixels.dispose();

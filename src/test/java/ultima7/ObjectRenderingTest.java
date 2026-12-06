@@ -192,6 +192,26 @@ public class ObjectRenderingTest {
         }
     }
 
+    @Test
+    public void cutawayFiltersUpperObjectsBeforeSortingAndPickingButKeepsTallGroundObjects() {
+        shape(156, 4, 4, 1);
+        shape(195, 4, 4, 5);
+        shape(1, 1, 1, 1);
+        ObjectEntry roof = object(156, 10, 10, 5);
+        ObjectEntry mountainFace = object(195, 10, 10, 0);
+        ObjectEntry upstairsItem = object(1, 10, 10, 6);
+        roof.frame.pixels.put(0, (byte) 7);
+        List<ObjectEntry> objects = Arrays.asList(roof, mountainFace, upstairsItem);
+        assertEquals(ObjectRendering.orderObjects(objects, 0, null).size(), 3, "Outside shows roofs and mountains");
+        List<ObjectEntry> cutaway = ObjectRendering.orderObjects(objects, 0, null, 5);
+        assertEquals(cutaway.size(), 1);
+        assertSame(cutaway.get(0), mountainFace, "Use base lift, not object height, for cutaways");
+        int roofX = (10 + 1) * 8 - 1 - 5 * 4 - roof.frame.xleft;
+        int roofY = (10 + 1) * 8 - 1 - 5 * 4 - roof.frame.yabove;
+        assertSame(ObjectRendering.pickObject(ObjectRendering.orderObjects(objects, 0, null), roofX, roofY, 0), roof);
+        assertNull(ObjectRendering.pickObject(cutaway, roofX, roofY, 0), "Hidden roofs must not intercept clicks");
+    }
+
     private void shape(int number, int xsize, int ysize, int zsize) {
         Record record = new Record(number, 0, 0, new byte[0]);
         record.dims = new int[]{xsize, ysize, zsize};

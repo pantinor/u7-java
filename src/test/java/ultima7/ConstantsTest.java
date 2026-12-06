@@ -260,6 +260,66 @@ public class ConstantsTest {
         return ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);
     }
 
+    @Test
+    public void rendererAppliesObserverCutawayAndDungeonMaskToDrawingAndPicking() {
+        List<Record> savedRecords = new java.util.ArrayList<>(Constants.RECORDS);
+        com.badlogic.gdx.Graphics savedGraphics = Gdx.graphics;
+        com.badlogic.gdx.graphics.GL20 savedGl = Gdx.gl;
+        com.badlogic.gdx.graphics.GL20 savedGl20 = Gdx.gl20;
+        CollisionTestWorld world = new CollisionTestWorld();
+        world.chunk(0, 0);
+        Record floor = world.records.get(0);
+        floor.frames = new Frame[]{new Frame(0, 8, 8)};
+        floor.frames[0].texture = mock(TextureRegion.class);
+        Record cap = world.shape(180, true, false, 2, 2, 1);
+        cap.tfa[1] = Shapes.building;
+        Record item = world.shape(1, false, false, 1, 1, 1);
+        for (Record record : new Record[]{cap, item}) {
+            record.frames = new Frame[]{new Frame(0, 16, 0, 0, 16)};
+            record.frames[0].pixels.put(0, (byte) 7);
+            record.frames[0].texture = mock(TextureRegion.class);
+        }
+        world.object(180, 8, 8, 5);
+        ObjectEntry visible = world.object(1, 5, 5, 0);
+        world.object(1, 9, 7, 0);
+        U7MapRenderer renderer = null;
+        try {
+            Constants.RECORDS.clear();
+            Constants.RECORDS.addAll(world.records);
+            Gdx.graphics = new MockGraphics();
+            Gdx.gl = mock(com.badlogic.gdx.graphics.GL20.class);
+            Gdx.gl20 = Gdx.gl;
+            Batch batch = mock(Batch.class);
+            renderer = new U7MapRenderer(world.regions, 2, batch);
+            renderer.setView(new Matrix4(), 48, (Constants.MAP_TILE_HEIGHT * 8 - 88) * 2, 128, 128);
+            renderer.setObserver(7, 7, 0);
+            renderer.render();
+            verify(batch, never()).draw(eq(cap.frames[0].texture), anyFloat(), anyFloat(), anyFloat(), anyFloat());
+            verify(batch).draw(any(com.badlogic.gdx.graphics.Texture.class), eq(40f),
+                    eq((Constants.MAP_TILE_HEIGHT * 8 - 44) * 2f), eq(32f), eq(16f));
+            assertSame(renderer.pickObject(47, 47), visible);
+            assertNull(renderer.pickObject(79, 63), "Blackness must intercept clicks on masked scenery");
+            reset(batch);
+            renderer.setObserver(4, 4, 0);
+            renderer.render();
+            verify(batch).draw(eq(cap.frames[0].texture), anyFloat(), anyFloat(), anyFloat(), anyFloat());
+            verify(batch, never()).draw(any(com.badlogic.gdx.graphics.Texture.class), anyFloat(), anyFloat(), anyFloat(), anyFloat());
+            assertNotNull(renderer.pickObject(79, 63), "Leaving the cave restores picking outside");
+        } finally {
+            if (renderer != null) {
+                renderer.dispose();
+            }
+            Constants.RECORDS.clear();
+            Constants.RECORDS.addAll(savedRecords);
+            Gdx.graphics = savedGraphics;
+            Gdx.gl = savedGl;
+            Gdx.gl20 = savedGl20;
+            dispose(floor);
+            dispose(cap);
+            dispose(item);
+        }
+    }
+
     private static Record record(int number, byte[] data) {
         return new Record(number, 0, data.length, data);
     }

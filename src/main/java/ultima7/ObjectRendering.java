@@ -22,10 +22,14 @@ public class ObjectRendering {
      * view is in unscaled world pixels with Y increasing southward.
      */
     static List<ObjectEntry> orderObjects(List<ObjectEntry> objects, float stateTime, Rectangle view) {
+        return orderObjects(objects, stateTime, view, WorldVisibility.NO_CUTOFF);
+    }
+
+    static List<ObjectEntry> orderObjects(List<ObjectEntry> objects, float stateTime, Rectangle view, int cutoffLift) {
         List<OrderingInfo> infos = new ArrayList<>();
         Set<ObjectEntry> unique = Collections.newSetFromMap(new IdentityHashMap<>());
         for (ObjectEntry object : objects) {
-            if (!unique.add(object) || Shapes.isSkip(object.shapeIndex)) {
+            if (!unique.add(object) || Shapes.isEditorMarker(object.shapeIndex) || object.tz >= cutoffLift) {
                 continue;
             }
             Record record = RECORDS.get(object.shapeIndex);
@@ -100,7 +104,7 @@ public class ObjectRendering {
         for (int i = drawn.size() - 1; i >= 0; i--) {
             ObjectEntry object = drawn.get(i);
             Record record = RECORDS.get(object.shapeIndex);
-            if (Shapes.isSkip(object.shapeIndex) || record.isNotSelectable() || record.frames.length == 0) {
+            if (Shapes.isEditorMarker(object.shapeIndex) || record.isNotSelectable() || record.frames.length == 0) {
                 continue;
             }
             OrderingInfo info = new OrderingInfo(object, stateTime);

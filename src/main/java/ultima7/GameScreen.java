@@ -46,6 +46,7 @@ public class GameScreen extends BaseScreen {
     private final MovementCursor movementCursor;
     private final DoorInteraction doors;
     private final PortcullisInteraction portcullises;
+    private final AreaPeek peek = new AreaPeek(Constants.REGIONS, MAP_VIEWPORT_DIM, unitScale);
     private final Vector2 mouseUi = new Vector2();
     private final Vector2 mouseWorld = new Vector2();
     private ObjectEntry lastClickedWinch;
@@ -105,6 +106,7 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void hide() {
+        peek.dismiss();
         movement.clearInput();
         useKeyHeld = false;
         lastClickedWinch = null;
@@ -113,6 +115,7 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void pause() {
+        peek.dismiss();
         movement.clearInput();
         useKeyHeld = false;
         lastClickedWinch = null;
@@ -160,6 +163,7 @@ public class GameScreen extends BaseScreen {
             return;
         }
 
+        peek.checkHeld(Gdx.input.isKeyPressed(AreaPeek.KEY));
         updateMouseAim(Gdx.input.getX(), Gdx.input.getY());
         if (movement.isMouseWalking() && !Gdx.input.isButtonPressed(Buttons.RIGHT)) {
             movement.setMouseWalking(false);
@@ -182,6 +186,7 @@ public class GameScreen extends BaseScreen {
                 camera.position.y - camera.viewportHeight / 2 + MAP_SCREEN_Y,
                 MAP_VIEWPORT_DIM, MAP_VIEWPORT_DIM);
 
+        renderer.setObserver(movement.getX(), movement.getY(), movement.getLift());
         renderer.render();
 
         batch.setProjectionMatrix(stage.getCamera().combined);
@@ -210,11 +215,22 @@ public class GameScreen extends BaseScreen {
         mapStage.draw();
 
         stage.draw();
+        peek.render(batch, Ultima7.font, viewport.getWorldWidth(), viewport.getWorldHeight(), delta,
+                movement.getX(), movement.getY(), movement.getLift());
 
     }
 
     @Override
     public boolean keyDown(int keycode) {
+        if (peek.keyDown(keycode)) {
+            movement.clearInput();
+            useKeyHeld = false;
+            lastClickedWinch = null;
+            return true;
+        }
+        if (peek.isVisible()) {
+            return true;
+        }
         if (keycode == Keys.E) {
             if (!useKeyHeld) {
                 useKeyHeld = true;
@@ -232,6 +248,9 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public boolean keyUp(int keycode) {
+        if (peek.keyUp(keycode)) {
+            return true;
+        }
         if (keycode == Keys.E) {
             useKeyHeld = false;
             return true;
@@ -257,7 +276,7 @@ public class GameScreen extends BaseScreen {
     private void updateMouseAim(int screenX, int screenY) {
         mouseUi.set(screenX, screenY);
         viewport.unproject(mouseUi);
-        mouseInMap = mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
+        mouseInMap = !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
                 && mouseUi.y >= MAP_SCREEN_Y && mouseUi.y < MAP_SCREEN_Y + MAP_VIEWPORT_DIM;
         if (mouseInMap) {
             movement.aim((mouseUi.x - POINTER_X - TILE_DIM * unitScale / 2) / unitScale,
@@ -276,6 +295,9 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+        if (peek.isVisible()) {
+            return true;
+        }
         updateMouseAim(screenX, screenY);
         if (button == Buttons.RIGHT && mouseInMap) {
             movement.setMouseWalking(true);
@@ -347,6 +369,7 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void dispose() {
+        peek.dispose();
         movement.clearInput();
         movementCursor.dispose();
         renderer.dispose();

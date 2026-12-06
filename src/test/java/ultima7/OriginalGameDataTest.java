@@ -77,6 +77,109 @@ public class OriginalGameDataTest {
     }
 
     @Test
+    public void originalRoofsAndDungeonCapsUsePlayerRelativeVisibility() throws Exception {
+        String directory = System.getProperty("ultima7.staticDir");
+        if (directory == null) {
+            throw new SkipException("Set -Dultima7.staticDir to an original Ultima VII STATIC directory");
+        }
+        Path root = Path.of(directory).toAbsolutePath();
+        GdxNativesLoader.load();
+        List<Record> saved = new ArrayList<>(Constants.RECORDS);
+        try {
+            Constants.RECORDS.clear();
+            byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));
+            List<byte[]> shapes = Constants.readFlex(read(root.resolve("SHAPES.VGA")));
+            for (int i = 0; i < shapes.size(); i++) {
+                byte[] bytes = shapes.get(i) == null ? new byte[0] : shapes.get(i);
+                Record record = new Record(i, 0, bytes.length, bytes);
+                record.setShapeInfo(tfa);
+                record.decodeFrames();
+                for (Frame frame : record.frames) {
+                    frame.bi.dispose();
+                }
+                Constants.RECORDS.add(record);
+            }
+            List<Region> regions = java.util.Arrays.asList(loadRegion(root, 100), loadRegion(root, 4));
+            Region[][] world = new Region[12][12];
+            List<ObjectEntry> objects = new ArrayList<>();
+            for (Region region : regions) {
+                world[region.id / 12][region.id % 12] = region;
+                for (Chunk[] row : region.chunks) {
+                    for (Chunk chunk : row) {
+                        objects.addAll(chunk.objects);
+                    }
+                }
+            }
+            WorldCollision collision = new WorldCollision(world, Constants.RECORDS);
+            WorldVisibility visibility = new WorldVisibility(collision);
+            Constants.Palette palette = new Constants.Palette(0, Constants.readFlex(read(root.resolve("PALETTES.FLX"))).get(0));
+            List<Constants.Xform> transforms = readTransforms(root);
+            Rectangle room = new Rectangle(1044 * 8, 2175 * 8, 50 * 8, 48 * 8);
+            List<ObjectEntry> exterior = ObjectRendering.orderObjects(objects, 0, room);
+            assertTrue(exterior.stream().anyMatch(e -> e.tz >= 5 && Constants.RECORDS.get(e.shapeIndex).isBuilding()));
+            ImageIO.write(renderScene(regions, exterior, palette, room, transforms, true), "png",
+                    Path.of("target", "roof-exterior.png").toFile());
+            visibility.update(1066, 2182, 0);
+            assertEquals(visibility.getCutoffLift(), 5);
+            assertEquals(visibility.getDungeonLift(), 0);
+            List<ObjectEntry> interior = ObjectRendering.orderObjects(objects, 0, room, visibility.getCutoffLift());
+            assertTrue(interior.size() < exterior.size());
+            assertTrue(interior.stream().allMatch(e -> e.tz < 5));
+            ImageIO.write(renderScene(regions, interior, palette, room, transforms, true), "png",
+                    Path.of("target", "roof-interior.png").toFile());
+
+            int caveX = -1, caveY = -1;
+            for (ObjectEntry object : objects) {
+                if (!Shapes.isDungeonCeiling(object.shapeIndex) || object.tz != 5) {
+                    continue;
+                }
+                Record cap = Constants.RECORDS.get(object.shapeIndex);
+                int ax = object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx;
+                int ay = object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty;
+                for (int y = ay - cap.get3dYtiles(object.frameIndex) + 1; y <= ay && caveX < 0; y++) {
+                    for (int x = ax - cap.get3dXtiles(object.frameIndex) + 1; x <= ax; x++) {
+                        if (collision.findWalkingLift(x, y, 0, 4) == 0) {
+                            visibility.update(x, y, 0);
+                            if (visibility.getDungeonLift() == 5) {
+                                caveX = x;
+                                caveY = y;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (caveX >= 0) {
+                    break;
+                }
+            }
+            assertTrue(caveX >= 0, "Find an actual walkable cave under the original region 04 mountain caps");
+            visibility.update(caveX, caveY, 0);
+            Rectangle cave = new Rectangle((caveX - 24) * 8, (caveY - 20) * 8, 48 * 8, 40 * 8);
+            List<ObjectEntry> underground = ObjectRendering.orderObjects(objects, 0, cave, visibility.getCutoffLift());
+            assertTrue(underground.stream().noneMatch(e -> Shapes.isDungeonCeiling(e.shapeIndex) && e.tz >= 5));
+            BufferedImage image = renderScene(regions, underground, palette, cave, transforms, true);
+            java.awt.Graphics2D graphics = image.createGraphics();
+            graphics.setColor(java.awt.Color.BLACK);
+            List<Rectangle> mask = visibility.maskedSpans(cave);
+            assertFalse(mask.isEmpty(), "Cave rendering must mask the exterior");
+            for (Rectangle span : mask) {
+                graphics.fillRect((int) (span.x - cave.x), (int) (span.y - cave.y), (int) span.width, (int) span.height);
+            }
+            graphics.dispose();
+            ImageIO.write(image, "png", Path.of("target", "dungeon-cutaway.png").toFile());
+            assertEquals(collision.findWalkingLift(caveX, caveY, 0, 4), 0, "Cutaways must preserve walkability");
+            visibility.update(1066, 2182, 0); // Teleport out of the cave into the ordinary building.
+            assertEquals(visibility.getDungeonLift(), 0);
+            assertTrue(visibility.maskedSpans(room).isEmpty());
+            System.out.printf("Original visibility: Trinsic %d exterior / %d interior objects; cave at %d,%d with %d black spans%n",
+                    exterior.size(), interior.size(), caveX, caveY, mask.size());
+        } finally {
+            Constants.RECORDS.clear();
+            Constants.RECORDS.addAll(saved);
+        }
+    }
+
+    @Test
     public void orderOriginalTrinsicScene() throws Exception {
         String directory = System.getProperty("ultima7.staticDir");
         if (directory == null) {
@@ -110,7 +213,14 @@ public class OriginalGameDataTest {
             }
             Rectangle view = new Rectangle(1044 * 8, 2175 * 8, 50 * 8, 48 * 8);
             long start = System.nanoTime();
-            List<ObjectEntry> ordered = ObjectRendering.orderObjects(objects, 0, view);
+            Region[][] world = new Region[12][12];
+            for (Region region : regions) {
+                world[region.id / 12][region.id % 12] = region;
+            }
+            WorldVisibility visibility = new WorldVisibility(new WorldCollision(world, Constants.RECORDS));
+            visibility.update(1066, 2182, 0); // View the murder room from beneath its original roof.
+            assertEquals(visibility.getCutoffLift(), 5);
+            List<ObjectEntry> ordered = ObjectRendering.orderObjects(objects, 0, view, visibility.getCutoffLift());
             System.out.printf("Trinsic: %d visible objects ordered in %.2f ms%n", ordered.size(), (System.nanoTime() - start) / 1e6);
             for (int i = 0; i < ordered.size(); i++) {
                 ObjectEntry object = ordered.get(i);

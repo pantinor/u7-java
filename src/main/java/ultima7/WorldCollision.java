@@ -61,6 +61,16 @@ public final class WorldCollision {
         return lift;
     }
 
+    /** Lowest occupied lift at or above minLift, or -1. Uses the same volumes as walking. */
+    public int lowestBlockedLift(int x, int y, int minLift) {
+        if (x < 0 || y < 0 || x >= Constants.MAP_TILE_WIDTH || y >= Constants.MAP_TILE_HEIGHT
+                || minLift < 0 || minLift > MAX_LIFT || chunkAt(x / 16, y / 16) == null) {
+            return -1;
+        }
+        int blocked = blockedAt(x, y, null).nextSetBit(minLift);
+        return blocked <= MAX_LIFT ? blocked : -1;
+    }
+
     private BitSet blockedAt(int x, int y, ObjectEntry ignore) {
         BitSet blocked = new BitSet();
         // TFA footprints extend northwest from their anchor, at most eight tiles.
