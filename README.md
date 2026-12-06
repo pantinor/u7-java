@@ -26,6 +26,19 @@ go; invalid input stays in the dialog with an error. **Escape** or **Cancel**
 closes it without moving. Walking and map interactions are suspended while the
 dialog is open.
 
+Walk into a Britannian blue moongate to travel along the original Black Gate
+route. The nine standard gates (including Spirituality) and the one-way Castle
+of Fire exit are identified by their original IREG usecode triggers. Arrival
+coordinates and lifts match the original `USECODE` tables. The saved `FLAGINIT`
+Spirituality flag controls whether Skara Brae leads to Spirituality or Moonglow.
+Travel clears walking input and prevents immediate repeat teleportation;
+occupied arrival tiles use a nearby walkable tile. Puzzle gates with other
+usecode functions remain separate mechanisms.
+
+Moongate routing does not depend on moon phases in Ultima VII. This implements
+travel for the map viewer; original random moongate injury, party animations,
+and quest progression require the remaining game/usecode systems.
+
 Roofs and upper floors cut away when the walker passes underneath solid overhead
 geometry, using the first occupied level at least four lifts above the walker's
 feet. They return when the walker leaves. Mountain faces remain visible; Black

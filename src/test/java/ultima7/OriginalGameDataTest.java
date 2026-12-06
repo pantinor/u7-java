@@ -23,6 +23,108 @@ import static org.testng.Assert.*;
 public class OriginalGameDataTest {
 
     @Test
+    public void originalMoongatesMatchUsecodeDestinationsAndHaveWalkableArrivals() throws Exception {
+        String directory = System.getProperty("ultima7.staticDir");
+        if (directory == null) throw new SkipException("Set -Dultima7.staticDir to original game data");
+        Path root = Path.of(directory).toAbsolutePath();
+        GdxNativesLoader.load();
+        List<Record> saved = new ArrayList<>(Constants.RECORDS);
+        try {
+            Constants.RECORDS.clear();
+            byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));
+            List<byte[]> shapes = Constants.readFlex(read(root.resolve("SHAPES.VGA")));
+            for (int i = 0; i < shapes.size(); i++) {
+                byte[] bytes = shapes.get(i) == null ? new byte[0] : shapes.get(i);
+                Record record = new Record(i, 0, bytes.length, bytes);
+                record.setShapeInfo(tfa);
+                record.decodeFrames();
+                for (Frame frame : record.frames) frame.bi.dispose();
+                Constants.RECORDS.add(record);
+            }
+            Region[][] world = new Region[12][12];
+            for (int id : new int[]{14, 19, 64, 74, 80, 82, 95, 111, 112, 116, 119, 133}) {
+                world[id / 12][id % 12] = loadRegion(root, id);
+            }
+            WorldCollision collision = new WorldCollision(world, Constants.RECORDS);
+            byte[] flags = new byte[1024];
+            flags[Moongates.SPIRITUALITY_ACTIVE] = 1;
+            Moongates gates = new Moongates(world, collision, flags);
+            assertEquals(gates.getGates().size(), 10, "Nine standard gates plus the Castle of Fire exit");
+
+            // Decode the three literal arrays from the installed BG function, rather than
+            // validating our destination table against a second copy of our own constants.
+            ByteBuffer code = originalFunction(root, 0x823);
+            int textSize = Constants.read2(code);
+            code.position(code.position() + textSize + 4); // text, argument count, local count
+            int externs = Constants.read2(code);
+            code.position(code.position() + externs * 2);
+            int[][] coordinates = new int[3][9];
+            for (int axis = 0; axis < 3; axis++) {
+                for (int index = 8; index >= 0; index--) {
+                    assertEquals(code.get() & 255, 0x1f); // pushi
+                    coordinates[axis][index] = Constants.read2(code);
+                }
+                assertEquals(code.get() & 255, 0x1e); // array construction
+                assertEquals(Constants.read2(code), 9);
+                assertEquals(code.get() & 255, 0x12); // store local
+                Constants.read2(code);
+            }
+            for (ObjectEntry gate : gates.getGates()) {
+                int x = gate.currentChunk.sx * 256 + gate.currentChunk.cx * 16 + gate.tx;
+                int y = gate.currentChunk.sy * 256 + gate.currentChunk.cy * 16 + gate.ty;
+                Moongates.Destination destination = gates.destinationFor(gate);
+                if (gate.egg.data2 == 0x6db) {
+                    int index = gate.egg.data1 & 255;
+                    assertEquals(destination.x, coordinates[0][index]);
+                    assertEquals(destination.y, coordinates[1][index]);
+                    assertEquals(destination.lift, coordinates[2][index]);
+                }
+                assertEquals(collision.findWalkingLift(destination.x, destination.y, destination.lift, 4), destination.lift,
+                        "Original arrival must be walkable: " + destination.name);
+                PlayerMovement walker = new PlayerMovement(collision, 4);
+                boolean entered = false;
+                Record shape = Constants.RECORDS.get(gate.shapeIndex);
+                for (int dx = 0; dx < shape.get3dXtiles(gate.frameIndex) && !entered; dx++) {
+                    for (Constants.Direction direction : new Constants.Direction[]{Constants.Direction.NORTH, Constants.Direction.SOUTH}) {
+                        int fromY = y - direction.dy;
+                        if (collision.findWalkingLift(x - dx, fromY, gate.tz, 4) != gate.tz) continue;
+                        walker.setPosition(x - dx, fromY, gate.tz);
+                        if (walker.tryMove(direction) && gates.contains(gate, walker.getX(), walker.getY(), walker.getLift())) {
+                            entered = true;
+                            break;
+                        }
+                    }
+                }
+                assertTrue(entered, "Walk into actual gate at " + x + "," + y);
+                Moongates.Destination arrived = gates.step(walker);
+                assertNotNull(arrived);
+                assertEquals(walker.getX(), destination.x);
+                assertEquals(walker.getY(), destination.y);
+                assertEquals(walker.getLift(), destination.lift);
+                assertNull(gates.step(walker), "No repeated teleport on arrival");
+                // A normal step outside any gate rearms the next entry.
+                walker.setPosition(1069, 2195, 0);
+                gates.step(walker);
+                System.out.printf("Original moongate %d,%d,%d -> %s %d,%d,%d%n",
+                        x, y, gate.tz, destination.name, destination.x, destination.y, destination.lift);
+            }
+        } finally {
+            Constants.RECORDS.clear();
+            Constants.RECORDS.addAll(saved);
+        }
+    }
+
+    private static ByteBuffer originalFunction(Path root, int wanted) throws Exception {
+        ByteBuffer usecode = read(root.resolve("USECODE"));
+        while (usecode.remaining() >= 4) {
+            int id = Constants.read2(usecode), size = Constants.read2(usecode);
+            if (id == wanted) return usecode.slice().order(ByteOrder.LITTLE_ENDIAN);
+            usecode.position(usecode.position() + size);
+        }
+        throw new AssertionError("Missing original usecode function " + wanted);
+    }
+
+    @Test
     public void decodeOriginalArchives() throws Exception {
         String directory = System.getProperty("ultima7.staticDir");
         if (directory == null) {

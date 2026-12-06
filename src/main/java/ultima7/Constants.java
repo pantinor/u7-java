@@ -955,19 +955,37 @@ public class Constants {
                 e.quality = bb.get() & 0xff;
                 bb.getInt();//todo
             } else if (len == 12) {
-                int type = ((int) bb.get() & 0xff) + 256 * ((int) bb.get() & 0xff);
-                bb.get();
-                e.quality = bb.get() & 0xff;
-                bb.get();
+                int type = read2(bb);
+                int probability = bb.get() & 0xff;
+                int data1 = read2(bb);
+                e.quality = data1 & 0xff;
                 e.tz = (bb.get() >> 4) & 0xf;
-                bb.get();
-                bb.get(); // Flags: consume all twelve bytes before the next entry.
+                int data2 = read2(bb);
+                // Containers also have twelve-byte entries, with different meanings.
+                if (rec.getShapeClass() == Shapes.hatchable) {
+                    e.egg = new EggData(type, probability, data1, data2);
+                }
             }
 
             chunk.objects.add(e);
 
         }
 
+    }
+
+    /** Original IREG egg fields, including activation criteria, flags and usecode arguments. */
+    public static final class EggData {
+        public final int typeWord, probability, data1, data2;
+
+        public EggData(int typeWord, int probability, int data1, int data2) {
+            this.typeWord = typeWord;
+            this.probability = probability;
+            this.data1 = data1;
+            this.data2 = data2;
+        }
+
+        public int type() { return typeWord & 15; }
+        public int criteria() { return (typeWord >> 4) & 7; }
     }
 
     public static class ObjectEntry {
@@ -978,6 +996,7 @@ public class Constants {
         public int shapeIndex;
         public int frameIndex;
         public int quality;
+        public EggData egg;
         public Frame frame;
         public Chunk currentChunk; //current chunk that this object is in
         public boolean flat;

@@ -138,7 +138,22 @@ public class ConstantsTest {
             assertEquals(objects.get(1).ty, 4);
             assertEquals(objects.get(1).tz, 5);
             assertEquals(objects.get(0).quality, 99);
+            assertNull(objects.get(0).egg, "Twelve-byte non-egg entries must not become triggers");
             assertEquals(objects.get(1).quality, 7);
+            record.tfa[1] = Shapes.hatchable;
+            region.chunks[0][0].objects.clear();
+            Constants.readIRegObjects(region, ByteBuffer.wrap(new byte[]{
+                12, 1, 2, 0, 0, 0x45, (byte) 0x80, 100, 7, 0x12, 0x20, (byte) 0xdb, 6
+            }).order(ByteOrder.LITTLE_ENDIAN));
+            ObjectEntry egg = region.chunks[0][0].objects.get(0);
+            assertEquals(egg.egg.typeWord, 0x8045);
+            assertEquals(egg.egg.type(), 5);
+            assertEquals(egg.egg.criteria(), 4);
+            assertEquals(egg.egg.probability, 100);
+            assertEquals(egg.egg.data1, 0x1207);
+            assertEquals(egg.egg.data2, 0x6db);
+            assertEquals(egg.quality, 7);
+            assertEquals(egg.tz, 2);
         } finally {
             Constants.RECORDS.clear();
             Constants.RECORDS.addAll(saved);

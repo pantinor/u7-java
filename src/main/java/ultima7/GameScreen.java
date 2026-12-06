@@ -13,6 +13,7 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.Vector2;
 import java.nio.file.Paths;
+import java.nio.file.Files;
 import java.io.IOException;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.actions.Actions;
@@ -46,6 +47,7 @@ public class GameScreen extends BaseScreen {
     private final MovementCursor movementCursor;
     private final DoorInteraction doors;
     private final PortcullisInteraction portcullises;
+    private final Moongates moongates;
     private final AreaPeek peek = new AreaPeek(Constants.REGIONS, MAP_VIEWPORT_DIM, unitScale);
     private final Vector2 mouseUi = new Vector2();
     private final Vector2 mouseWorld = new Vector2();
@@ -67,10 +69,12 @@ public class GameScreen extends BaseScreen {
         doors = new DoorInteraction(collision);
         portcullises = new PortcullisInteraction(collision);
         try {
+            moongates = new Moongates(Constants.REGIONS, collision,
+                    Files.readAllBytes(Paths.get(Constants.GAMEDATDIR, "FLAGINIT")));
             movementCursor = new MovementCursor(Paths.get(Constants.STATICDIR, "POINTERS.SHP"),
                     Constants.palettes.get(Constants.PALETTE_DAY));
         } catch (IOException exception) {
-            throw new IllegalStateException("Unable to load walking cursors", exception);
+            throw new IllegalStateException("Unable to load walking cursors or moongate state", exception);
         }
         batch = new SpriteBatch();
 
@@ -132,6 +136,7 @@ public class GameScreen extends BaseScreen {
     public void setMapPixelCoords(Vector3 v, int tilex, int tiley) {
         if (v == newMapPixelCoords) {
             movement.setPosition(tilex, tiley, 0);
+            moongates.arrived(tilex, tiley, 0);
         }
         tileToWorld(v, tilex, tiley, 0, unitScale);
     }
@@ -402,7 +407,13 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void finishTurn(int currentX, int currentY) {
-
+        Moongates.Destination destination = moongates.step(movement);
+        if (destination != null) {
+            updateMapPixelCoords();
+            movementCursor.reset();
+            lastClickedWinch = null;
+            log("Moongate to " + destination.name + ".");
+        }
     }
 
     @Override
