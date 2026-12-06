@@ -371,6 +371,40 @@ public class OriginalGameDataTest {
             verifyWalkingAndDoors(regions, objects);
             verifyWalkingCursorPixels(root, palette);
             verifyPortcullises(regions, objects, palette, transforms);
+            List<NpcLoader.Npc> npcs = NpcLoader.loadInitial(root.resolve("INITGAME.DAT"), Constants.RECORDS);
+            assertEquals(npcs.size(), 356);
+            assertEquals(npcs.stream().filter(n -> n.used && !n.dead).count(), 291L);
+            NpcLoader.Npc iolo = npcs.get(1);
+            assertEquals(iolo.name, "Iolo");
+            assertEquals(iolo.x, 1069);
+            assertEquals(iolo.y, 2212);
+            assertEquals(iolo.frame, 16);
+            int placed = NpcLoader.populate(world, Constants.RECORDS, npcs);
+            assertTrue(placed > 0);
+            assertEquals(NpcLoader.populate(world, Constants.RECORDS, npcs), placed);
+            List<ObjectEntry> actors = new ArrayList<>();
+            for (Region region : regions) for (Chunk[] row : region.chunks) for (Chunk chunk : row)
+                for (ObjectEntry object : chunk.objects) if (object.npc != null) actors.add(object);
+            assertEquals(actors.size(), placed);
+            ObjectEntry avatar = actors.stream().filter(e -> e.npc.id == 0).findFirst().orElseThrow();
+            assertEquals(avatar.frameIndex, 32);
+            assertEquals(avatar.npc.x, 1079);
+            assertEquals(avatar.npc.y, 2214);
+            Frame reflected = ObjectRendering.frameFor(avatar, 0);
+            assertSame(ObjectRendering.frameFor(avatar, 100), reflected, "Saved pose must not cycle through actions");
+            Frame original = Constants.RECORDS.get(721).frames[0];
+            assertEquals(reflected.width, original.height);
+            assertEquals(reflected.height, original.width);
+            for (int y = 0; y < original.height; y++) for (int x = 0; x < original.width; x++)
+                assertEquals(reflected.pixels.get(x * reflected.width + y), original.pixels.get(y * original.width + x));
+            List<ObjectEntry> populated = new ArrayList<>(objects);
+            populated.addAll(actors);
+            List<ObjectEntry> withNpcs = ObjectRendering.orderObjects(populated, 0, view, visibility.getCutoffLift());
+            assertTrue(withNpcs.stream().anyMatch(e -> e.npc != null && e.npc.id == 1));
+            ImageIO.write(renderScene(regions, withNpcs, palette, view, transforms, true), "png",
+                    Path.of("target", "npc-trinsic.png").toFile());
+            reflected.bi.dispose();
+            System.out.printf("Original NPCs: %d roster slots, 291 active, %d placed in Trinsic regions%n", npcs.size(), placed);
             assertTrue(objects.stream().anyMatch(e -> e.shapeIndex == Shapes.EGG), "Original trigger markers remain in the data");
             assertTrue(ordered.stream().noneMatch(e -> e.shapeIndex == Shapes.EGG), "Editor-only eggs must not be drawn");
             assertFalse(ordered.isEmpty());
