@@ -25,12 +25,12 @@ import ultima7.Constants.ObjectEntry;
 import static ultima7.Constants.MAP_TILE_HEIGHT;
 import static ultima7.Constants.TILE_DIM;
 import static ultima7.Ultima7.MAP_VIEWPORT_DIM;
-import static ultima7.Ultima7.SCREEN_HEIGHT;
 
 public class GameScreen extends BaseScreen {
 
     private final U7MapRenderer renderer;
     private final Batch batch;
+    private final GameFrame frame = new GameFrame();
     private final Viewport mapViewPort;
     private final Stage mapStage;
 
@@ -206,7 +206,7 @@ public class GameScreen extends BaseScreen {
         batch.setProjectionMatrix(stage.getCamera().combined);
         batch.begin();
 
-        batch.draw(Ultima7.backGround, 0, 0);
+        frame.draw(batch, viewport.getWorldWidth(), viewport.getWorldHeight(), MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM);
 
         batch.draw(debugPointerTexture, POINTER_X, POINTER_Y);
 
@@ -219,7 +219,7 @@ public class GameScreen extends BaseScreen {
         int cx = ((nx * 8) - (sx * 2048)) / 128;
         int cy = ((ny * 8) - (sy * 2048)) / 128;
         String location = String.format("[%d, %d, z=%d] region [%d][%d] chunk [%d][%d]", nx, ny, (int) v.z, sy, sx, cy, cx);
-        Ultima7.font.draw(batch, location + (time < statusUntil ? "  " + status : ""), 200, SCREEN_HEIGHT - 24);
+        Ultima7.font.draw(batch, location + (time < statusUntil ? "  " + status : ""), 200, viewport.getWorldHeight() - 24);
 
         batch.end();
 
@@ -446,6 +446,7 @@ public class GameScreen extends BaseScreen {
         movement.clearInput();
         movementCursor.dispose();
         renderer.dispose();
+        frame.dispose();
         batch.dispose();
         debugGridTexture.dispose();
         debugPointerTexture.dispose();

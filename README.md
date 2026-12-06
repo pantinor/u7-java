@@ -3,6 +3,10 @@ u7-java
 
 Tinkering with re-creating Ultima 7 maps and shapes from source files of U7 game.  Based on tech information from the Exult project.
 
+The frame and right panel are drawn in code. The map remains **768x768** at
+**(32, 80)**; the right panel extends to the current window's right and top
+margins when the window is resized.
+
 Characters and creatures are placed from the original `NPC.DAT` member of
 `STATIC/INITGAME.DAT`, using their starting tile, lift, shape and facing/pose.
 Unused and dead roster slots are excluded. Characters share the normal sprite

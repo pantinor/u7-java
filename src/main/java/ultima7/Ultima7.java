@@ -7,7 +7,6 @@ import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.backends.lwjgl.LwjglApplication;
 import com.badlogic.gdx.backends.lwjgl.LwjglApplicationConfiguration;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
@@ -19,7 +18,6 @@ public class Ultima7 extends Game {
     public static final int SCREEN_HEIGHT = 912;
 
     public static final int MAP_VIEWPORT_DIM = 768;
-    public static Texture backGround;
 
     public static Ultima7 mainGame;
     public static Skin skin;
@@ -60,8 +58,6 @@ public class Ultima7 extends Game {
         try {
 
             mainGame = this;
-
-            backGround = new Texture(Gdx.files.classpath("data/frame.png"));
 
             Constants.init();
         } catch (Exception e) {
