@@ -5,8 +5,8 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.utils.Disposable;
 
-/** Draws the window surround without covering the fixed map viewport. */
 final class GameFrame implements Disposable {
+
     private static final int BORDER = 18;
     private static final int RIGHT_MARGIN = 14;
     private static final int TOP_MARGIN = 46;
@@ -19,7 +19,7 @@ final class GameFrame implements Disposable {
     void draw(Batch batch, float width, float height, int mapX, int mapY, int mapSize) {
         float savedColor = batch.getPackedColor();
         try {
-            // Mask everything outside the map, including sprites that extend beyond its bounds.
+
             fill(batch, 0, 0, width, mapY, BACKGROUND);
             fill(batch, 0, mapY + mapSize, width, height - mapY - mapSize, BACKGROUND);
             fill(batch, 0, mapY, mapX, mapSize, BACKGROUND);
@@ -27,7 +27,6 @@ final class GameFrame implements Disposable {
 
             border(batch, mapX - BORDER, mapY - BORDER, mapSize + BORDER * 2, mapSize + BORDER * 2);
 
-            // Share the map's outer border. The right panel follows the window's right and top edges.
             float panelX = mapX + mapSize + BORDER - 6;
             float panelY = mapY - BORDER;
             float panelWidth = width - RIGHT_MARGIN - panelX;
@@ -54,10 +53,15 @@ final class GameFrame implements Disposable {
     }
 
     private void fill(Batch batch, float x, float y, float width, float height, Color color) {
-        if (width <= 0 || height <= 0) return;
+        if (width <= 0 || height <= 0) {
+            return;
+        }
         batch.setColor(color);
         batch.draw(pixel, x, y, width, height);
     }
 
-    @Override public void dispose() { pixel.dispose(); }
+    @Override
+    public void dispose() {
+        pixel.dispose();
+    }
 }

@@ -3,14 +3,13 @@ package ultima7;
 import com.badlogic.gdx.Files;
 import com.badlogic.gdx.Game;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Screen;
+import com.badlogic.gdx.assets.AssetManager;
+import com.badlogic.gdx.assets.loaders.FileHandleResolver;
+import com.badlogic.gdx.assets.loaders.resolvers.InternalFileHandleResolver;
 import com.badlogic.gdx.backends.lwjgl.LwjglApplication;
 import com.badlogic.gdx.backends.lwjgl.LwjglApplicationConfiguration;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
+import utils.FreeTypeSkinLoader;
 
 public class Ultima7 extends Game {
 
@@ -19,14 +18,10 @@ public class Ultima7 extends Game {
 
     public static final int MAP_VIEWPORT_DIM = 768;
 
-    public static Ultima7 mainGame;
-    public static Skin skin;
-
-    public static BitmapFont font;
-
-    public static TextureRegion AVATAR_TEXTURE;
-
-    public Screen testScreen = null;
+    public static Skin SKIN;
+    
+    public static final FileHandleResolver CLASSPTH_RSLVR = (String fileName) -> Gdx.files.classpath(fileName);
+    public static AssetManager ASSETS = new AssetManager(CLASSPTH_RSLVR);
 
     public static void main(String[] args) {
 
@@ -42,31 +37,20 @@ public class Ultima7 extends Game {
     @Override
     public void create() {
 
-        FreeTypeFontGenerator generator = new FreeTypeFontGenerator(Gdx.files.classpath("fonts/gnuolane.ttf"));
-        FreeTypeFontGenerator.FreeTypeFontParameter parameter = new FreeTypeFontGenerator.FreeTypeFontParameter();
+        InternalFileHandleResolver resolver = new InternalFileHandleResolver();
+        ASSETS.setLoader(Skin.class, new FreeTypeSkinLoader(resolver));
 
-        parameter.size = 18;
-        font = generator.generateFont(parameter);
-        font.setColor(Color.BLACK);
-
-        generator.dispose();
-
-        skin = new Skin(Gdx.files.classpath("skin/uiskin.json"));
-        skin.remove("default-font", BitmapFont.class);
-        skin.add("default-font", font, BitmapFont.class);
+        FreeTypeSkinLoader.FreeTypeSkinLoaderParameter skinParam = new FreeTypeSkinLoader.FreeTypeSkinLoaderParameter("skin/uiskin.atlas");
+        ASSETS.load("skin/uiskin.json", Skin.class, skinParam);
+        ASSETS.finishLoading();
 
         try {
-
-            mainGame = this;
-
             Constants.init();
+            setScreen(new GameScreen());
         } catch (Exception e) {
             e.printStackTrace();
         }
 
-        System.out.println("Finished loading");
-
-        setScreen(testScreen == null ? new GameScreen() : testScreen);
     }
 
 }

@@ -10,18 +10,10 @@ public class Shapes {
     public static final int EGG = 275;
     public static final int BARGE = 961;
 
-    /**
-     * Invisible control markers; roofs and ordinary scenery are not markers.
-     */
     public static boolean isEditorMarker(int sid) {
         return sid == PATH || sid == BARGE || sid == EGG || sid == TRAP;
     }
 
-    /**
-     * Black Gate mountain caps, matching Exult data/bg/shape_info.txt's
-     * mountain_tops section. This extra meaning is not encoded by the original
-     * TFA building class alone.
-     */
     public static boolean isDungeonCeiling(int sid) {
         return sid == 180 || sid == 182 || sid == 183 || sid == 324 || sid == 969 || sid == 983;
     }
