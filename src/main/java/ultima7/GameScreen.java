@@ -37,7 +37,6 @@ public class GameScreen extends BaseScreen {
     private final float unitScale = 2.0f;
 
     Texture debugGridTexture = Constants.getTexture(Color.YELLOW, 1, 1);
-    Texture debugPointerTexture = Constants.getTexture(Color.RED, TILE_DIM * 2, TILE_DIM * 2);
 
     private static final int MAP_SCREEN_X = 32;
     private static final int MAP_SCREEN_Y = 80;
@@ -63,9 +62,10 @@ public class GameScreen extends BaseScreen {
     private float statusUntil;
 
     public GameScreen() {
-        int avatarHeight = Constants.RECORDS.size() > 721 ? Constants.RECORDS.get(721).get3dHeight() : 4;
         WorldCollision collision = new WorldCollision(Constants.REGIONS, Constants.RECORDS);
-        movement = new PlayerMovement(collision, Math.max(1, avatarHeight));
+        ObjectEntry avatar = findAvatar();
+        int avatarHeight = Constants.RECORDS.get(avatar.shapeIndex).get3dHeight();
+        movement = new PlayerMovement(collision, Math.max(1, avatarHeight), avatar);
         doors = new DoorInteraction(collision);
         portcullises = new PortcullisInteraction(collision);
         try {
@@ -103,6 +103,21 @@ public class GameScreen extends BaseScreen {
         //real game start point
         setMapPixelCoords(this.newMapPixelCoords, 1069, 2195);
 
+    }
+
+    private static ObjectEntry findAvatar() {
+        for (Constants.Region[] row : Constants.REGIONS) {
+            for (Constants.Region region : row) {
+                if (region == null) continue;
+                for (Constants.Chunk[] chunks : region.chunks) for (Constants.Chunk chunk : chunks) {
+                    if (chunk == null) continue;
+                    for (ObjectEntry object : chunk.objects) {
+                        if (object.npc != null && object.npc.id == 0) return object;
+                    }
+                }
+            }
+        }
+        throw new IllegalStateException("The original NPC roster has no placed Avatar");
     }
 
     @Override
@@ -187,7 +202,7 @@ public class GameScreen extends BaseScreen {
             log(PortcullisInteraction.Result.BLOCKED.message);
         }
         stage.act(delta);
-        // Keep the walking tile under the marker in the map frame at any window size.
+        // Keep the Avatar's walking tile at the same map position at any window size.
         camera.position.set(
                 newMapPixelCoords.x + camera.viewportWidth / 2 - POINTER_X,
                 newMapPixelCoords.y + camera.viewportHeight / 2 - POINTER_Y,
@@ -207,8 +222,6 @@ public class GameScreen extends BaseScreen {
         batch.begin();
 
         frame.draw(batch, viewport.getWorldWidth(), viewport.getWorldHeight(), MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM);
-
-        batch.draw(debugPointerTexture, POINTER_X, POINTER_Y);
 
         Vector3 v = new Vector3();
         setCurrentMapCoords(v);
@@ -342,8 +355,9 @@ public class GameScreen extends BaseScreen {
         mouseInMap = goTo == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
                 && mouseUi.y >= MAP_SCREEN_Y && mouseUi.y < MAP_SCREEN_Y + MAP_VIEWPORT_DIM;
         if (mouseInMap) {
-            movement.aim((mouseUi.x - POINTER_X - TILE_DIM * unitScale / 2) / unitScale,
-                    (mouseUi.y - POINTER_Y - TILE_DIM * unitScale / 2) / unitScale);
+            // Aim from the center of the Avatar's bottom-right hotspot pixel (its feet).
+            movement.aim((mouseUi.x - POINTER_X - (TILE_DIM - 0.5f) * unitScale) / unitScale,
+                    (mouseUi.y - POINTER_Y - 0.5f * unitScale) / unitScale);
         } else {
             movement.aim(0, 0);
         }
@@ -449,7 +463,6 @@ public class GameScreen extends BaseScreen {
         frame.dispose();
         batch.dispose();
         debugGridTexture.dispose();
-        debugPointerTexture.dispose();
         mapStage.dispose();
         stage.dispose();
     }

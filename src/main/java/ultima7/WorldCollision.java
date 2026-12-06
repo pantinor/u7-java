@@ -26,6 +26,10 @@ public final class WorldCollision {
      * Return the destination lift for a one-tile walker, or -1 when blocked.
      */
     public int findWalkingLift(int x, int y, int currentLift, int actorHeight) {
+        return findWalkingLift(x, y, currentLift, actorHeight, null);
+    }
+
+    int findWalkingLift(int x, int y, int currentLift, int actorHeight, ObjectEntry actor) {
         if (actorHeight <= 0) {
             throw new IllegalArgumentException("Actor height must be positive");
         }
@@ -40,7 +44,7 @@ public final class WorldCollision {
             return -1;
         }
 
-        BitSet blocked = blockedAt(x, y, null);
+        BitSet blocked = blockedAt(x, y, actor);
 
         int lift = currentLift;
         int maxLift = Math.min(MAX_LIFT, currentLift + 1);

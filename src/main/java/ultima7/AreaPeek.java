@@ -121,10 +121,6 @@ final class AreaPeek implements Disposable {
             solid(batch, bounds.x - 10, bounds.y - 10, bounds.width + 20, bounds.height + 52, 0.09f, 0.08f, 0.06f, 1);
             batch.setColor(Color.WHITE);
             batch.draw(image, bounds.x, bounds.y, bounds.width, bounds.height);
-            float cx = bounds.x + bounds.width / 2;
-            float cy = bounds.y + bounds.height / 2;
-            solid(batch, cx - 5, cy - 5, 10, 10, 1, 1, 1, 1);
-            solid(batch, cx - 3, cy - 3, 6, 6, 0.9f, 0.1f, 0.05f, 1);
             //font.setColor(Color.WHITE);
             //title.setText(font, "AREA PEEK - 4x zoom out - release P to close");
             //batch.setColor(Color.WHITE);
