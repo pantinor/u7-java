@@ -303,11 +303,16 @@ public class GameScreen extends BaseScreen {
 
     private static Direction arrowDirection(int keycode) {
         switch (keycode) {
-            case Keys.UP: return Direction.NORTH;
-            case Keys.DOWN: return Direction.SOUTH;
-            case Keys.RIGHT: return Direction.EAST;
-            case Keys.LEFT: return Direction.WEST;
-            default: return null;
+            case Keys.UP:
+                return Direction.NORTH;
+            case Keys.DOWN:
+                return Direction.SOUTH;
+            case Keys.RIGHT:
+                return Direction.EAST;
+            case Keys.LEFT:
+                return Direction.WEST;
+            default:
+                return null;
         }
     }
 
@@ -317,10 +322,12 @@ public class GameScreen extends BaseScreen {
         movementCursor.reset();
         useKeyHeld = false;
         lastClickedWinch = null;
-        goTo = new GoToDialog(Ultima7.skin, Ultima7.font, movement.getX(), movement.getY(), (x, y) -> {
+        goTo = new GoToDialog(Ultima7.skin, Ultima7.font, movement.getX(), movement.getY(), (x, y, lift) -> {
             movement.clearInput();
-            setMapPixelCoords(newMapPixelCoords, x, y);
-            log("Teleported to " + x + ", " + y + ".");
+            movement.setPosition(x, y, lift);
+            moongates.arrived(x, y, lift);
+            updateMapPixelCoords();
+            log("Teleported to " + x + ", " + y + ", z=" + lift + ".");
         }, () -> goTo = null);
         goTo.open(stage);
     }
@@ -461,6 +468,7 @@ public class GameScreen extends BaseScreen {
     }
 
     public class AvatarMovementTimer implements Runnable {
+
         @Override
         public void run() {
             if (goTo == null && !peek.isVisible() && movement.step()) {

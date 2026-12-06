@@ -7,8 +7,12 @@ import ultima7.Constants.Frame;
 import ultima7.Constants.Palette;
 import ultima7.Constants.Xform;
 
-/** Indexed background used to resolve the game's destination-dependent glass/effect colors. */
+/**
+ * Indexed background used to resolve the game's destination-dependent
+ * glass/effect colors.
+ */
 final class IndexedSurface {
+
     // Exult uses 17 original transforms: source colors 238..254, in reverse archive order.
     static final int FIRST_TRANSLUCENT = 238;
     final int width;
@@ -62,7 +66,10 @@ final class IndexedSurface {
         return pixels[(worldY - originY) * width + worldX - originX] & 255;
     }
 
-    /** Extract just this sprite after composition; its omitted pixels remain transparent. */
+    /**
+     * Extract just this sprite after composition; its omitted pixels remain
+     * transparent.
+     */
     void copySpriteColors(Frame frame, int worldX, int worldY, Palette palette, ByteBuffer rgba) {
         for (int y = 0; y < frame.height; y++) {
             for (int x = 0; x < frame.width; x++) {

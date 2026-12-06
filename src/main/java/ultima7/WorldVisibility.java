@@ -9,8 +9,12 @@ import ultima7.Constants.Chunk;
 import ultima7.Constants.ObjectEntry;
 import ultima7.Constants.Record;
 
-/** Player-relative cutaways and Black Gate dungeon blackness. Never changes world objects. */
+/**
+ * Player-relative cutaways and Black Gate dungeon blackness. Never changes
+ * world objects.
+ */
 public final class WorldVisibility {
+
     public static final int NO_CUTOFF = Integer.MAX_VALUE;
     private final WorldCollision world;
     private final Map<Integer, int[]> dungeonChunks = new HashMap<>();
@@ -21,7 +25,10 @@ public final class WorldVisibility {
         this.world = world;
     }
 
-    /** Call before each rendered frame so object edits, moving geometry and teleports are observed. */
+    /**
+     * Call before each rendered frame so object edits, moving geometry and
+     * teleports are observed.
+     */
     public void update(int x, int y, int lift) {
         dungeonChunks.clear();
         // Exult's Map_chunk::is_roof probes four lifts above the actor's feet.
@@ -39,7 +46,10 @@ public final class WorldVisibility {
         return dungeonLift;
     }
 
-    /** A screen point in original, Y-down world pixels, projected at the dungeon ceiling. */
+    /**
+     * A screen point in original, Y-down world pixels, projected at the dungeon
+     * ceiling.
+     */
     public boolean isMasked(float worldX, float worldY) {
         if (dungeonLift == 0) {
             return false;
@@ -49,7 +59,10 @@ public final class WorldVisibility {
                 (int) Math.floor((worldY + offset) / Constants.TILE_DIM)) == 0;
     }
 
-    /** Horizontal black spans in original, Y-down world pixels; shared by drawing and tests. */
+    /**
+     * Horizontal black spans in original, Y-down world pixels; shared by
+     * drawing and tests.
+     */
     List<Rectangle> maskedSpans(Rectangle view) {
         List<Rectangle> spans = new ArrayList<>();
         if (dungeonLift == 0) {

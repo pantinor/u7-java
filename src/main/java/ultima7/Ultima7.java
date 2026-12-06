@@ -25,9 +25,9 @@ public class Ultima7 extends Game {
     public static Skin skin;
 
     public static BitmapFont font;
-    
+
     public static TextureRegion AVATAR_TEXTURE;
-    
+
     public Screen testScreen = null;
 
     public static void main(String[] args) {
@@ -69,7 +69,7 @@ public class Ultima7 extends Game {
         }
 
         System.out.println("Finished loading");
-        
+
         setScreen(testScreen == null ? new GameScreen() : testScreen);
     }
 

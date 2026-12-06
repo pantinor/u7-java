@@ -7,8 +7,12 @@ import ultima7.Constants.Chunk;
 import ultima7.Constants.ObjectEntry;
 import ultima7.Constants.Region;
 
-/** Black Gate travel rules. Gate identity comes from its IREG usecode egg, not its picture. */
+/**
+ * Black Gate travel rules. Gate identity comes from its IREG usecode egg, not
+ * its picture.
+ */
 public final class Moongates {
+
     public static final int SPIRITUALITY_ACTIVE = 0x134;
     private static final int MOONGATE_USECODE = 0x6db;
     private static final int FIRE_USECODE = 0x6f9;
@@ -38,14 +42,22 @@ public final class Moongates {
         this.collision = collision;
         this.flags = flags.clone();
         for (Region[] row : world) {
-            if (row == null) continue;
+            if (row == null) {
+                continue;
+            }
             for (Region region : row) {
-                if (region == null) continue;
+                if (region == null) {
+                    continue;
+                }
                 for (Chunk[] chunks : region.chunks) {
                     for (Chunk chunk : chunks) {
-                        if (chunk == null) continue;
+                        if (chunk == null) {
+                            continue;
+                        }
                         for (ObjectEntry object : chunk.objects) {
-                            if (isTravelGate(object)) gates.add(object);
+                            if (isTravelGate(object)) {
+                                gates.add(object);
+                            }
                         }
                     }
                 }
@@ -55,7 +67,9 @@ public final class Moongates {
 
     private static boolean isTravelGate(ObjectEntry object) {
         if ((object.shapeIndex != 776 && object.shapeIndex != 777) || object.egg == null
-                || object.egg.type() != 5 || object.egg.criteria() != 4) return false;
+                || object.egg.type() != 5 || object.egg.criteria() != 4) {
+            return false;
+        }
         int quality = object.egg.data1 & 255;
         return (object.egg.data2 == MOONGATE_USECODE && quality < DESTINATIONS.length)
                 || (object.egg.data2 == FIRE_USECODE && quality == 20);
@@ -66,10 +80,16 @@ public final class Moongates {
     }
 
     Destination destinationFor(ObjectEntry gate) {
-        if (!isTravelGate(gate)) return null;
-        if (gate.egg.data2 == FIRE_USECODE) return FIRE_EXIT;
+        if (!isTravelGate(gate)) {
+            return null;
+        }
+        if (gate.egg.data2 == FIRE_USECODE) {
+            return FIRE_EXIT;
+        }
         int index = gate.egg.data1 & 255;
-        if (index == 7 && !flag(SPIRITUALITY_ACTIVE)) index = 8;
+        if (index == 7 && !flag(SPIRITUALITY_ACTIVE)) {
+            index = 8;
+        }
         return DESTINATIONS[index];
     }
 
@@ -85,7 +105,10 @@ public final class Moongates {
                 && y <= gy && y > gy - shape.get3dYtiles(gate.frameIndex);
     }
 
-    /** Suppress activation only when a teleport places the walker inside a trigger. */
+    /**
+     * Suppress activation only when a teleport places the walker inside a
+     * trigger.
+     */
     public void arrived(int x, int y, int lift) {
         arrivalGuard = false;
         for (ObjectEntry gate : gates) {
@@ -96,7 +119,10 @@ public final class Moongates {
         }
     }
 
-    /** Called only after a successful walking step; never chains teleports on arrival. */
+    /**
+     * Called only after a successful walking step; never chains teleports on
+     * arrival.
+     */
     public Destination step(PlayerMovement walker) {
         ObjectEntry entered = null;
         for (ObjectEntry gate : gates) {
@@ -106,13 +132,19 @@ public final class Moongates {
             }
         }
         if (arrivalGuard) {
-            if (entered == null) arrivalGuard = false;
+            if (entered == null) {
+                arrivalGuard = false;
+            }
             return null;
         }
-        if (entered == null) return null;
+        if (entered == null) {
+            return null;
+        }
         Destination destination = destinationFor(entered);
         Destination landing = findLanding(destination, walker.getHeight());
-        if (landing == null) return null;
+        if (landing == null) {
+            return null;
+        }
         walker.clearInput();
         walker.setPosition(landing.x, landing.y, landing.lift);
         arrived(landing.x, landing.y, landing.lift);
@@ -124,10 +156,14 @@ public final class Moongates {
         for (int radius = 0; radius <= 3; radius++) {
             for (int dy = -radius; dy <= radius; dy++) {
                 for (int dx = -radius; dx <= radius; dx++) {
-                    if (Math.max(Math.abs(dx), Math.abs(dy)) != radius) continue;
+                    if (Math.max(Math.abs(dx), Math.abs(dy)) != radius) {
+                        continue;
+                    }
                     int x = destination.x + dx, y = destination.y + dy;
                     int lift = collision.findWalkingLift(x, y, destination.lift, height);
-                    if (lift >= 0) return new Destination(destination.name, x, y, lift);
+                    if (lift >= 0) {
+                        return new Destination(destination.name, x, y, lift);
+                    }
                 }
             }
         }
@@ -135,6 +171,7 @@ public final class Moongates {
     }
 
     public static final class Destination {
+
         public final String name;
         public final int x, y, lift;
 

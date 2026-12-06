@@ -45,6 +45,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     private final Map<Frame, ResolvedSprite> resolvedSprites = new IdentityHashMap<>();
 
     private static class ResolvedSprite {
+
         final Pixmap pixels;
         final TextureRegion region;
 

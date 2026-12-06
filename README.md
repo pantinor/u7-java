@@ -20,11 +20,14 @@ Hold **P** to peek at a popup overview centered on the walker, zoomed out 4x
 and map interactions are suspended while peeking. The overview uses the same
 roof cutaways and cave masking as the normal view.
 
-Press **G** to enter X/Y tile coordinates and teleport to ground level. Both axes
-accept whole numbers from **0 to 3071**. Press **Enter** or click **Teleport** to
-go; invalid input stays in the dialog with an error. **Escape** or **Cancel**
-closes it without moving. Walking and map interactions are suspended while the
-dialog is open.
+Press **G** to choose a destination using radio buttons: all **10 moongates** and
+**21 cheat destinations** (including the cheat-room entrance). The cheat list
+scrolls. Selecting a location fills in its coordinates and uses its correct
+lift; moongate presets place you beside the gate. Select **Manual coordinates**
+or edit X/Y to teleport to ground level, with whole numbers from **0 to 3071**.
+Press **Enter** or click **Teleport** to go; invalid input stays in the dialog
+with an error. **Escape** or **Cancel** closes it without moving. Walking and
+map interactions are suspended while the dialog is open.
 
 Walk into a Britannian blue moongate to travel along the original Black Gate
 route. The nine standard gates (including Spirituality) and the one-way Castle

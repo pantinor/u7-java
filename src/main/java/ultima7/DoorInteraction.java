@@ -4,8 +4,11 @@ import ultima7.Constants.Chunk;
 import ultima7.Constants.ObjectEntry;
 import ultima7.Constants.Record;
 
-/** Interaction with the normal Black Gate hinged door pairs. */
+/**
+ * Interaction with the normal Black Gate hinged door pairs.
+ */
 public final class DoorInteraction {
+
     public enum Result {
         OPENED("Door opened"), CLOSED("Door closed"), LOCKED("Door is locked"),
         MAGIC_LOCKED("Door is magically locked"), BLOCKED("Doorway is blocked"),
@@ -26,11 +29,16 @@ public final class DoorInteraction {
 
     static int pairedShape(int shape) {
         switch (shape) {
-            case 270: return 376;
-            case 376: return 270;
-            case 432: return 433;
-            case 433: return 432;
-            default: return -1;
+            case 270:
+                return 376;
+            case 376:
+                return 270;
+            case 432:
+                return 433;
+            case 433:
+                return 432;
+            default:
+                return -1;
         }
     }
 

@@ -31,6 +31,7 @@ public class Constants {
 
     public static final Region[][] REGIONS = new Region[12][12];
     public static final List<Record> RECORDS = new ArrayList<>();
+    public static final List<NpcLoader.Npc> NPCS = new ArrayList<>();
 
     public static enum Direction {
         NORTH(0, -1, 0), EAST(1, 0, 2), SOUTH(0, 1, 4), WEST(-1, 0, 6),
@@ -63,7 +64,7 @@ public class Constants {
           through semi-transparent effect (glass, cloud, blood...)
           table     = 256 new_color (one for each possible color index)
           new_color = byte  (the new color index to use)        
-        */
+         */
         List<byte[]> transformEntries = readFlex(xbb);
         for (int i = 0; i < transformEntries.size(); i++) {
             byte[] entry = transformEntries.get(i);
@@ -83,18 +84,17 @@ public class Constants {
             byte[] entry = paletteEntries.get(i);
             palettes.add(entry == null ? null : new Palette(i, entry));
         }
-        
+
         /*
         SHAPES.VGA:   flex file with $464 shapes
         $0..$95     the Game Tiles (floor)
         $96..$3FF   the Game Shapes
         $400..$40B  extra shapes (sex/skin/dress variants of Avatar)
         $40C..$463  empty
-        */
-        
+         */
         sbb.position(0x54);
         int numRecords = read4(sbb);
-        
+
         /*
         TFA.DAT:      $400 entries (one for each Game Shape & Tiles)
         tfa     = $400 triplet
@@ -109,8 +109,7 @@ public class Constants {
                         b3..b5=Y size of the shape - 1  (number of tiles covered)
                         b6    =is a light source
                         b7    =contains transparency colors (light,dark,blood)]
-        */
-
+         */
         sbb.position(0x80);
         for (int i = 0; i < numRecords; i++) {
             int offset = read4(sbb);
@@ -201,6 +200,10 @@ public class Constants {
                 getFixedObjects(region, "U7IFIX");
             }
         }
+
+        NPCS.clear();
+        NPCS.addAll(NpcLoader.loadInitial(Paths.get(STATICDIR, "INITGAME.DAT"), RECORDS));
+        NpcLoader.populate(REGIONS, RECORDS, NPCS);
 
 //        for (int yy = 0; yy < 12; yy++) {
 //            for (int xx = 0; xx < 12; xx++) {
@@ -477,6 +480,7 @@ public class Constants {
         Frame[] frames;
         boolean occludes;
         Animation anim;
+        private final java.util.Map<Integer, Frame> reflectedFrames = new java.util.HashMap<>();
 
         int[] tfa = new int[3];
         int[] dims = new int[3];
@@ -653,6 +657,36 @@ public class Constants {
                 this.anim = new Animation(.3f, arr, Animation.PlayMode.LOOP);
             }
 
+        }
+
+        /**
+         * Frame bit 5 requests Exult's NW/SE diagonal reflection, not the last
+         * stored frame.
+         */
+        Frame frame(int index) {
+            if (index >= 0 && index < frames.length) {
+                return frames[index];
+            }
+            int base = index & 31;
+            if ((index & 32) == 0 || base >= frames.length) {
+                throw new IllegalArgumentException("Invalid frame " + index + " for shape " + num);
+            }
+            return reflectedFrames.computeIfAbsent(index, key -> {
+                Frame original = frames[base];
+                Frame reflected = new Frame(index, original.ybelow, original.yabove, original.xleft, original.xright);
+                for (int y = 0; y < original.height; y++) {
+                    for (int x = 0; x < original.width; x++) {
+                        reflected.pixels.put(x * reflected.width + y, original.pixels.get(y * original.width + x));
+                        if (original.texture != null) {
+                            reflected.bi.drawPixel(y, x, original.bi.getPixel(x, y));
+                        }
+                    }
+                }
+                if (original.texture != null) {
+                    reflected.texture = new TextureRegion(new Texture(reflected.bi));
+                }
+                return reflected;
+            });
         }
 
         boolean isRawChunkBits() {
@@ -973,8 +1007,12 @@ public class Constants {
 
     }
 
-    /** Original IREG egg fields, including activation criteria, flags and usecode arguments. */
+    /**
+     * Original IREG egg fields, including activation criteria, flags and
+     * usecode arguments.
+     */
     public static final class EggData {
+
         public final int typeWord, probability, data1, data2;
 
         public EggData(int typeWord, int probability, int data1, int data2) {
@@ -984,8 +1022,13 @@ public class Constants {
             this.data2 = data2;
         }
 
-        public int type() { return typeWord & 15; }
-        public int criteria() { return (typeWord >> 4) & 7; }
+        public int type() {
+            return typeWord & 15;
+        }
+
+        public int criteria() {
+            return (typeWord >> 4) & 7;
+        }
     }
 
     public static class ObjectEntry {
@@ -997,6 +1040,7 @@ public class Constants {
         public int frameIndex;
         public int quality;
         public EggData egg;
+        public NpcLoader.Npc npc;
         public Frame frame;
         public Chunk currentChunk; //current chunk that this object is in
         public boolean flat;

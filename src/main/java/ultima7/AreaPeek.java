@@ -17,6 +17,7 @@ import com.badlogic.gdx.utils.Disposable;
 import ultima7.Constants.Region;
 
 final class AreaPeek implements Disposable {
+
     static final int KEY = Keys.P;
     static final int ZOOM_OUT = 4;
     private static final float REFRESH_SECONDS = 0.25f;

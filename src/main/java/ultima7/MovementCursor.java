@@ -13,8 +13,11 @@ import ultima7.Constants.Frame;
 import ultima7.Constants.Palette;
 import ultima7.Constants.Record;
 
-/** Original Ultima VII hand and eight short walking arrows from POINTERS.SHP. */
+/**
+ * Original Ultima VII hand and eight short walking arrows from POINTERS.SHP.
+ */
 final class MovementCursor implements com.badlogic.gdx.utils.Disposable {
+
     private final Map<Direction, Cursor> arrows = new EnumMap<>(Direction.class);
     private Cursor hand;
     private Cursor active;

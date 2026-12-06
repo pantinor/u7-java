@@ -8,8 +8,11 @@ import ultima7.Constants.Record;
 import ultima7.Constants.Region;
 import ultima7.Constants.Shape;
 
-/** Walking collision rules based on Exult's Chunk_cache::is_blocked. */
+/**
+ * Walking collision rules based on Exult's Chunk_cache::is_blocked.
+ */
 public final class WorldCollision {
+
     public static final int MAX_LIFT = 255;
     private final Region[][] regions;
     private final List<Record> records;
@@ -19,7 +22,9 @@ public final class WorldCollision {
         this.records = records;
     }
 
-    /** Return the destination lift for a one-tile walker, or -1 when blocked. */
+    /**
+     * Return the destination lift for a one-tile walker, or -1 when blocked.
+     */
     public int findWalkingLift(int x, int y, int currentLift, int actorHeight) {
         if (actorHeight <= 0) {
             throw new IllegalArgumentException("Actor height must be positive");
@@ -61,7 +66,10 @@ public final class WorldCollision {
         return lift;
     }
 
-    /** Lowest occupied lift at or above minLift, or -1. Uses the same volumes as walking. */
+    /**
+     * Lowest occupied lift at or above minLift, or -1. Uses the same volumes as
+     * walking.
+     */
     public int lowestBlockedLift(int x, int y, int minLift) {
         if (x < 0 || y < 0 || x >= Constants.MAP_TILE_WIDTH || y >= Constants.MAP_TILE_HEIGHT
                 || minLift < 0 || minLift > MAX_LIFT || chunkAt(x / 16, y / 16) == null) {

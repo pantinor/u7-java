@@ -16,10 +16,11 @@ import static ultima7.Constants.TILE_DIM;
 public class ObjectRendering {
 
     /**
-     * Order overlapping sprites using their world footprints and lift. The volume
-     * model follows Exult's objs/ordinfo.h: a tile position is the southeast corner
-     * of the footprint, and height is measured in lift units, not image pixels.
-     * view is in unscaled world pixels with Y increasing southward.
+     * Order overlapping sprites using their world footprints and lift. The
+     * volume model follows Exult's objs/ordinfo.h: a tile position is the
+     * southeast corner of the footprint, and height is measured in lift units,
+     * not image pixels. view is in unscaled world pixels with Y increasing
+     * southward.
      */
     static List<ObjectEntry> orderObjects(List<ObjectEntry> objects, float stateTime, Rectangle view) {
         return orderObjects(objects, stateTime, view, WorldVisibility.NO_CUTOFF);
@@ -94,12 +95,15 @@ public class ObjectRendering {
 
     static Frame frameFor(ObjectEntry object, float stateTime) {
         Record record = RECORDS.get(object.shapeIndex);
-        int index = record.anim == null ? Math.min(object.frameIndex, record.frames.length - 1)
+        int index = record.anim == null || object.npc != null ? object.frameIndex
                 : record.anim.getKeyFrameIndex(stateTime);
-        return record.frames[index];
+        return record.frame(index);
     }
 
-    /** Pick the foremost nontransparent, selectable sprite pixel in world coordinates. */
+    /**
+     * Pick the foremost nontransparent, selectable sprite pixel in world
+     * coordinates.
+     */
     static ObjectEntry pickObject(List<ObjectEntry> drawn, float worldX, float worldY, float stateTime) {
         for (int i = drawn.size() - 1; i >= 0; i--) {
             ObjectEntry object = drawn.get(i);
@@ -120,6 +124,7 @@ public class ObjectRendering {
     }
 
     private static class OrderingInfo {
+
         final ObjectEntry object;
         final Record record;
         final Rectangle area;

@@ -4,8 +4,12 @@ import java.util.ArrayList;
 import java.util.List;
 import ultima7.Constants.Direction;
 
-/** Tile position and held-arrow handling, independent of rendering and camera coordinates. */
+/**
+ * Tile position and held-arrow handling, independent of rendering and camera
+ * coordinates.
+ */
 public final class PlayerMovement {
+
     private final WorldCollision collision;
     private final int height;
     private final List<Direction> held = new ArrayList<>();
@@ -50,7 +54,10 @@ public final class PlayerMovement {
         pointerDirection = null;
     }
 
-    /** Aim relative to the marker, in original pixels, with screen Y increasing upward. */
+    /**
+     * Aim relative to the marker, in original pixels, with screen Y increasing
+     * upward.
+     */
     public void aim(float dx, float dy) {
         pointerDirection = directionTo(dx, dy);
     }

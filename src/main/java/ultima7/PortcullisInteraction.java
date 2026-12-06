@@ -6,8 +6,12 @@ import ultima7.Constants.Chunk;
 import ultima7.Constants.ObjectEntry;
 import ultima7.Constants.Record;
 
-/** Direct winch activation for the original city gates, without guard/password usecode. */
+/**
+ * Direct winch activation for the original city gates, without guard/password
+ * usecode.
+ */
 public final class PortcullisInteraction {
+
     static final int RAISED_LIFT = 4;
     private static final float LIFT_INTERVAL = 0.1f;
     private final WorldCollision world;
@@ -26,6 +30,7 @@ public final class PortcullisInteraction {
     }
 
     private static final class Motion {
+
         final ObjectEntry gate;
         ObjectEntry winch;
         int restFrame;
@@ -103,7 +108,10 @@ public final class PortcullisInteraction {
         return nearest;
     }
 
-    /** Advance the lift animation; true means a descending gate was stopped for an obstruction. */
+    /**
+     * Advance the lift animation; true means a descending gate was stopped for
+     * an obstruction.
+     */
     public boolean update(float delta, int x, int y, int lift, int height) {
         boolean blocked = false;
         for (Motion motion : motions.values()) {
