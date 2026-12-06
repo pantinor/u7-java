@@ -4,6 +4,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.InputListener;
@@ -27,6 +28,8 @@ import java.util.Locale;
 
 final class GoToDialog extends Dialog {
 
+    private final BitmapFont sharedFont;
+    private final Color savedFontColor = new Color();
     private final TextField xField;
     private final TextField yField;
     private final Label error;
@@ -51,6 +54,7 @@ final class GoToDialog extends Dialog {
 
     GoToDialog(Skin skin, BitmapFont font, int x, int y, Teleport teleport, Runnable closed) {
         super("Go to a destination", style(skin, font));
+        sharedFont = font;
         this.teleport = teleport;
         this.closed = closed;
         setName("goto-dialog");
@@ -143,6 +147,17 @@ final class GoToDialog extends Dialog {
         getButtonTable().add(cancel);
         padBottom(12);
         pack();
+    }
+
+    @Override
+    public void draw(Batch batch, float parentAlpha) {
+        // Scene2D text fields change the shared font color while drawing.
+        savedFontColor.set(sharedFont.getColor());
+        try {
+            super.draw(batch, parentAlpha);
+        } finally {
+            sharedFont.setColor(savedFontColor);
+        }
     }
 
     private static Texture radioTexture() {
