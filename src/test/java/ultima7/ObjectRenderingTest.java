@@ -166,6 +166,23 @@ public class ObjectRenderingTest {
         assertEquals(ObjectRendering.orderObjects(gates, 0, null).size(), 3);
     }
 
+    @Test
+    public void pickingSelectsTheForemostOpaquePixelAndPassesThroughHoles() {
+        shape(1, 1, 1, 1);
+        shape(2, 1, 1, 1);
+        ObjectEntry back = object(1, 10, 10, 0);
+        ObjectEntry front = object(2, 10, 10, 0);
+        int pixel = 30 * back.frame.width + 20;
+        back.frame.pixels.put(pixel, (byte) 7);
+        List<ObjectEntry> drawn = Arrays.asList(back, front);
+        assertSame(ObjectRendering.pickObject(drawn, 59.5f, 53.5f, 0), back);
+        front.frame.pixels.put(pixel, (byte) 0); // Black is opaque, too.
+        assertSame(ObjectRendering.pickObject(drawn, 59.5f, 53.5f, 0), front);
+        Constants.RECORDS.get(2).tfa[1] = 0x80;
+        assertSame(ObjectRendering.pickObject(drawn, 59.5f, 53.5f, 0), back);
+        assertNull(ObjectRendering.pickObject(drawn, 0, 0, 0));
+    }
+
     private void assertOrdered(ObjectEntry back, ObjectEntry front) {
         for (List<ObjectEntry> input : Arrays.asList(Arrays.asList(back, front), Arrays.asList(front, back))) {
             List<ObjectEntry> order = ObjectRendering.orderObjects(input, 0, null);

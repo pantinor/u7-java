@@ -95,6 +95,26 @@ public class ObjectRendering {
         return record.frames[index];
     }
 
+    /** Pick the foremost nontransparent, selectable sprite pixel in world coordinates. */
+    static ObjectEntry pickObject(List<ObjectEntry> drawn, float worldX, float worldY, float stateTime) {
+        for (int i = drawn.size() - 1; i >= 0; i--) {
+            ObjectEntry object = drawn.get(i);
+            Record record = RECORDS.get(object.shapeIndex);
+            if (Shapes.isSkip(object.shapeIndex) || record.isNotSelectable() || record.frames.length == 0) {
+                continue;
+            }
+            OrderingInfo info = new OrderingInfo(object, stateTime);
+            Frame frame = frameFor(object, stateTime);
+            int x = (int) Math.floor(worldX - info.area.x);
+            int y = (int) Math.floor(worldY - info.area.y);
+            if (x >= 0 && y >= 0 && x < frame.width && y < frame.height
+                    && (frame.pixels.get(y * frame.width + x) & 255) != Constants.TRANSPARENT_INDEX) {
+                return object;
+            }
+        }
+        return null;
+    }
+
     private static class OrderingInfo {
         final ObjectEntry object;
         final Record record;

@@ -20,6 +20,7 @@ import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import ultima7.Constants.Direction;
+import ultima7.Constants.ObjectEntry;
 import static ultima7.Constants.MAP_TILE_HEIGHT;
 import static ultima7.Constants.TILE_DIM;
 import static ultima7.Ultima7.MAP_VIEWPORT_DIM;
@@ -44,7 +45,13 @@ public class GameScreen extends BaseScreen {
     private final PlayerMovement movement;
     private final MovementCursor movementCursor;
     private final DoorInteraction doors;
+    private final PortcullisInteraction portcullises;
     private final Vector2 mouseUi = new Vector2();
+    private final Vector2 mouseWorld = new Vector2();
+    private ObjectEntry lastClickedWinch;
+    private float lastWinchClickTime;
+    private float lastWinchClickX;
+    private float lastWinchClickY;
     private boolean mouseInMap;
     private boolean useKeyHeld;
     private String status = "";
@@ -55,6 +62,7 @@ public class GameScreen extends BaseScreen {
         WorldCollision collision = new WorldCollision(Constants.REGIONS, Constants.RECORDS);
         movement = new PlayerMovement(collision, Math.max(1, avatarHeight));
         doors = new DoorInteraction(collision);
+        portcullises = new PortcullisInteraction(collision);
         try {
             movementCursor = new MovementCursor(Paths.get(Constants.STATICDIR, "POINTERS.SHP"),
                     Constants.palettes.get(Constants.PALETTE_DAY));
@@ -99,6 +107,7 @@ public class GameScreen extends BaseScreen {
     public void hide() {
         movement.clearInput();
         useKeyHeld = false;
+        lastClickedWinch = null;
         movementCursor.reset();
     }
 
@@ -106,6 +115,7 @@ public class GameScreen extends BaseScreen {
     public void pause() {
         movement.clearInput();
         useKeyHeld = false;
+        lastClickedWinch = null;
         movementCursor.reset();
     }
 
@@ -155,6 +165,9 @@ public class GameScreen extends BaseScreen {
             movement.setMouseWalking(false);
         }
         movementCursor.show(movement.getPointerDirection(), mouseInMap);
+        if (portcullises.update(delta, movement.getX(), movement.getY(), movement.getLift(), movement.getHeight())) {
+            log(PortcullisInteraction.Result.BLOCKED.message);
+        }
         stage.act(delta);
         // Keep the walking tile under the marker in the map frame at any window size.
         camera.position.set(
@@ -267,6 +280,28 @@ public class GameScreen extends BaseScreen {
         if (button == Buttons.RIGHT && mouseInMap) {
             movement.setMouseWalking(true);
             return true;
+        }
+        if (button == Buttons.LEFT && mouseInMap) {
+            mouseWorld.set(screenX, screenY);
+            mapViewPort.unproject(mouseWorld);
+            ObjectEntry object = renderer.pickObject(mouseWorld.x / unitScale,
+                    MAP_TILE_HEIGHT * TILE_DIM - mouseWorld.y / unitScale);
+            if (object != null && PortcullisInteraction.isWinch(object.shapeIndex)) {
+                float dx = mouseUi.x - lastWinchClickX;
+                float dy = mouseUi.y - lastWinchClickY;
+                if (object == lastClickedWinch && time - lastWinchClickTime <= 0.35f && dx * dx + dy * dy <= 144) {
+                    lastClickedWinch = null;
+                    movement.clearInput();
+                    log(portcullises.activate(object, movement.getX(), movement.getY(), movement.getLift(), movement.getHeight()).message);
+                } else {
+                    lastClickedWinch = object;
+                    lastWinchClickTime = time;
+                    lastWinchClickX = mouseUi.x;
+                    lastWinchClickY = mouseUi.y;
+                }
+                return true;
+            }
+            lastClickedWinch = null;
         }
         return false;
     }

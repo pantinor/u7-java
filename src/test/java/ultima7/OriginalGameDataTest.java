@@ -28,7 +28,7 @@ public class OriginalGameDataTest {
         if (directory == null) {
             throw new SkipException("Set -Dultima7.staticDir to an original Ultima VII STATIC directory");
         }
-        Path root = Path.of(directory);
+        Path root = Path.of(directory).toAbsolutePath();
         GdxNativesLoader.load();
         List<byte[]> shapes = Constants.readFlex(read(root.resolve("SHAPES.VGA")));
         byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));
@@ -82,7 +82,7 @@ public class OriginalGameDataTest {
         if (directory == null) {
             throw new SkipException("Set -Dultima7.staticDir to an original Ultima VII STATIC directory");
         }
-        Path root = Path.of(directory);
+        Path root = Path.of(directory).toAbsolutePath();
         GdxNativesLoader.load();
         List<Record> saved = new ArrayList<>(Constants.RECORDS);
         try {
@@ -99,7 +99,7 @@ public class OriginalGameDataTest {
                 }
                 Constants.RECORDS.add(record);
             }
-            List<Region> regions = java.util.Arrays.asList(loadRegion(root, 99), loadRegion(root, 100));
+            List<Region> regions = java.util.Arrays.asList(loadRegion(root, 99), loadRegion(root, 100), loadRegion(root, 111));
             List<ObjectEntry> objects = new ArrayList<>();
             for (Region region : regions) {
                 for (Chunk[] row : region.chunks) {
@@ -158,6 +158,7 @@ public class OriginalGameDataTest {
             verifyBoundaryTree(regions, objects, palette, transforms);
             verifyWalkingAndDoors(regions, objects);
             verifyWalkingCursorPixels(root, palette);
+            verifyPortcullises(regions, objects, palette, transforms);
             assertTrue(objects.stream().anyMatch(e -> e.shapeIndex == Shapes.EGG), "Original trigger markers remain in the data");
             assertTrue(ordered.stream().noneMatch(e -> e.shapeIndex == Shapes.EGG), "Editor-only eggs must not be drawn");
             assertFalse(ordered.isEmpty());
@@ -406,5 +407,76 @@ public class OriginalGameDataTest {
                 frame.bi.dispose();
             }
         }
+    }
+
+    private static void verifyPortcullises(List<Region> regions, List<ObjectEntry> objects, Constants.Palette palette,
+            List<Constants.Xform> transforms) throws Exception {
+        Region[][] map = new Region[12][12];
+        for (Region region : regions) {
+            map[region.id / 12][region.id % 12] = region;
+        }
+        WorldCollision collision = new WorldCollision(map, Constants.RECORDS);
+        int[][] gates = {
+            {949, 1096, 2213, 271, 1102, 2217, 1}, // East gate.
+            {950, 1013, 2104, 272, 1017, 2097, 3}, // North gate.
+            {950, 1013, 2328, 272, 1017, 2334, 2}  // South gate.
+        };
+        for (int[] data : gates) {
+            ObjectEntry winch = objects.get(findObject(objects, data[0], data[1], data[2]));
+            ObjectEntry gate = objects.get(findObject(objects, data[3], data[4], data[5]));
+            assertEquals(winch.quality, data[6]);
+            assertEquals(gate.quality, winch.quality);
+            Record info = Constants.RECORDS.get(gate.shapeIndex);
+            int passageX = data[4] - info.get3dXtiles(gate.frameIndex) / 2;
+            int passageY = data[5] - info.get3dYtiles(gate.frameIndex) / 2;
+            int actorX = data[1] + 1;
+            int actorY = data[2];
+            int startLift = gate.tz;
+            int startFrame = winch.frameIndex;
+            Frame startSprite = winch.frame;
+            Rectangle view = new Rectangle((data[1] - 8) * 8, (data[2] - 7) * 8, 26 * 8, 24 * 8);
+            PortcullisInteraction controls = new PortcullisInteraction(collision);
+            try {
+                List<ObjectEntry> drawn = ObjectRendering.orderObjects(objects, 0, view);
+                Frame frame = ObjectRendering.frameFor(winch, 0);
+                int left = (data[1] + 1) * 8 - 1 - frame.xleft;
+                int top = (data[2] + 1) * 8 - 1 - frame.yabove;
+                boolean pickable = false;
+                for (int y = 0; y < frame.height && !pickable; y++) {
+                    for (int x = 0; x < frame.width && !pickable; x++) {
+                        pickable = ObjectRendering.pickObject(drawn, left + x + 0.5f, top + y + 0.5f, 0) == winch;
+                    }
+                }
+                assertTrue(pickable, "Original winch must have visible selectable pixels");
+                if (data[6] == 1) {
+                    ImageIO.write(renderScene(regions, drawn, palette, view, transforms, true), "png",
+                            Path.of("target", "portcullis-before.png").toFile());
+                }
+                assertEquals(collision.findWalkingLift(passageX, passageY, 0, 4), -1);
+                assertEquals(controls.activate(winch, actorX, actorY, 0, 4), PortcullisInteraction.Result.RAISING);
+                for (int i = 0; i < 4; i++) {
+                    controls.update(0.1f, actorX, actorY, 0, 4);
+                }
+                assertEquals(gate.tz, 4);
+                assertEquals(collision.findWalkingLift(passageX, passageY, 0, 4), 0,
+                        "Original Trinsic portcullis must clear the walking passage");
+                if (data[6] == 1) {
+                    drawn = ObjectRendering.orderObjects(objects, 0, view);
+                    ImageIO.write(renderScene(regions, drawn, palette, view, transforms, true), "png",
+                            Path.of("target", "portcullis-after.png").toFile());
+                }
+                assertEquals(controls.activate(winch, actorX, actorY, 0, 4), PortcullisInteraction.Result.LOWERING);
+                for (int i = 0; i < 4; i++) {
+                    controls.update(0.1f, actorX, actorY, 0, 4);
+                }
+                assertEquals(gate.tz, 0);
+                assertEquals(collision.findWalkingLift(passageX, passageY, 0, 4), -1);
+            } finally {
+                gate.tz = startLift;
+                winch.frameIndex = startFrame;
+                winch.frame = startSprite;
+            }
+        }
+        System.out.println("Verified north, east, and south Trinsic winches and portcullises");
     }
 }

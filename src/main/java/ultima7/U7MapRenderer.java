@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Collections;
 import ultima7.Constants.Chunk;
 import ultima7.Constants.Frame;
 import static ultima7.Constants.MAP_TILE_HEIGHT;
@@ -36,6 +37,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     private final Rectangle viewBounds;
     private final int spriteMargin;
     private IndexedSurface indexedSurface;
+    private List<ObjectEntry> drawnObjects = Collections.emptyList();
     private final Map<Frame, ResolvedSprite> resolvedSprites = new IdentityHashMap<>();
 
     private static class ResolvedSprite {
@@ -171,7 +173,8 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                     }
                 }
             }
-            for (ObjectEntry object : ObjectRendering.orderObjects(candidates, stateTime, worldView)) {
+            drawnObjects = ObjectRendering.orderObjects(candidates, stateTime, worldView);
+            for (ObjectEntry object : drawnObjects) {
                 drawObject(object);
             }
 
@@ -221,6 +224,10 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         }
 
         batch.draw(tr, rx, ry, frame.width * unitScale, frame.height * unitScale);
+    }
+
+    public ObjectEntry pickObject(float worldX, float worldY) {
+        return ObjectRendering.pickObject(drawnObjects, worldX, worldY, stateTime);
     }
 
     @Override

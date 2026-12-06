@@ -949,15 +949,15 @@ public class Constants {
 
             if (len == 6) {
                 e.tz = (bb.get() >> 4) & 0xf;
-                int quality = (int) bb.get() & 0xff;
+                e.quality = bb.get() & 0xff;
             } else if (len == 10) {
                 e.tz = (bb.get() >> 4) & 0xf;
-                int quality = (int) bb.get() & 0xff;
+                e.quality = bb.get() & 0xff;
                 bb.getInt();//todo
             } else if (len == 12) {
                 int type = ((int) bb.get() & 0xff) + 256 * ((int) bb.get() & 0xff);
                 bb.get();
-                int quality = (int) bb.get() & 0xff;
+                e.quality = bb.get() & 0xff;
                 bb.get();
                 e.tz = (bb.get() >> 4) & 0xf;
                 bb.get();
@@ -977,6 +977,7 @@ public class Constants {
         public int tz;
         public int shapeIndex;
         public int frameIndex;
+        public int quality;
         public Frame frame;
         public Chunk currentChunk; //current chunk that this object is in
         public boolean flat;

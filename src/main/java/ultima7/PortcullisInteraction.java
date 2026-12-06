@@ -1,0 +1,174 @@
+package ultima7;
+
+import java.util.IdentityHashMap;
+import java.util.Map;
+import ultima7.Constants.Chunk;
+import ultima7.Constants.ObjectEntry;
+import ultima7.Constants.Record;
+
+/** Direct winch activation for the original city gates, without guard/password usecode. */
+public final class PortcullisInteraction {
+    static final int RAISED_LIFT = 4;
+    private static final float LIFT_INTERVAL = 0.1f;
+    private final WorldCollision world;
+    private final Map<ObjectEntry, Motion> motions = new IdentityHashMap<>();
+
+    public enum Result {
+        RAISING("Portcullis raising"), LOWERING("Portcullis lowering"),
+        TOO_FAR("Move closer to the winch"), NO_GATE("No linked portcullis nearby"),
+        BLOCKED("Portcullis doorway is blocked"), NOT_A_WINCH("That is not a gate winch");
+
+        public final String message;
+
+        Result(String message) {
+            this.message = message;
+        }
+    }
+
+    private static final class Motion {
+        final ObjectEntry gate;
+        ObjectEntry winch;
+        int restFrame;
+        int targetLift;
+        int phase;
+        float elapsed;
+
+        Motion(ObjectEntry gate) {
+            this.gate = gate;
+            targetLift = gate.tz >= RAISED_LIFT ? RAISED_LIFT : 0;
+        }
+    }
+
+    public PortcullisInteraction(WorldCollision world) {
+        this.world = world;
+    }
+
+    public static boolean isWinch(int shape) {
+        return shape == 949 || shape == 950;
+    }
+
+    public Result activate(ObjectEntry winch, int x, int y, int lift, int height) {
+        if (winch == null || !isWinch(winch.shapeIndex)) {
+            return Result.NOT_A_WINCH;
+        }
+        Record winchInfo = world.record(winch.shapeIndex);
+        int wx = tileX(winch);
+        int wy = tileY(winch);
+        if (Math.abs(winch.tz - lift) > 1 || distance(x, y, wx, wy, winchInfo, winch.frameIndex) > 2) {
+            return Result.TOO_FAR;
+        }
+        ObjectEntry gate = linkedGate(winch);
+        if (gate == null) {
+            return Result.NO_GATE;
+        }
+        Motion motion = motions.computeIfAbsent(gate, Motion::new);
+        int target = motion.targetLift == 0 ? RAISED_LIFT : 0;
+        if (target == 0 && !canLower(gate, x, y, lift, height)) {
+            return Result.BLOCKED;
+        }
+        restoreWinch(motion);
+        motion.winch = winch;
+        motion.restFrame = winch.frameIndex;
+        motion.targetLift = target;
+        motion.elapsed = 0;
+        motion.phase = 0;
+        return target == 0 ? Result.LOWERING : Result.RAISING;
+    }
+
+    private ObjectEntry linkedGate(ObjectEntry winch) {
+        ObjectEntry nearest = null;
+        int bestDistance = Integer.MAX_VALUE;
+        int wx = tileX(winch);
+        int wy = tileY(winch);
+        for (int cy = Math.floorDiv(wy - 12, 16); cy <= (wy + 12) / 16; cy++) {
+            for (int cx = Math.floorDiv(wx - 12, 16); cx <= (wx + 12) / 16; cx++) {
+                Chunk chunk = world.chunkAt(cx, cy);
+                if (chunk == null) {
+                    continue;
+                }
+                for (ObjectEntry object : chunk.objects) {
+                    if ((object.shapeIndex != 271 && object.shapeIndex != 272) || object.quality != winch.quality) {
+                        continue;
+                    }
+                    int dx = tileX(object) - wx;
+                    int dy = tileY(object) - wy;
+                    int squared = dx * dx + dy * dy;
+                    if (Math.abs(dx) <= 12 && Math.abs(dy) <= 12 && squared < bestDistance) {
+                        nearest = object;
+                        bestDistance = squared;
+                    }
+                }
+            }
+        }
+        return nearest;
+    }
+
+    /** Advance the lift animation; true means a descending gate was stopped for an obstruction. */
+    public boolean update(float delta, int x, int y, int lift, int height) {
+        boolean blocked = false;
+        for (Motion motion : motions.values()) {
+            if (motion.gate.tz == motion.targetLift) {
+                continue;
+            }
+            motion.elapsed += Math.min(delta, 0.25f);
+            while (motion.elapsed >= LIFT_INTERVAL && motion.gate.tz != motion.targetLift) {
+                motion.elapsed -= LIFT_INTERVAL;
+                if (motion.targetLift == 0 && !canLower(motion.gate, x, y, lift, height)) {
+                    motion.targetLift = RAISED_LIFT;
+                    blocked = true;
+                    break;
+                }
+                motion.gate.tz += Integer.signum(motion.targetLift - motion.gate.tz);
+                Record winchInfo = world.record(motion.winch.shapeIndex);
+                setFrame(motion.winch, (++motion.phase) % winchInfo.frames.length);
+            }
+            if (motion.gate.tz == motion.targetLift) {
+                restoreWinch(motion);
+            }
+        }
+        return blocked;
+    }
+
+    private boolean canLower(ObjectEntry gate, int x, int y, int lift, int height) {
+        Record info = world.record(gate.shapeIndex);
+        int gx = tileX(gate);
+        int gy = tileY(gate);
+        for (int ty = gy - info.get3dYtiles(gate.frameIndex) + 1; ty <= gy; ty++) {
+            for (int tx = gx - info.get3dXtiles(gate.frameIndex) + 1; tx <= gx; tx++) {
+                if (tx == x && ty == y && lift < info.get3dHeight() && lift + height > 0) {
+                    return false;
+                }
+                if (!world.clearOfObjects(tx, ty, 0, info.get3dHeight(), gate)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private void restoreWinch(Motion motion) {
+        if (motion.winch != null) {
+            setFrame(motion.winch, motion.restFrame);
+        }
+    }
+
+    private void setFrame(ObjectEntry object, int index) {
+        Record info = world.record(object.shapeIndex);
+        object.frameIndex = index;
+        object.frame = info.frames[index];
+    }
+
+    private static int distance(int x, int y, int anchorX, int anchorY, Record info, int frame) {
+        int dx = Math.max(0, Math.max(anchorX - info.get3dXtiles(frame) + 1 - x, x - anchorX));
+        int dy = Math.max(0, Math.max(anchorY - info.get3dYtiles(frame) + 1 - y, y - anchorY));
+        return Math.max(dx, dy);
+    }
+
+    private static int tileX(ObjectEntry object) {
+        return object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx;
+    }
+
+    private static int tileY(ObjectEntry object) {
+        return object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty;
+    }
+}

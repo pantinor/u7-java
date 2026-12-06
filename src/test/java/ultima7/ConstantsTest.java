@@ -125,7 +125,7 @@ public class ConstantsTest {
             Region region = new Region(0);
             region.chunks[0][0] = new Chunk(0, 0, 0, 0, 0, null);
             ByteBuffer entries = ByteBuffer.wrap(new byte[]{
-                12, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0x30, 0, 6,
+                12, 1, 2, 0, 0, 0, 0, 0, 99, 0, 0x30, 0, 6,
                 6, 3, 4, 0, 0, 0x50, 7
             }).order(ByteOrder.LITTLE_ENDIAN);
             Constants.readIRegObjects(region, entries);
@@ -137,6 +137,8 @@ public class ConstantsTest {
             assertEquals(objects.get(1).tx, 3);
             assertEquals(objects.get(1).ty, 4);
             assertEquals(objects.get(1).tz, 5);
+            assertEquals(objects.get(0).quality, 99);
+            assertEquals(objects.get(1).quality, 7);
         } finally {
             Constants.RECORDS.clear();
             Constants.RECORDS.addAll(saved);
