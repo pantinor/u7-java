@@ -3,6 +3,12 @@ u7-java
 
 Tinkering with re-creating Ultima 7 maps and shapes from source files of U7 game.  Based on tech information from the Exult project.
 
+The skin generates its fonts from the three bundled TTF files: **Cinzel** for
+window titles, **Alegreya Sans Regular** for body and map text, and **Alegreya Sans
+Medium** for buttons, coordinate fields and section headings. Map text has its
+own font instance and black label style. The asset manager loads the skin and
+atlas from the classpath and disposes their fonts and textures at shutdown.
+
 The frame and right panel are drawn in code. The map remains **768x768** at
 **(32, 80)**; the right panel extends to the current window's right and top
 margins when the window is resized.

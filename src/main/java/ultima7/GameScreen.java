@@ -16,6 +16,9 @@ import java.nio.file.Paths;
 import java.nio.file.Files;
 import java.io.IOException;
 import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.Touchable;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.scenes.scene2d.actions.Actions;
 import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
@@ -31,6 +34,7 @@ public class GameScreen extends BaseScreen {
     private final U7MapRenderer renderer;
     private final Batch batch;
     private final GameFrame frame = new GameFrame();
+    private final Label locationLabel = new Label("", Ultima7.SKIN, "hud");
     private final Viewport mapViewPort;
     private final Stage mapStage;
 
@@ -79,6 +83,10 @@ public class GameScreen extends BaseScreen {
         batch = new SpriteBatch();
 
         stage = new Stage(viewport);
+        locationLabel.setName("location-status");
+        locationLabel.setAlignment(Align.left);
+        locationLabel.setTouchable(Touchable.disabled);
+        stage.addActor(locationLabel);
 
         camera = new OrthographicCamera(Ultima7.MAP_VIEWPORT_DIM, Ultima7.MAP_VIEWPORT_DIM);
 
@@ -229,7 +237,8 @@ public class GameScreen extends BaseScreen {
         int cx = ((nx * 8) - (sx * 2048)) / 128;
         int cy = ((ny * 8) - (sy * 2048)) / 128;
         String location = String.format("[%d, %d, z=%d] region [%d][%d] chunk [%d][%d]", nx, ny, (int) v.z, sy, sx, cy, cx);
-        Ultima7.font.draw(batch, location + (time < statusUntil ? "  " + status : ""), 200, viewport.getWorldHeight() - 24);
+        locationLabel.setText(location + (time < statusUntil ? "  " + status : ""));
+        locationLabel.setBounds(200, viewport.getWorldHeight() - 44, Math.max(0, viewport.getWorldWidth() - 216), 28);
 
         batch.end();
 
@@ -237,7 +246,7 @@ public class GameScreen extends BaseScreen {
         mapStage.draw();
 
         stage.draw();
-        peek.render(batch, Ultima7.font, viewport.getWorldWidth(), viewport.getWorldHeight(), delta,
+        peek.render(batch, viewport.getWorldWidth(), viewport.getWorldHeight(), delta,
                 movement.getX(), movement.getY(), movement.getLift());
 
     }
@@ -330,7 +339,7 @@ public class GameScreen extends BaseScreen {
         movementCursor.reset();
         useKeyHeld = false;
         lastClickedWinch = null;
-        goTo = new GoToDialog(Ultima7.skin, Ultima7.font, movement.getX(), movement.getY(), (x, y, lift) -> {
+        goTo = new GoToDialog(Ultima7.SKIN, movement.getX(), movement.getY(), (x, y, lift) -> {
             movement.clearInput();
             movement.setPosition(x, y, lift);
             moongates.arrived(x, y, lift);

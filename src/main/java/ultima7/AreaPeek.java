@@ -8,8 +8,6 @@ import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.math.Rectangle;
@@ -26,8 +24,6 @@ final class AreaPeek implements Disposable {
     private final float normalScale;
     private final OrthographicCamera camera = new OrthographicCamera();
     private final Color batchColor = new Color();
-    private final Color fontColor = new Color();
-    private final GlyphLayout title = new GlyphLayout();
     private U7MapRenderer renderer;
     private FrameBuffer buffer;
     private TextureRegion image;
@@ -88,7 +84,7 @@ final class AreaPeek implements Disposable {
         return new Rectangle((width - size) / 2, (height - size) / 2 - 8, size, size);
     }
 
-    void render(Batch batch, BitmapFont font, float width, float height, float delta, int x, int y, int lift) {
+    void render(Batch batch, float width, float height, float delta, int x, int y, int lift) {
         if (!visible) {
             return;
         }
@@ -112,7 +108,6 @@ final class AreaPeek implements Disposable {
 
         Rectangle bounds = popupBounds(width, height);
         batchColor.set(batch.getColor());
-        fontColor.set(font.getColor());
         batch.begin();
         try {
             solid(batch, 0, 0, width, height, 0, 0, 0, 0.65f);
@@ -121,14 +116,9 @@ final class AreaPeek implements Disposable {
             solid(batch, bounds.x - 10, bounds.y - 10, bounds.width + 20, bounds.height + 52, 0.09f, 0.08f, 0.06f, 1);
             batch.setColor(Color.WHITE);
             batch.draw(image, bounds.x, bounds.y, bounds.width, bounds.height);
-            //font.setColor(Color.WHITE);
-            //title.setText(font, "AREA PEEK - 4x zoom out - release P to close");
-            //batch.setColor(Color.WHITE);
-            //font.draw(batch, title, bounds.x + (bounds.width - title.width) / 2, bounds.y + bounds.height + 28);
         } finally {
             batch.end();
             batch.setColor(batchColor);
-            font.setColor(fontColor);
         }
     }
 

@@ -1,16 +1,58 @@
 {
     "com.badlogic.gdx.graphics.g2d.BitmapFont": {
         "font12": {
-            "file": "fonts/AlegreyaSans-Medium.ttf",
+            "file": "fonts/AlegreyaSans-Regular.ttf",
+            "magFilter": "Linear",
+            "minFilter": "Linear",
             "size": 12
         },
+        "font14": {
+            "file": "fonts/AlegreyaSans-Regular.ttf",
+            "magFilter": "Linear",
+            "minFilter": "Linear",
+            "size": 14
+        },
         "font16": {
-            "file": "fonts/AlegreyaSans-Medium.ttf",
+            "file": "fonts/AlegreyaSans-Regular.ttf",
+            "magFilter": "Linear",
+            "minFilter": "Linear",
             "size": 16
         },
         "font24": {
-            "file": "fonts/AlegreyaSans-Medium.ttf",
+            "file": "fonts/AlegreyaSans-Regular.ttf",
+            "magFilter": "Linear",
+            "minFilter": "Linear",
             "size": 24
+        },
+        "medium12": {
+            "file": "fonts/AlegreyaSans-Medium.ttf",
+            "magFilter": "Linear",
+            "minFilter": "Linear",
+            "size": 12
+        },
+        "medium16": {
+            "file": "fonts/AlegreyaSans-Medium.ttf",
+            "magFilter": "Linear",
+            "minFilter": "Linear",
+            "size": 16
+        },
+        "medium24": {
+            "file": "fonts/AlegreyaSans-Medium.ttf",
+            "magFilter": "Linear",
+            "minFilter": "Linear",
+            "size": 24
+        },
+        "title24": {
+            "file": "fonts/Cinzel.ttf",
+            "magFilter": "Linear",
+            "minFilter": "Linear",
+            "size": 24
+        },
+        "hud18": {
+            "file": "fonts/AlegreyaSans-Regular.ttf",
+            "magFilter": "Linear",
+            "minFilter": "Linear",
+            "size": 18
         }
     },
     "com.badlogic.gdx.graphics.Color": {
@@ -49,6 +91,12 @@
             "b": 0,
             "g": 0,
             "r": 0
+        },
+        "error": {
+            "r": 1,
+            "b": 0.3,
+            "g": 0.4,
+            "a": 1
         }
     },
     "com.badlogic.gdx.scenes.scene2d.ui.Skin$TintedDrawable": {
@@ -157,113 +205,113 @@
             "down": "textfield",
             "up": "bluefield",
             "over": "textfield",
-            "font": "font16",
+            "font": "medium16",
             "fontColor": "white",
-            "downFontColor": "blue"
+            "downFontColor": "white"
         },
         "default-12": {
             "down": "textfield",
             "up": "bluefield",
             "over": "textfield",
-            "font": "font12",
+            "font": "medium12",
             "fontColor": "white",
-            "downFontColor": "blue"
+            "downFontColor": "white"
         },
         "default-12-red": {
             "down": "textfield",
             "up": "redfield",
             "over": "textfield",
-            "font": "font12",
+            "font": "medium12",
             "fontColor": "white",
-            "downFontColor": "red"
+            "downFontColor": "white"
         },
         "default-12-green": {
             "down": "textfield",
             "up": "greenfield",
             "over": "textfield",
-            "font": "font12",
+            "font": "medium12",
             "fontColor": "white",
-            "downFontColor": "green"
+            "downFontColor": "white"
         },
         "default-12-yellow": {
             "down": "textfield",
             "up": "yellowfield",
             "over": "textfield",
-            "font": "font12",
+            "font": "medium12",
             "fontColor": "white",
-            "downFontColor": "yellow"
+            "downFontColor": "white"
         },
         "default-16": {
             "down": "textfield",
             "up": "bluefield",
             "over": "textfield",
-            "font": "font16",
+            "font": "medium16",
             "fontColor": "white",
-            "downFontColor": "blue"
+            "downFontColor": "white"
         },
         "default-16-red": {
             "down": "textfield",
             "up": "redfield",
             "over": "textfield",
-            "font": "font16",
+            "font": "medium16",
             "fontColor": "white",
-            "downFontColor": "red"
+            "downFontColor": "white"
         },
         "default-16-green": {
             "down": "textfield",
             "up": "greenfield",
             "over": "textfield",
-            "font": "font16",
+            "font": "medium16",
             "fontColor": "white",
-            "downFontColor": "green"
+            "downFontColor": "white"
         },
         "default-16-yellow": {
             "down": "textfield",
             "up": "yellowfield",
             "over": "textfield",
-            "font": "font16",
+            "font": "medium16",
             "fontColor": "white",
-            "downFontColor": "yellow"
+            "downFontColor": "white"
         },
         "default-24": {
             "down": "textfield",
             "up": "bluefield",
             "over": "textfield",
-            "font": "font24",
+            "font": "medium24",
             "fontColor": "white",
-            "downFontColor": "blue"
+            "downFontColor": "white"
         },
         "default-24-red": {
             "down": "textfield",
             "up": "redfield",
             "over": "textfield",
-            "font": "font24",
+            "font": "medium24",
             "fontColor": "white",
-            "downFontColor": "red"
+            "downFontColor": "white"
         },
         "default-24-green": {
             "down": "textfield",
             "up": "greenfield",
             "over": "textfield",
-            "font": "font24",
+            "font": "medium24",
             "fontColor": "white",
-            "downFontColor": "green"
+            "downFontColor": "white"
         },
         "default-24-yellow": {
             "down": "textfield",
             "up": "yellowfield",
             "over": "textfield",
-            "font": "font24",
+            "font": "medium24",
             "fontColor": "white",
-            "downFontColor": "yellow"
+            "downFontColor": "white"
         }
     },
     "com.badlogic.gdx.scenes.scene2d.ui.ScrollPane$ScrollPaneStyle": {
         "default": {
-            "vScroll": "default-round-down",
+            "vScroll": "dimmest",
             "vScrollKnob": "default-round",
             "hScrollKnob": "default-round",
-            "hScroll": "default-round-down",
+            "hScroll": "dimmest",
             "background": "clear"
         }
     },
@@ -318,17 +366,17 @@
     },
     "com.badlogic.gdx.scenes.scene2d.ui.Window$WindowStyle": {
         "default": {
-            "titleFont": "font16",
+            "titleFont": "title24",
             "background": "default-window",
             "titleFontColor": "white"
         },
         "custom": {
-            "titleFont": "font16",
+            "titleFont": "title24",
             "background": "default-window",
             "titleFontColor": "white"
         },
         "dialog": {
-            "titleFont": "font16",
+            "titleFont": "title24",
             "background": "default-window",
             "titleFontColor": "white",
             "stageBackground": "dim"
@@ -365,20 +413,42 @@
             "font": "font24",
             "fontColor": "white",
             "background": "clear"
+        },
+        "section": {
+            "background": "clear",
+            "fontColor": "white",
+            "font": "medium16"
+        },
+        "error": {
+            "background": "clear",
+            "fontColor": "error",
+            "font": "font16"
+        },
+        "hud": {
+            "background": "clear",
+            "fontColor": "black",
+            "font": "hud18"
         }
     },
     "com.badlogic.gdx.scenes.scene2d.ui.TextField$TextFieldStyle": {
         "default-12": {
             "selection": "selection",
-            "background": "dimmest",
-            "font": "font12",
+            "background": "textfield",
+            "font": "medium12",
             "fontColor": "white",
             "cursor": "cursor"
         },
         "default-16": {
             "selection": "selection",
-            "background": "dimmest",
-            "font": "font16",
+            "background": "textfield",
+            "font": "medium16",
+            "fontColor": "white",
+            "cursor": "cursor"
+        },
+        "default": {
+            "selection": "selection",
+            "background": "textfield",
+            "font": "medium16",
             "fontColor": "white",
             "cursor": "cursor"
         }
@@ -395,6 +465,18 @@
             "checkboxOff": "journal-check-off",
             "font": "font16",
             "fontColor": "white"
+        },
+        "default": {
+            "checkboxOn": "journal-check-on",
+            "checkboxOff": "journal-check-off",
+            "font": "font16",
+            "fontColor": "white"
+        },
+        "radio": {
+            "checkboxOff": "check-off",
+            "fontColor": "white",
+            "checkboxOn": "check-on",
+            "font": "font16"
         }
     },
     "com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable": {

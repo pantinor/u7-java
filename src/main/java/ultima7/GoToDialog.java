@@ -1,11 +1,5 @@
 package ultima7;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.InputListener;
 import com.badlogic.gdx.scenes.scene2d.Actor;
@@ -20,22 +14,17 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.ui.Window.WindowStyle;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Align;
 import java.util.Locale;
 
 final class GoToDialog extends Dialog {
 
-    private final BitmapFont sharedFont;
-    private final Color savedFontColor = new Color();
     private final TextField xField;
     private final TextField yField;
     private final Label error;
     private final Label destinationInfo;
     private final CheckBox manual;
-    private final Texture radioTexture;
     private final Cell<ScrollPane> moonList;
     private final Cell<ScrollPane> cheatList;
     private final Cell<Label> infoCell;
@@ -52,25 +41,20 @@ final class GoToDialog extends Dialog {
         void to(int x, int y, int lift);
     }
 
-    GoToDialog(Skin skin, BitmapFont font, int x, int y, Teleport teleport, Runnable closed) {
-        super("Go to a destination", style(skin, font));
-        sharedFont = font;
+    GoToDialog(Skin skin, int x, int y, Teleport teleport, Runnable closed) {
+        super("Go to a destination", skin, "dialog");
         this.teleport = teleport;
         this.closed = closed;
         setName("goto-dialog");
         setModal(true);
         setMovable(false);
         getTitleLabel().setAlignment(Align.center);
-        Label.LabelStyle labelStyle = new Label.LabelStyle(font, Color.WHITE);
-        TextField.TextFieldStyle fieldStyle = new TextField.TextFieldStyle(skin.get("default-16", TextField.TextFieldStyle.class));
-        fieldStyle.font = font;
-        fieldStyle.background = skin.getDrawable("textfield");
+        padTop(40);
+        Label.LabelStyle labelStyle = skin.get(Label.LabelStyle.class);
+        TextField.TextFieldStyle fieldStyle = skin.get("default-16", TextField.TextFieldStyle.class);
         xField = field("goto-x", x, fieldStyle);
         yField = field("goto-y", y, fieldStyle);
-        radioTexture = radioTexture();
-        CheckBox.CheckBoxStyle radioStyle = new CheckBox.CheckBoxStyle(
-                new TextureRegionDrawable(new TextureRegion(radioTexture, 0, 0, 20, 20)),
-                new TextureRegionDrawable(new TextureRegion(radioTexture, 20, 0, 20, 20)), font, Color.WHITE);
+        CheckBox.CheckBoxStyle radioStyle = skin.get("radio", CheckBox.CheckBoxStyle.class);
         ButtonGroup<CheckBox> choices = new ButtonGroup<>();
         choices.setMinCheckCount(1);
         choices.setMaxCheckCount(1);
@@ -98,7 +82,7 @@ final class GoToDialog extends Dialog {
         };
         xField.addListener(edited);
         yField.addListener(edited);
-        error = new Label("", new Label.LabelStyle(font, new Color(1, 0.4f, 0.3f, 1)));
+        error = new Label("", skin, "error");
         error.setName("goto-error");
         error.setWrap(true);
         getContentTable().pad(18);
@@ -113,8 +97,8 @@ final class GoToDialog extends Dialog {
         getContentTable().add(coordinates).colspan(2).left().row();
         getContentTable().add(new Label("X: 0-" + (Constants.MAP_TILE_WIDTH - 1)
                 + "     Y: 0-" + (Constants.MAP_TILE_HEIGHT - 1), labelStyle)).colspan(2).left().row();
-        getContentTable().add(new Label("Moongates", labelStyle)).left();
-        getContentTable().add(new Label("Cheat destinations", labelStyle)).left().row();
+        getContentTable().add(new Label("Moongates", skin, "section")).left();
+        getContentTable().add(new Label("Cheat destinations", skin, "section")).left().row();
         moonList = getContentTable().add(destinationList(skin, radioStyle, choices, GoToDestination.Group.MOONGATE))
                 .width(310).height(360).top();
         cheatList = getContentTable().add(destinationList(skin, radioStyle, choices, GoToDestination.Group.CHEAT))
@@ -124,8 +108,7 @@ final class GoToDialog extends Dialog {
         getContentTable().row();
         errorCell = getContentTable().add(error).colspan(2).width(620).height(30);
         getContentTable().row();
-        TextButton.TextButtonStyle buttonStyle = new TextButton.TextButtonStyle(skin.get(TextButton.TextButtonStyle.class));
-        buttonStyle.font = font;
+        TextButton.TextButtonStyle buttonStyle = skin.get(TextButton.TextButtonStyle.class);
         TextButton go = new TextButton("Teleport", buttonStyle);
         go.setName("goto-submit");
         TextButton cancel = new TextButton("Cancel", buttonStyle);
@@ -147,32 +130,6 @@ final class GoToDialog extends Dialog {
         getButtonTable().add(cancel);
         padBottom(12);
         pack();
-    }
-
-    @Override
-    public void draw(Batch batch, float parentAlpha) {
-        // Scene2D text fields change the shared font color while drawing.
-        savedFontColor.set(sharedFont.getColor());
-        try {
-            super.draw(batch, parentAlpha);
-        } finally {
-            sharedFont.setColor(savedFontColor);
-        }
-    }
-
-    private static Texture radioTexture() {
-        Pixmap pixels = new Pixmap(40, 20, Pixmap.Format.RGBA8888);
-        for (int center : new int[]{10, 30}) {
-            pixels.setColor(0xbbbfc9ff);
-            pixels.fillCircle(center, 10, 8);
-            pixels.setColor(0x252932ff);
-            pixels.fillCircle(center, 10, 6);
-        }
-        pixels.setColor(0x79caffff);
-        pixels.fillCircle(30, 10, 4);
-        Texture texture = new Texture(pixels);
-        pixels.dispose();
-        return texture;
     }
 
     private static CheckBox radio(String label, String name, CheckBox.CheckBoxStyle style, ButtonGroup<CheckBox> choices) {
@@ -229,12 +186,6 @@ final class GoToDialog extends Dialog {
             }
         });
         return pane;
-    }
-
-    private static WindowStyle style(Skin skin, BitmapFont font) {
-        WindowStyle style = new WindowStyle(skin.get("dialog", WindowStyle.class));
-        style.titleFont = font;
-        return style;
     }
 
     private static TextField field(String name, int value, TextField.TextFieldStyle style) {
@@ -298,7 +249,6 @@ final class GoToDialog extends Dialog {
         }
         dismissed = true;
         hide(null);
-        radioTexture.dispose();
         closed.run();
     }
 

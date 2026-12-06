@@ -5,7 +5,6 @@ import com.badlogic.gdx.Game;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.assets.AssetManager;
 import com.badlogic.gdx.assets.loaders.FileHandleResolver;
-import com.badlogic.gdx.assets.loaders.resolvers.InternalFileHandleResolver;
 import com.badlogic.gdx.backends.lwjgl.LwjglApplication;
 import com.badlogic.gdx.backends.lwjgl.LwjglApplicationConfiguration;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
@@ -19,9 +18,9 @@ public class Ultima7 extends Game {
     public static final int MAP_VIEWPORT_DIM = 768;
 
     public static Skin SKIN;
-    
-    public static final FileHandleResolver CLASSPTH_RSLVR = (String fileName) -> Gdx.files.classpath(fileName);
-    public static AssetManager ASSETS = new AssetManager(CLASSPTH_RSLVR);
+
+    public static final FileHandleResolver CLASSPATH_RESOLVER = fileName -> Gdx.files.classpath(fileName);
+    public static final AssetManager ASSETS = new AssetManager(CLASSPATH_RESOLVER);
 
     public static void main(String[] args) {
 
@@ -37,12 +36,11 @@ public class Ultima7 extends Game {
     @Override
     public void create() {
 
-        InternalFileHandleResolver resolver = new InternalFileHandleResolver();
-        ASSETS.setLoader(Skin.class, new FreeTypeSkinLoader(resolver));
-
+        ASSETS.setLoader(Skin.class, new FreeTypeSkinLoader(CLASSPATH_RESOLVER));
         FreeTypeSkinLoader.FreeTypeSkinLoaderParameter skinParam = new FreeTypeSkinLoader.FreeTypeSkinLoaderParameter("skin/uiskin.atlas");
         ASSETS.load("skin/uiskin.json", Skin.class, skinParam);
         ASSETS.finishLoading();
+        SKIN = ASSETS.get("skin/uiskin.json", Skin.class);
 
         try {
             Constants.init();
@@ -51,6 +49,16 @@ public class Ultima7 extends Game {
             e.printStackTrace();
         }
 
+    }
+
+    @Override
+    public void dispose() {
+        super.dispose();
+        if (getScreen() != null) {
+            getScreen().dispose();
+        }
+        ASSETS.dispose();
+        SKIN = null;
     }
 
 }
