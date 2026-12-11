@@ -1,0 +1,336 @@
+package ultima7;
+
+import com.badlogic.gdx.Input.Keys;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.ui.*;
+import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
+import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.utils.Align;
+import com.badlogic.gdx.utils.Disposable;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import ultima7.Constants.ObjectEntry;
+import ultima7.Constants.Record;
+import ultima7.Constants.Frame;
+
+final class ConversationPanel extends Table implements Disposable {
+
+    private final Skin skin;
+    private final Stage stage;
+    private final Usecode code;
+    private final ConversationWorld world;
+    private final byte[] flags;
+    private final Table messages = new Table(), controls = new Table();
+    private final ScrollPane transcript, topics;
+    private final Label heading, state;
+    private final Image portrait = new Image();
+    private final List<byte[]> faces;
+    private final Map<Integer, Texture> portraits = new HashMap<>();
+    private Usecode.Session session;
+    private boolean open;
+    private TextField number;
+    private ObjectEntry target;
+    private boolean scrollToLatest;
+
+    ConversationPanel(Skin skin, Stage stage, Path staticDir, byte[] flags, ConversationWorld world) throws IOException {
+        this.skin = skin;
+        this.stage = stage;
+        this.flags = flags;
+        this.world = world;
+        code = new Usecode(staticDir.resolve("USECODE"));
+        faces = Constants.readFlex(ByteBuffer.wrap(Files.readAllBytes(staticDir.resolve("FACES.VGA"))).order(ByteOrder.LITTLE_ENDIAN));
+        setName("conversation-panel");
+        pad(18);
+        top();
+        heading = label("Conversation", "title24");
+        heading.setName("conversation-name");
+        state = label("", "font14");
+        state.setWrap(true);
+        Table header = new Table();
+        header.add(portrait).size(96, 96).padRight(16);
+        header.add(heading).growX().left();
+        TextButton close = button("Close", this::close);
+        close.setName("conversation-close");
+        header.add(close).width(72);
+        add(header).growX().padBottom(14);
+        row();
+        messages.top().defaults().growX().left();
+        transcript = new ScrollPane(messages, skin);
+        transcript.setName("conversation-transcript");
+        transcript.setFadeScrollBars(false);
+        transcript.setScrollingDisabled(true, false);
+        add(transcript).grow().minHeight(80);
+        row();
+        controls.top().defaults().growX().padBottom(5);
+        topics = new ScrollPane(controls, skin);
+        topics.setName("conversation-topics");
+        topics.setFadeScrollBars(false);
+        topics.setScrollingDisabled(true, false);
+        add(topics).growX().height(210).padTop(14);
+        refresh();
+    }
+
+    boolean isOpen() {
+        return open;
+    }
+
+    void start(ObjectEntry actor) {
+        if (open && target == actor && session != null
+                && session.waiting() != Usecode.Wait.DONE && session.waiting() != Usecode.Wait.ERROR) {
+            return;
+        }
+        target = actor;
+        number = null;
+        open = true;
+        heading.setText(ConversationWorld.name(actor));
+        int function = actor.npc.usecode;
+        // Type-2 actors can use their shape function (e.g. guards).
+        if (function < 0) {
+            function = actor.shapeIndex;
+        }
+        session = code.hasFunction(function) ? code.start(function, actor, flags, world) : null;
+        refresh();
+    }
+
+    void close() {
+        open = false;
+        session = null;
+        target = null;
+        number = null;
+        if (stage.getScrollFocus() == transcript || stage.getScrollFocus() == topics) {
+            stage.setScrollFocus(null);
+        }
+        if (stage.getKeyboardFocus() != null && stage.getKeyboardFocus().isDescendantOf(this)) {
+            stage.setKeyboardFocus(null);
+        }
+        refresh();
+    }
+
+    void fit(Rectangle bounds) {
+        if (getWidth() != bounds.width || getHeight() != bounds.height) {
+            scrollToLatest = true;
+        }
+        setBounds(bounds.x, bounds.y, bounds.width, bounds.height);
+        setVisible(bounds.width > 100 && bounds.height > 150);
+        getCell(topics).height(Math.min(210, Math.max(80, bounds.height * .3f)));
+    }
+
+    @Override
+    public void draw(Batch batch, float parentAlpha) {
+        // Measure wrapping with the current panel size before finding the end.
+        validate();
+        if (scrollToLatest) {
+            transcript.validate();
+            transcript.setScrollPercentY(1);
+            transcript.updateVisualScroll();
+            scrollToLatest = false;
+        }
+        super.draw(batch, parentAlpha);
+    }
+
+    boolean keyDown(int key) {
+        if (!open) {
+            return false;
+        }
+        if (key == Keys.ESCAPE) {
+            close();
+            return true;
+        }
+        if (number != null) {
+            if (key == Keys.ENTER || key == Keys.NUMPAD_ENTER) {
+                submitNumber();
+                return true;
+            }
+            return false;
+        }
+        if (key == Keys.ENTER || key == Keys.SPACE) {
+            if (session != null && session.waiting() == Usecode.Wait.TEXT) {
+                session.advance();
+                refresh();
+            } else if (session == null || session.waiting() == Usecode.Wait.DONE || session.waiting() == Usecode.Wait.ERROR) {
+                close();
+            }
+            return true;
+        }
+        if (key >= Keys.NUM_1 && key <= Keys.NUM_9 && session != null) {
+            int index = key - Keys.NUM_1;
+            if (index < session.choices().size()) {
+                choose(session.choices().get(index));
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private Label label(String text, String font) {
+        return new Label(text, new Label.LabelStyle(skin.getFont(font), new Color(0x302414ff)));
+    }
+
+    private TextButton button(String text, Runnable action) {
+        TextButton button = new TextButton(text, skin);
+        button.getLabel().setWrap(true);
+        button.addListener(new ChangeListener() {
+            @Override
+            public void changed(ChangeEvent e, Actor actor) {
+                action.run();
+            }
+        });
+        return button;
+    }
+
+    private void message(String text) {
+        Label body = label(text, "font24");
+        body.setWrap(true);
+        body.setAlignment(Align.topLeft);
+        messages.add(body).growX().padBottom(16);
+        messages.row();
+    }
+
+    private void choose(String text) {
+        session.choose(text);
+        refresh();
+    }
+
+    private void submitNumber() {
+        try {
+            if (session.number(Integer.parseInt(number.getText()))) {
+                stage.setKeyboardFocus(null);
+                number = null;
+                refresh();
+                return;
+            }
+        } catch (NumberFormatException ignored) {
+        }
+        state.setText("Invalid amount (" + session.minimum() + "–" + session.maximum() + ", step " + session.step() + ").");
+    }
+
+    private void refresh() {
+        messages.clearChildren();
+        controls.clearChildren();
+        portrait.setDrawable(null);
+        state.setText("");
+        heading.setText(open ? ConversationWorld.name(target) : "Conversation");
+        if (open && session == null) {
+            message("This character has no conversation script.");
+        } else if (open) {
+            for (int n = 0; n < session.transcript().size(); n++) {
+                String text = session.transcript().get(n);
+                ObjectEntry speaker = world.faceActor(session.speakerAt(n));
+                if (!text.startsWith("> ") && speaker != null && speaker != target) {
+                    messages.add(label(ConversationWorld.name(speaker), "medium16")).growX().padBottom(3);
+                    messages.row();
+                }
+                message(text);
+            }
+            showPortrait(session.speaker(), session.faceFrame());
+            switch (session.waiting()) {
+                case TEXT:
+                    TextButton next = button("Continue", () -> {
+                        session.advance();
+                        refresh();
+                    });
+                    next.setName("conversation-continue");
+                    controls.add(next).growX().height(36);
+                    controls.row();
+                    break;
+                case CHOICE:
+                    int index = 0;
+                    for (String choice : session.choices()) {
+                        String shortcut = index < 9 ? (++index) + ". " : "";
+                        TextButton option = button(shortcut + choice, () -> choose(choice));
+                        option.setName("conversation-choice-" + choice);
+                        controls.add(option).growX().minHeight(34);
+                        controls.row();
+                    }
+                    break;
+                case NUMBER:
+                    Label prompt = label("Amount (" + session.minimum() + "–" + session.maximum() + ")", "medium16");
+                    controls.add(prompt).growX();
+                    controls.row();
+                    number = new TextField(Integer.toString(session.initial()), skin);
+                    number.setName("conversation-number");
+                    number.setTextFieldFilter(new TextField.TextFieldFilter.DigitsOnlyFilter());
+                    controls.add(number).growX().height(36);
+                    controls.row();
+                    controls.add(state).growX();
+                    controls.row();
+                    controls.add(button("Confirm", this::submitNumber)).growX().height(36);
+                    controls.row();
+                    stage.setKeyboardFocus(number);
+                    number.selectAll();
+                    break;
+                case ERROR:
+                    message("This conversation reached a game action that is not supported yet.\n" + session.error());
+                    break;
+                case DONE:
+                    message("Conversation ended.");
+                    break;
+                default:
+                    break;
+            }
+        }
+        invalidateHierarchy();
+        scrollToLatest = true;
+        topics.setScrollY(0);
+        topics.updateVisualScroll();
+    }
+
+    private void showPortrait(Object speaker, int frame) {
+        ObjectEntry actor = world.actor(speaker);
+        int shape = actor != null && actor.npc != null ? actor.npc.id : Math.abs(Usecode.integer(speaker));
+        if (shape == 356) {
+            shape = 0;
+        }
+        if (shape >= faces.size() || faces.get(shape) == null || faces.get(shape).length == 0) {
+            return;
+        }
+        int key = shape << 16 | frame & 65535;
+        Texture texture = portraits.get(key);
+        if (texture == null) {
+            byte[] data = faces.get(shape);
+            Record face = new Record(shape, 0, data.length, data);
+            face.decodeFrames();
+            try {
+                if (frame < 0 || frame >= face.frames.length) {
+                    return;
+                }
+                Frame image = face.frames[frame];
+                for (int y = 0; y < image.height; y++) {
+                    for (int x = 0; x < image.width; x++) {
+                        image.bi.drawPixel(x, y, Constants.palettes.get(Constants.PALETTE_DAY).rgb(image.pixels.get(y * image.width + x) & 255));
+                    }
+                }
+                texture = new Texture(image.bi);
+                portraits.put(key, texture);
+            } finally {
+                for (Frame image : face.frames) {
+                    image.bi.dispose();
+                }
+            }
+        }
+        portrait.setDrawable(new TextureRegionDrawable(new TextureRegion(texture)));
+        portrait.setScaling(com.badlogic.gdx.utils.Scaling.fit);
+    }
+
+    @Override
+    public void dispose() {
+        close();
+        for (Texture texture : portraits.values()) {
+            texture.dispose();
+        }
+        portraits.clear();
+        remove();
+    }
+}

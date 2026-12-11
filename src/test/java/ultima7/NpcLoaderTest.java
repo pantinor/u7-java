@@ -68,6 +68,11 @@ public class NpcLoaderTest {
         assertEquals(second.y, 488);
         assertEquals(second.frame, 16);
         assertEquals(second.schedule, 15);
+        assertEquals(first.usecode, 0x400);
+        assertEquals(second.usecode, 0x401, "Named actors use the original NPC function, not the stale saved word");
+        assertEquals(first.properties[0], 18);
+        assertEquals(first.properties[3], 18);
+        assertTrue(first.met, "Avatar is always known");
     }
 
     @Test public void unusedAndDeadSlotsKeepTheirIdsButDoNotAppearInTheWorld() {

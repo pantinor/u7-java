@@ -14,10 +14,6 @@ import ultima7.Constants.ObjectEntry;
 import ultima7.Constants.Record;
 import ultima7.Constants.Region;
 
-/**
- * Original Black Gate NPC.DAT reader, following Exult's actorio.cc and
- * readnpcs.cc.
- */
 public final class NpcLoader {
 
     private static final int HEADER_SIZE = 117;
@@ -54,15 +50,27 @@ public final class NpcLoader {
             int usecode = word(data, start + 8);
             boolean used = word(data, start + 14) != 0;
             int strength = data.get(start + 18) & 63;
-            // Original new-game dead flags contain garbage; Exult uses the health threshold.
             boolean dead = id != 0 && data.get(start + 10) < -(strength / 3);
             byte[] name = new byte[16];
             for (int n = 0; n < name.length; n++) {
                 name[n] = data.get(start + 101 + n);
             }
-            npcs.add(new Npc(id, name(name, 0, name.length), region % 12 * 256 + (data.get(start) & 255),
+            Npc npc = new Npc(id, name(name, 0, name.length), region % 12 * 256 + (data.get(start) & 255),
                     region / 12 * 256 + (data.get(start + 1) & 255), usecode >>> 12,
-                    packed & 1023, packed >>> 10, used, dead, word(data, start + 16), data.get(start + 22) & 255));
+                    packed & 1023, packed >>> 10, used, dead, word(data, start + 16), data.get(start + 22) & 255);
+            npc.usecode = id < 256 ? 0x400 + id : ((usecode & 4095) == 0x400 + id ? usecode & 4095 : -1);
+            npc.met = id == 0 || (data.get(start + 28) & 1) != 0;
+            npc.properties[0] = strength;
+            npc.properties[1] = data.get(start + 19) & 255;
+            npc.properties[2] = data.get(start + 20) & 31;
+            npc.properties[3] = data.get(start + 10);
+            npc.properties[4] = data.get(start + 21) & 127;
+            npc.properties[5] = id == 0 ? data.get(start + 28) & 31 : 0;
+            npc.properties[6] = id == 0 ? data.get(start + 27) & 31 : 0;
+            npc.properties[7] = data.get(start + 36) & 255;
+            npc.properties[8] = data.getInt(start + 32);
+            npc.properties[9] = 18;
+            npcs.add(npc);
             boolean inventory = word(data, start + 4) != 0 && used;
             data.position(start + HEADER_SIZE);
             // Contents belong to the actor, never to the map. Consume nested bags and spellbooks
@@ -188,6 +196,9 @@ public final class NpcLoader {
         public final int id, x, y, lift, shape, frame, status, schedule;
         public final String name;
         public final boolean used, dead;
+        int usecode = -1;
+        boolean met;
+        final int[] properties = new int[12];
 
         Npc(int id, String name, int x, int y, int lift, int shape, int frame,
                 boolean used, boolean dead, int status, int schedule) {

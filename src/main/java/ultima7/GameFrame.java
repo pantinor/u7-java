@@ -4,6 +4,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.utils.Disposable;
+import com.badlogic.gdx.math.Rectangle;
 
 final class GameFrame implements Disposable {
 
@@ -15,6 +16,14 @@ final class GameFrame implements Disposable {
     private static final Color MIDDLE_GOLD = new Color(0xffd21aff);
     private static final Color INNER_GOLD = new Color(0xffe05aff);
     private final Texture pixel = Constants.getTexture(Color.WHITE, 1, 1);
+
+    static Rectangle panelBounds(float width, float height, int mapX, int mapY, int mapSize) {
+        float x = mapX + mapSize + BORDER - 6;
+        float y = mapY - BORDER;
+        return new Rectangle(x + BORDER, y + BORDER,
+                Math.max(0, width - RIGHT_MARGIN - x - BORDER * 2),
+                Math.max(0, height - TOP_MARGIN - y - BORDER * 2));
+    }
 
     void draw(Batch batch, float width, float height, int mapX, int mapY, int mapSize) {
         float savedColor = batch.getPackedColor();

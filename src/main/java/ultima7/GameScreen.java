@@ -35,6 +35,8 @@ public class GameScreen extends BaseScreen {
     private final Batch batch;
     private final GameFrame frame = new GameFrame();
     private final Label locationLabel = new Label("", Ultima7.SKIN, "hud");
+    private final Label characterName = new Label("", Ultima7.SKIN, "hud");
+    private final ConversationPanel conversation;
     private final Viewport mapViewPort;
     private final Stage mapStage;
 
@@ -87,6 +89,20 @@ public class GameScreen extends BaseScreen {
         locationLabel.setAlignment(Align.left);
         locationLabel.setTouchable(Touchable.disabled);
         stage.addActor(locationLabel);
+        try {
+            conversation = new ConversationPanel(Ultima7.SKIN, stage, Paths.get(Constants.STATICDIR),
+                    Files.readAllBytes(Paths.get(Constants.GAMEDATDIR, "FLAGINIT")), new ConversationWorld(Constants.REGIONS));
+        } catch (IOException exception) {
+            throw new IllegalStateException("Unable to load original conversations", exception);
+        }
+        stage.addActor(conversation);
+        characterName.setName("character-hover-name");
+        characterName.setTouchable(Touchable.disabled);
+        Label.LabelStyle hoverStyle = new Label.LabelStyle(characterName.getStyle());
+        hoverStyle.background = Ultima7.SKIN.newDrawable("default-round", new Color(0xfcf5bdff));
+        characterName.setStyle(hoverStyle);
+        characterName.setVisible(false);
+        stage.addActor(characterName);
 
         camera = new OrthographicCamera(Ultima7.MAP_VIEWPORT_DIM, Ultima7.MAP_VIEWPORT_DIM);
 
@@ -113,11 +129,19 @@ public class GameScreen extends BaseScreen {
     private static ObjectEntry findAvatar() {
         for (Constants.Region[] row : Constants.REGIONS) {
             for (Constants.Region region : row) {
-                if (region == null) continue;
-                for (Constants.Chunk[] chunks : region.chunks) for (Constants.Chunk chunk : chunks) {
-                    if (chunk == null) continue;
-                    for (ObjectEntry object : chunk.objects) {
-                        if (object.npc != null && object.npc.id == 0) return object;
+                if (region == null) {
+                    continue;
+                }
+                for (Constants.Chunk[] chunks : region.chunks) {
+                    for (Constants.Chunk chunk : chunks) {
+                        if (chunk == null) {
+                            continue;
+                        }
+                        for (ObjectEntry object : chunk.objects) {
+                            if (object.npc != null && object.npc.id == 0) {
+                                return object;
+                            }
+                        }
                     }
                 }
             }
@@ -132,6 +156,7 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void hide() {
+        conversation.close();
         dismissGoTo();
         goToKeyHeld = false;
         peek.dismiss();
@@ -143,6 +168,7 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void pause() {
+        conversation.close();
         dismissGoTo();
         goToKeyHeld = false;
         peek.dismiss();
@@ -202,7 +228,7 @@ public class GameScreen extends BaseScreen {
         if (movement.isMouseWalking() && !Gdx.input.isButtonPressed(Buttons.RIGHT)) {
             movement.setMouseWalking(false);
         }
-        movementCursor.show(movement.getPointerDirection(), mouseInMap);
+        movementCursor.show(movement.getPointerDirection(), mouseInMap && !conversation.isOpen());
         if (portcullises.update(delta, movement.getX(), movement.getY(), movement.getLift(), movement.getHeight())) {
             log(PortcullisInteraction.Result.BLOCKED.message);
         }
@@ -222,6 +248,9 @@ public class GameScreen extends BaseScreen {
 
         renderer.setObserver(movement.getX(), movement.getY(), movement.getLift());
         renderer.render();
+        updateCharacterHover(Gdx.input.getX(), Gdx.input.getY());
+        conversation.fit(GameFrame.panelBounds(viewport.getWorldWidth(), viewport.getWorldHeight(),
+                MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM));
 
         batch.setProjectionMatrix(stage.getCamera().combined);
         batch.begin();
@@ -270,6 +299,13 @@ public class GameScreen extends BaseScreen {
                 openGoTo();
             }
             return true;
+        }
+        if (conversation.isOpen()) {
+            if (conversation.keyDown(keycode)) {
+                return true;
+            }
+            // Text fields and topic buttons receive stage events; map actions stay paused.
+            return arrowDirection(keycode) != null || keycode == Keys.E || keycode == AreaPeek.KEY;
         }
         if (peek.keyDown(keycode)) {
             movement.clearInput();
@@ -334,6 +370,7 @@ public class GameScreen extends BaseScreen {
     }
 
     private void openGoTo() {
+        conversation.close();
         peek.dismiss();
         movement.clearInput();
         movementCursor.reset();
@@ -369,6 +406,34 @@ public class GameScreen extends BaseScreen {
         }
     }
 
+    private ObjectEntry characterAt(int screenX, int screenY) {
+        ObjectEntry picked = objectAt(screenX, screenY);
+        return picked != null && picked.npc != null ? picked : null;
+    }
+
+    private ObjectEntry objectAt(int screenX, int screenY) {
+        updateMouseAim(screenX, screenY);
+        if (!mouseInMap) {
+            return null;
+        }
+        mouseWorld.set(screenX, screenY);
+        mapViewPort.unproject(mouseWorld);
+        return renderer.pickObject(mouseWorld.x / unitScale,
+                MAP_TILE_HEIGHT * TILE_DIM - mouseWorld.y / unitScale);
+    }
+
+    private void updateCharacterHover(int screenX, int screenY) {
+        ObjectEntry actor = characterAt(screenX, screenY);
+        characterName.setVisible(actor != null);
+        if (!characterName.isVisible()) {
+            return;
+        }
+        characterName.setText(ConversationWorld.name(actor));
+        characterName.pack();
+        characterName.setPosition(Math.min(mouseUi.x + 14, MAP_SCREEN_X + MAP_VIEWPORT_DIM - characterName.getWidth()),
+                Math.min(mouseUi.y + 18, MAP_SCREEN_Y + MAP_VIEWPORT_DIM - characterName.getHeight()));
+    }
+
     @Override
     public boolean mouseMoved(int screenX, int screenY) {
         super.mouseMoved(screenX, screenY);
@@ -385,15 +450,25 @@ public class GameScreen extends BaseScreen {
             return true;
         }
         updateMouseAim(screenX, screenY);
+        ObjectEntry clicked = button == Buttons.LEFT && mouseInMap ? objectAt(screenX, screenY) : null;
+        if (clicked != null && clicked.npc != null && clicked.npc.id != 0) {
+            movement.clearInput();
+            useKeyHeld = false;
+            lastClickedWinch = null;
+            movementCursor.reset();
+            characterName.setVisible(false);
+            conversation.start(clicked);
+            return true;
+        }
+        if (conversation.isOpen()) {
+            return mouseInMap;
+        }
         if (button == Buttons.RIGHT && mouseInMap) {
             movement.setMouseWalking(true);
             return true;
         }
         if (button == Buttons.LEFT && mouseInMap) {
-            mouseWorld.set(screenX, screenY);
-            mapViewPort.unproject(mouseWorld);
-            ObjectEntry object = renderer.pickObject(mouseWorld.x / unitScale,
-                    MAP_TILE_HEIGHT * TILE_DIM - mouseWorld.y / unitScale);
+            ObjectEntry object = clicked;
             if (object != null && PortcullisInteraction.isWinch(object.shapeIndex)) {
                 float dx = mouseUi.x - lastWinchClickX;
                 float dy = mouseUi.y - lastWinchClickY;
@@ -461,6 +536,7 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void dispose() {
+        conversation.dispose();
         dismissGoTo();
         peek.dispose();
         movement.clearInput();
@@ -489,7 +565,7 @@ public class GameScreen extends BaseScreen {
 
         @Override
         public void run() {
-            if (goTo == null && !peek.isVisible() && movement.step()) {
+            if (goTo == null && !peek.isVisible() && !conversation.isOpen() && movement.step()) {
                 updateMapPixelCoords();
                 finishTurn(movement.getX(), movement.getY());
             }

@@ -1,0 +1,335 @@
+package ultima7;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import ultima7.Constants.ObjectEntry;
+import static ultima7.Usecode.*;
+
+final class ConversationWorld implements Usecode.World {
+
+    private final Map<Integer, ObjectEntry> actors = new HashMap<>();
+    private final Map<ObjectEntry, Long> flags = new IdentityHashMap<>();
+    private final Map<ObjectEntry, int[]> properties = new IdentityHashMap<>();
+    private final Map<ObjectEntry, Integer> schedules = new IdentityHashMap<>();
+    private final Map<ObjectEntry, Integer> alignments = new IdentityHashMap<>();
+    private final Map<Integer, Long> timers = new HashMap<>();
+    private final Random random = new Random();
+    private final long started = System.currentTimeMillis();
+    private final List<ObjectEntry> objects = new ArrayList<>();
+    private final ObjectEntry avatar;
+    private ObjectEntry lastCreated;
+
+    ConversationWorld(Constants.Region[][] regions) {
+        for (Constants.Region[] row : regions) {
+            if (row != null) {
+                for (Constants.Region region : row) {
+                    if (region == null) {
+                        continue;
+                    }
+                    for (Constants.Chunk[] chunks : region.chunks) {
+                        for (Constants.Chunk chunk : chunks) {
+                            if (chunk == null) {
+                                continue;
+                            }
+                            objects.addAll(chunk.objects);
+                            for (ObjectEntry object : chunk.objects) {
+                                if (object.npc != null) {
+                                    actors.put(object.npc.id, object);
+                                    long value = object.npc.met ? 1L << 28 : 0;
+                                    int status = object.npc.status;
+                                    int[] sourceBits = {7, 8, 9, 15, 11, 12, 13, 14};
+                                    int[] targetBits = {1, 2, 3, 4, 6, 7, 8, 9};
+                                    for (int n = 0; n < sourceBits.length; n++) {
+                                        if (targetBits[n] != 4 && (status & 1 << sourceBits[n]) != 0) {
+                                            value |= 1L << targetBits[n];
+                                        }
+                                    }
+                                    flags.put(object, value);
+                                    properties.put(object, object.npc.properties.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        avatar = actors.get(0);
+    }
+
+    ObjectEntry actor(Object ref) {
+        ref = first(ref);
+        if (ref instanceof ObjectEntry) {
+            return (ObjectEntry) ref;
+        }
+        int value = integer(ref);
+        return value == -356 ? avatar : value < 0 ? actors.get(-value) : null;
+    }
+
+    static String name(ObjectEntry object) {
+        if (object == null || object.npc == null) {
+            return "Someone";
+        }
+        String name = object.npc.name.replace('_', ' ').trim();
+        return name.isEmpty() ? "Character " + object.npc.id : name;
+    }
+
+    ObjectEntry faceActor(Object speaker) {
+        if (speaker instanceof Number) {
+            int id = Math.abs(integer(speaker));
+            return actors.get(id == 356 ? 0 : id);
+        }
+        return actor(speaker);
+    }
+
+    @Override
+    public Object intrinsic(int id, Object[] args, Object caller) {
+        ObjectEntry object = args.length > 0 ? actor(args[0]) : null;
+        if (object == null && args.length > 0 && first(args[0]) instanceof Number && caller instanceof ObjectEntry) {
+            int ref = integer(args[0]);
+            ObjectEntry current = (ObjectEntry) caller;
+            if (ref > 0 && (ref == current.shapeIndex || ref == 0x269)) {
+                object = current;
+            }
+        }
+        int value = args.length > 1 ? integer(args[1]) : 0;
+        switch (id) {
+            case 0x00:
+                return integer(args[0]) <= 0 ? 0 : 1 + random.nextInt(integer(args[0]));
+            case 0x0e: {
+                List<Object> candidates = nearby(object, value, integer(args[2]));
+                final ObjectEntry center = object;
+                candidates.sort(java.util.Comparator.comparingInt(v -> Math.max(Math.abs(x((ObjectEntry) v) - x(center)), Math.abs(y((ObjectEntry) v) - y(center)))));
+                return candidates.isEmpty() ? 0 : candidates.get(0);
+            }
+            case 0x0d:
+                if (object != null) {
+                    object.shapeIndex = value;
+                }
+                return 0;
+            case 0x0f:
+            case 0x2e:
+            case 0x7e:
+            case 0x80:
+            case 0x86:
+                return 0; // Sound/music/window presentation.
+            case 0x10: {
+                int min = Math.min(integer(args[0]), integer(args[1])), max = Math.max(integer(args[0]), integer(args[1]));
+                return min + random.nextInt(Math.max(1, max - min + 1));
+            }
+            case 0x11:
+                return object == null ? 0 : object.shapeIndex;
+            case 0x12:
+            case 0x6b:
+                return object == null ? 0 : object.frameIndex;
+            case 0x13:
+            case 0x6c:
+                if (object != null) {
+                    object.frameIndex = value;
+                }
+                return 0;
+            case 0x14:
+                return object == null ? 0 : object.quality;
+            case 0x15:
+                if (object != null) {
+                    object.quality = value;
+                }
+                return bool(object != null);
+            case 0x16:
+                return 10000; // Mock sufficient inventory quantities.
+            case 0x17:
+                return 1;
+            case 0x18:
+                return position(object);
+            case 0x19: {
+                ObjectEntry other = actor(args[1]);
+                return object == null || other == null ? 0 : Math.max(Math.abs(x(object) - x(other)), Math.abs(y(object) - y(other)));
+            }
+            case 0x1b:
+                if (args[0] instanceof List) {
+                    List<Object> result = new ArrayList<>();
+                    for (Object v : list(args[0])) {
+                        result.add(actor(v));
+                    }
+                    return result;
+                }
+                return object;
+            case 0x1c:
+                return object == null || object.npc == null ? 0 : schedules.getOrDefault(object, object.npc.schedule);
+            case 0x1d:
+                if (object != null) {
+                    schedules.put(object, value);
+                }
+                return 0;
+            case 0x1e:
+                if (object != null) {
+                    setFlag(object, 6, true);
+                }
+                return bool(object != null);
+            case 0x1f:
+                if (object != null) {
+                    setFlag(object, 6, false);
+                }
+                return bool(object != null);
+            case 0x20:
+                return object != null && properties.containsKey(object) && value >= 0 && value < 12 ? properties.get(object)[value] : 0;
+            case 0x21:
+                if (object != null && properties.containsKey(object) && value >= 0 && value < 12) {
+                    properties.get(object)[value] += integer(args[2]);
+                }
+                return 1;
+            case 0x22:
+                return avatar;
+            case 0x23:
+            case 0x8d:
+                return party();
+            case 0x24:
+                lastCreated = mockItem(integer(args[0]), 0, 0);
+                return lastCreated;
+            case 0x25:
+                lastCreated = object;
+                return object;
+            case 0x26:
+            case 0x36:
+                return 1; // Mock item delivery.
+            case 0x27:
+                return name(object);
+            case 0x28:
+                return 10000;
+            case 0x29:
+                return mockItem(value, args.length > 2 ? integer(args[2]) : 0, args.length > 3 ? integer(args[3]) : 0);
+            case 0x2a:
+                return new ArrayList<>(java.util.Collections.singletonList(mockItem(value, integer(args[2]), integer(args[3]))));
+            case 0x2b:
+                return 1;
+            case 0x2c:
+                return new ArrayList<>(java.util.Collections.singletonList(avatar));
+            case 0x2f:
+                return bool(object != null && avatar != null && Math.abs(x(object) - x(avatar)) < 40 && Math.abs(y(object) - y(avatar)) < 40);
+            case 0x31:
+                return bool(object != null && object.npc != null);
+            case 0x35:
+                return nearby(object, value, integer(args[2]));
+            case 0x37:
+                return bool(object != null && object.npc != null && object.npc.dead);
+            case 0x38:
+                return gameMinutes() / 60 % 24;
+            case 0x39:
+                return gameMinutes() % 60;
+            case 0x3a:
+                return object == null || object.npc == null ? 0 : object == avatar ? -356 : -object.npc.id;
+            case 0x3b:
+                return gameMinutes() / 180 % 8;
+            case 0x3c:
+                return object == null || object.npc == null ? 0 : alignments.getOrDefault(object, object.npc.status >> 3 & 3);
+            case 0x3d:
+                if (object != null) {
+                    alignments.put(object, value);
+                }
+                return 0;
+            case 0x42:
+                return object == null ? 0 : object.tz;
+            case 0x44:
+                return 0;
+            case 0x5a:
+                return 0;
+            case 0x62:
+                return 0;
+            case 0x65:
+                return timers.containsKey(integer(args[0])) ? gameMinutes() / 60 - timers.get(integer(args[0])).intValue() : random.nextInt(13);
+            case 0x66:
+                timers.put(integer(args[0]), (long) gameMinutes() / 60);
+                return 0;
+            case 0x67:
+            case 0x68:
+            case 0x72:
+                return 1; // Inventory/readied checks and mouse availability.
+            case 0x69:
+                return -1;
+            case 0x6d:
+            case 0x79:
+            case 0x81:
+            case 0x8e:
+                return 0;
+            case 0x6e:
+                return avatar; // Mock item ownership.
+            case 0x6f:
+                return 1;
+            case 0x88:
+                return object == null ? 0 : bool((flags.getOrDefault(object, 0L) & 1L << value) != 0);
+            case 0x89:
+            case 0x8a:
+                if (object != null) {
+                    setFlag(object, value, id == 0x89);
+                }
+                return 0;
+            case 0x96:
+                return "a";
+            default:
+                throw new UnsupportedOperationException(String.format("Game action %02X is not implemented yet", id));
+        }
+    }
+
+    private void setFlag(ObjectEntry object, int bit, boolean on) {
+        if (bit < 0 || bit > 63) {
+            throw new IllegalArgumentException("Invalid item flag");
+        }
+        long old = flags.getOrDefault(object, 0L);
+        flags.put(object, on ? old | 1L << bit : old & ~(1L << bit));
+    }
+
+    private int gameMinutes() {
+        // Exult's initial 06:00 and default 25 ticks * 200ms per game minute.
+        // NPC scheduling and map lighting are not simulated by this viewer yet.
+        return 6 * 60 + (int) ((System.currentTimeMillis() - started) / 5000);
+    }
+
+    private List<Object> party() {
+        List<Object> result = new ArrayList<>();
+        if (avatar != null) {
+            result.add(avatar);
+        }
+        actors.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
+            if (e.getValue() != avatar && (flags.getOrDefault(e.getValue(), 0L) & 1L << 6) != 0) {
+                result.add(e.getValue());
+            }
+        });
+        return result;
+    }
+
+    private List<Object> nearby(ObjectEntry center, int shape, int distance) {
+        List<Object> result = new ArrayList<>();
+        if (center != null) {
+            for (ObjectEntry candidate : objects) {
+                if ((shape < 0 || candidate.shapeIndex == shape) && candidate != center
+                        && Math.abs(x(candidate) - x(center)) <= distance && Math.abs(y(candidate) - y(center)) <= distance) {
+                    result.add(candidate);
+                }
+            }
+        }
+        return result;
+    }
+
+    static int x(ObjectEntry o) {
+        return o.currentChunk == null ? o.tx : o.currentChunk.sx * 256 + o.currentChunk.cx * 16 + o.tx;
+    }
+
+    static int y(ObjectEntry o) {
+        return o.currentChunk == null ? o.ty : o.currentChunk.sy * 256 + o.currentChunk.cy * 16 + o.ty;
+    }
+
+    private static List<Object> position(ObjectEntry o) {
+        return o == null ? java.util.Arrays.asList(0, 0, 0) : java.util.Arrays.asList(x(o), y(o), o.tz);
+    }
+
+    private static ObjectEntry mockItem(int shape, int quality, int frame) {
+        ObjectEntry item = new ObjectEntry();
+        item.shapeIndex = Math.max(0, shape);
+        item.quality = Math.max(0, quality);
+        item.frameIndex = Math.max(0, frame);
+        return item;
+    }
+}
