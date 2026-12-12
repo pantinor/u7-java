@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.testng.annotations.Test;
 import static org.testng.Assert.*;
+import static org.mockito.Mockito.*;
 import ultima7.GameData.EggData;
 import ultima7.GameData.ObjectEntry;
 
@@ -30,6 +31,23 @@ public class WorldEventsTest {
             scripts = new UsecodeScheduler(code, flags, world, data.collision,
                     (actor, session) -> fail("Unexpected conversation"), lines::add);
         }
+    }
+
+    @Test
+    public void musicEggAndScheduledTracksUseOriginalLoopFlags() throws Exception {
+        Scene s = new Scene();
+        GameMusic music = mock(GameMusic.class);
+        s.scripts.setMusic(music);
+        s.egg.egg = new EggData(2 | 2 << 4 | 3 << 10, 100, 256 + 10, 0);
+        s.scripts.update(0, 12);
+        verify(music).play(10, true);
+        s.avatar.tx = 2;
+        s.scripts.schedule(s.avatar, List.of(0x54, 11, 0, 0x54, 256 + 12), 1);
+        s.scripts.update(.1, 12);
+        verify(music).endLoop(10);
+        verify(music).play(11, false);
+        s.scripts.update(.2, 12);
+        verify(music).play(12, true);
     }
 
     @Test

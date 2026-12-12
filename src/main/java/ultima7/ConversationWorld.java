@@ -189,8 +189,12 @@ final class ConversationWorld implements Usecode.World {
                     object.shapeIndex = value;
                 }
                 return 0;
-            case 0x0f:
+            case 0x2d:
+                return scripts == null ? -1 : scripts.musicTrack();
             case 0x2e:
+                if (scripts != null) scripts.playMusic(integer(args[0]));
+                return 0;
+            case 0x0f:
             case 0x7e:
             case 0x80:
             case 0x86:

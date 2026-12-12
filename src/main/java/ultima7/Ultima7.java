@@ -49,6 +49,7 @@ public class Ultima7 extends Game {
     }
 
     private GameData game;
+    private final GameMusic music = new GameMusic(Path.of(Constants.STATICDIR));
 
     @Override
     public void create() {
@@ -60,6 +61,7 @@ public class Ultima7 extends Game {
         ASSETS.finishLoading();
         SKIN = ASSETS.get("skin/uiskin.json", Skin.class);
 
+        music.menu();
         setScreen(new StartScreen(this::startNewGame, new Stage(new ScreenViewport()), SKIN, ASSETS.get("data/ankh.png", Texture.class)));
     }
 
@@ -67,11 +69,12 @@ public class Ultima7 extends Game {
         GameData loaded = GameDataLoader.newGame(Path.of(Constants.STATICDIR));
         GameScreen screen;
         try {
-            screen = new GameScreen(loaded);
+            screen = new GameScreen(loaded, music);
         } catch (RuntimeException failure) {
             loaded.dispose();
             throw failure;
         }
+        music.stop();
         game = loaded;
         setScreen(screen);
     }
@@ -181,7 +184,20 @@ public class Ultima7 extends Game {
     }
 
     @Override
+    public void pause() {
+        super.pause();
+        music.pause();
+    }
+
+    @Override
+    public void resume() {
+        super.resume();
+        music.resume();
+    }
+
+    @Override
     public void dispose() {
+        music.dispose();
         super.dispose();
         if (getScreen() != null) {
             getScreen().dispose();

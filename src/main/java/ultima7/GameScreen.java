@@ -65,7 +65,6 @@ public class GameScreen extends BaseScreen {
 
     private final float unitScale = 2.0f;
 
-
     private static final int MAP_SCREEN_X = 32;
     private static final int MAP_SCREEN_Y = 80;
     private static final int POINTER_X = TILE_DIM * 52;
@@ -91,7 +90,7 @@ public class GameScreen extends BaseScreen {
     private String status = "";
     private float statusUntil;
 
-    public GameScreen(GameData game) {
+    GameScreen(GameData game, GameMusic music) {
         this.game = game;
         frame = new GameFrame(game.whitePixel());
         peek = new AreaPeek(game, MAP_VIEWPORT_DIM, unitScale);
@@ -126,6 +125,7 @@ public class GameScreen extends BaseScreen {
         try {
             scripts = new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")), game.flags,
                     conversationWorld, collision, this::presentScript, this::log);
+            scripts.setMusic(music);
             conversation = new ConversationPanel(game.dayPalette(), Ultima7.SKIN, stage, game.staticDir,
                     scripts, conversationWorld);
         } catch (IOException exception) {
@@ -174,7 +174,9 @@ public class GameScreen extends BaseScreen {
         button.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
-                if (!worldPaused() && !scriptControlsAvatar()) action.run();
+                if (!worldPaused() && !scriptControlsAvatar()) {
+                    action.run();
+                }
             }
         });
         stage.addActor(button);
@@ -427,8 +429,12 @@ public class GameScreen extends BaseScreen {
             }
             return false; // Let the modal stage handle typing, Tab, and field cursor keys.
         }
-        if (conversation.pendingText()) return conversation.keyDown(keycode);
-        if (scriptControlsAvatar() && !conversation.isOpen()) return true;
+        if (conversation.pendingText()) {
+            return conversation.keyDown(keycode);
+        }
+        if (scriptControlsAvatar() && !conversation.isOpen()) {
+            return true;
+        }
         if (keycode == Keys.I) {
             if (!inventoryKeyHeld) {
                 inventoryKeyHeld = true;
@@ -832,7 +838,9 @@ public class GameScreen extends BaseScreen {
             dismissClothMap();
             return true;
         }
-        if (scriptControlsAvatar() && !conversation.isOpen()) return true;
+        if (scriptControlsAvatar() && !conversation.isOpen()) {
+            return true;
+        }
         if (goTo != null || inventoryDialog != null) {
             return false;
         }
@@ -840,7 +848,9 @@ public class GameScreen extends BaseScreen {
             return true;
         }
         updateMouseAim(screenX, screenY);
-        if (conversation.pendingText()) return mouseInMap;
+        if (conversation.pendingText()) {
+            return mouseInMap;
+        }
         ObjectEntry clicked = button == Buttons.LEFT && mouseInMap ? objectAt(screenX, screenY) : null;
         if (clicked != null && clicked.npc != null && clicked.npc.id != 0) {
             cancelDrag();
