@@ -1,0 +1,137 @@
+package ultima7;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
+import ultima7.Constants.Chunk;
+import ultima7.Constants.Direction;
+import ultima7.Constants.ObjectEntry;
+import ultima7.Constants.Record;
+
+final class NpcPathfinder {
+
+    static final int MAX_NODES = 2048;
+
+    static final class Node {
+
+        final int x, y, z, cost, estimate;
+        final Node previous;
+
+        Node(int x, int y, int z, int cost, int estimate, Node previous) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.cost = cost;
+            this.estimate = estimate;
+            this.previous = previous;
+        }
+    }
+    private final WorldCollision world;
+    private final ActorMotion motion;
+    private final int gx, gy, gz, tolerance, sx, sy;
+    private final PriorityQueue<Node> open = new PriorityQueue<>(Comparator.comparingInt((Node n) -> n.cost + n.estimate)
+            .thenComparingInt(n -> n.estimate).thenComparingInt(n -> n.y).thenComparingInt(n -> n.x).thenComparingInt(n -> n.z));
+    private final Map<Long, Integer> costs = new HashMap<>();
+    boolean done;
+    List<Node> path;
+    int expanded;
+
+    NpcPathfinder(WorldCollision world, ActorMotion motion, int x, int y, int z, int tolerance) {
+        this.world = world;
+        this.motion = motion;
+        gx = x;
+        gy = y;
+        gz = z;
+        this.tolerance = tolerance;
+        sx = ActorMotion.x(motion.actor);
+        sy = ActorMotion.y(motion.actor);
+        Node start = new Node(sx, sy, motion.actor.tz, 0, estimate(sx, sy, motion.actor.tz), null);
+        open.add(start);
+        costs.put(key(start.x, start.y, start.z), 0);
+    }
+
+    int advance(int budget) {
+        int used = 0;
+        while (!done && used < budget) {
+            Node n = open.poll();
+            if (n == null || expanded >= MAX_NODES || costs.size() > MAX_NODES * 2) {
+                done = true;
+                break;
+            }
+            used++; // Stale queue entries also consume budget.
+            if (costs.get(key(n.x, n.y, n.z)) != n.cost) {
+                continue;
+            }
+            expanded++;
+            if (Math.max(Math.abs(n.x - gx), Math.abs(n.y - gy)) <= tolerance && Math.abs(n.z - gz) <= 1) {
+                path = new ArrayList<>();
+                for (Node step = n; step.previous != null; step = step.previous) {
+                    path.add(step);
+                }
+                Collections.reverse(path);
+                done = true;
+                break;
+            }
+            for (Direction d : Direction.values()) {
+                int x = n.x + d.dx, y = n.y + d.dy;
+                if (Math.abs(x - sx) > 64 || Math.abs(y - sy) > 64) {
+                    continue;
+                }
+                int z = motion.walkingLift(n.x, n.y, n.z, x, y, null);
+                ObjectEntry door = null;
+                if (z < 0) {
+                    door = doorAt(world, x, y, n.z);
+                    if (door != null) {
+                        z = motion.walkingLift(n.x, n.y, n.z, x, y, door);
+                    }
+                }
+                if (z < 0) {
+                    continue;
+                }
+                int cost = n.cost + (d.dx != 0 && d.dy != 0 ? 14 : 10) + Math.abs(z - n.z) * 4 + (door == null ? 0 : 30);
+                long key = key(x, y, z);
+                if (cost < costs.getOrDefault(key, Integer.MAX_VALUE)) {
+                    costs.put(key, cost);
+                    open.add(new Node(x, y, z, cost, estimate(x, y, z), n));
+                }
+            }
+        }
+        return used;
+    }
+
+    private int estimate(int x, int y, int z) {
+        int dx = Math.max(0, Math.abs(x - gx) - tolerance), dy = Math.max(0, Math.abs(y - gy) - tolerance);
+        return 10 * Math.max(dx, dy) + 4 * Math.min(dx, dy);
+    }
+
+    private static long key(int x, int y, int z) {
+        return ((long) z << 24) | ((long) y << 12) | x;
+    }
+
+    static ObjectEntry doorAt(WorldCollision world, int x, int y, int lift) {
+        for (int cy = y / 16; cy <= y / 16 + 1; cy++) {
+            for (int cx = x / 16; cx <= x / 16 + 1; cx++) {
+                Chunk chunk = world.chunkAt(cx, cy);
+                if (chunk == null) {
+                    continue;
+                }
+                for (ObjectEntry o : chunk.objects) {
+                    Record r = world.record(o.shapeIndex);
+                    if (r == null || !r.isDoor() || DoorInteraction.pairedShape(o.shapeIndex) < 0 || o.frameIndex % 4 != 0
+                            || Math.abs(lift - o.tz) > 1) {
+                        continue;
+                    }
+                    int ax = cx * 16 + o.tx, ay = cy * 16 + o.ty;
+                    if (x <= ax && x > ax - r.get3dXtiles(o.frameIndex) && y <= ay && y > ay - r.get3dYtiles(o.frameIndex)) {
+                        return o;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+}

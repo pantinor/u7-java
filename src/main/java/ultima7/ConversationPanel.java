@@ -88,6 +88,10 @@ final class ConversationPanel extends Table implements Disposable {
         return open;
     }
 
+    Usecode.Session readItem(ObjectEntry item) {
+        return code.hasFunction(item.shapeIndex) ? code.start(item.shapeIndex, item, flags, world) : null;
+    }
+
     void start(ObjectEntry actor) {
         if (open && target == actor && session != null
                 && session.waiting() != Usecode.Wait.DONE && session.waiting() != Usecode.Wait.ERROR) {
@@ -261,9 +265,13 @@ final class ConversationPanel extends Table implements Disposable {
                         TextButton option = button(shortcut + choice, () -> choose(choice));
                         option.setName("conversation-choice-" + choice);
                         controls.add(option).growX().uniformX().minWidth(0).minHeight(TOPIC_BUTTON_HEIGHT).spaceRight(index % 2 == 0 ? 6 : 0);
-                        if (++index % 2 == 0) controls.row();
+                        if (++index % 2 == 0) {
+                            controls.row();
+                        }
                     }
-                    if (index % 2 != 0) controls.add().growX().uniformX().minWidth(0);
+                    if (index % 2 != 0) {
+                        controls.add().growX().uniformX().minWidth(0);
+                    }
                     break;
                 case NUMBER:
                     Label prompt = label("Amount (" + session.minimum() + "–" + session.maximum() + ")", "medium16");

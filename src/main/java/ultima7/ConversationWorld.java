@@ -23,6 +23,7 @@ final class ConversationWorld implements Usecode.World {
     private final ObjectEntry avatar;
     private final Inventory inventory;
     private ObjectEntry lastCreated;
+    private NpcSimulation simulation;
 
     ConversationWorld(Constants.Region[][] regions) {
         this(regions, null);
@@ -80,6 +81,34 @@ final class ConversationWorld implements Usecode.World {
         }
         int value = integer(ref);
         return value == -356 ? avatar : value < 0 ? actors.get(-value) : null;
+    }
+
+    List<ObjectEntry> actors() {
+        List<ObjectEntry> result = new ArrayList<>(actors.values());
+        result.sort(java.util.Comparator.comparingInt(o -> o.npc.id));
+        return result;
+    }
+
+    void bindSimulation(NpcSimulation simulation) {
+        this.simulation = simulation;
+    }
+
+    boolean isParty(ObjectEntry actor) {
+        return (flags.getOrDefault(actor, 0L) & 1L << 6) != 0;
+    }
+
+    boolean isDead(ObjectEntry actor) {
+        int[] stats = properties.get(actor);
+        return actor.npc.dead || stats != null && stats[3] < -(stats[0] / 3);
+    }
+
+    boolean cannotAct(ObjectEntry actor, boolean sleepingSchedule) {
+        long value = flags.getOrDefault(actor, 0L);
+        return isDead(actor) || (value & 1L << 7) != 0 || !sleepingSchedule && (value & 1L << 1) != 0;
+    }
+
+    void sleeping(ObjectEntry actor, boolean sleeping) {
+        setFlag(actor, 1, sleeping);
     }
 
     static String name(ObjectEntry object) {
@@ -171,10 +200,13 @@ final class ConversationWorld implements Usecode.World {
                 }
                 return object;
             case 0x1c:
-                return object == null || object.npc == null ? 0 : schedules.getOrDefault(object, object.npc.schedule);
+                return object == null || object.npc == null ? 0 : simulation != null ? simulation.scheduleType(object) : schedules.getOrDefault(object, object.npc.schedule);
             case 0x1d:
                 if (object != null) {
                     schedules.put(object, value);
+                    if (simulation != null) {
+                        simulation.setSchedule(object, value);
+                    }
                 }
                 return 0;
             case 0x1e:
@@ -301,11 +333,16 @@ final class ConversationWorld implements Usecode.World {
         }
         long old = flags.getOrDefault(object, 0L);
         flags.put(object, on ? old | 1L << bit : old & ~(1L << bit));
+        if (simulation != null && bit == 6 && ((old & 1L << bit) != 0) != on) {
+            simulation.partyChanged(object, on);
+        }
     }
 
     private int gameMinutes() {
-        // Exult's initial 06:00 and default 25 ticks * 200ms per game minute.
-        // NPC scheduling and map lighting are not simulated by this viewer yet.
+        if (simulation != null) {
+            return simulation.gameMinutes();
+        }
+        // Standalone conversation tools retain the original clock rate.
         return 6 * 60 + (int) ((System.currentTimeMillis() - started) / 5000);
     }
 
@@ -363,7 +400,7 @@ final class ConversationWorld implements Usecode.World {
     }
 
     boolean hasPartyItem(int shape) {
-        return inventory.count(inventoryRoots(-357),shape,-359,-359)>0;
+        return inventory.count(inventoryRoots(-357), shape, -359, -359) > 0;
     }
 
     private boolean readied(ObjectEntry actor, int slot, int shape, int frame) {

@@ -81,4 +81,34 @@ public class InventoryTest {
         assertTrue(f.inventory.transfer(bag,f.avatar)); assertTrue(f.inventory.add(bag,9,3,0,0));
         assertEquals(f.inventory.count(Arrays.asList(f.avatar,bag),3,-359,-359),9);
     }
+
+    @Test public void containerTransfersAreAtomicAndPreserveIdentityQuantitiesAndWeight() {
+        Fixture f = new Fixture(); f.world.records.get(2).tfa[1] = Shapes.container; f.world.records.get(2).volume = 10;
+        ObjectEntry bag = f.world.object(2,11,10,0), chest = f.world.object(2,12,10,0);
+        assertNull(f.inventory.pickup(bag));
+        ObjectEntry coins = f.inventory.create(3,17,0); assertTrue(f.inventory.transfer(coins,bag));
+        int weight = f.inventory.weight(f.avatar);
+        assertNull(f.inventory.store(coins,f.avatar)); assertSame(coins.owner,f.avatar); assertTrue(bag.contents.isEmpty());
+        assertEquals(f.inventory.weight(f.avatar),weight); assertEquals(coins.quality,17);
+        assertNull(f.inventory.store(coins,chest)); assertSame(coins.owner,chest); assertNull(coins.currentChunk);
+        assertNull(f.inventory.store(coins,bag)); assertSame(coins.owner,bag); assertTrue(chest.contents.isEmpty());
+        assertEquals(f.inventory.weight(f.avatar),weight);
+        assertNotNull(f.inventory.store(bag,bag)); assertSame(bag.owner,f.avatar);
+        assertNotNull(f.inventory.store(bag,coins)); assertSame(bag.owner,f.avatar);
+    }
+
+    @Test public void fullLockedAndOverweightTransfersKeepOriginalOwnersAndReadySlots() {
+        Fixture f = new Fixture(); f.world.records.get(2).tfa[1] = Shapes.container; f.world.records.get(2).volume = 1;
+        f.world.records.get(3).volume = 2;
+        ObjectEntry bag = f.world.object(2,11,10,0), coins = f.inventory.create(3,17,0);
+        assertTrue(f.inventory.transfer(coins,f.avatar)); coins.inventorySlot = 11;
+        assertNotNull(f.inventory.store(coins,bag)); assertSame(coins.owner,f.avatar); assertEquals(coins.inventorySlot,11);
+        f.world.shape(522,false,false,1,1,1).tfa[1] = Shapes.container;
+        ObjectEntry locked = f.world.object(522,12,10,0);
+        assertNotNull(f.inventory.store(coins,locked)); assertSame(coins.owner,f.avatar);
+        assertTrue(f.inventory.transfer(coins,locked));
+        assertNotNull(f.inventory.store(coins,f.avatar)); assertSame(coins.owner,locked);
+        locked.shapeIndex = 2; f.avatar.npc.properties[0] = 0;
+        assertNotNull(f.inventory.store(coins,f.avatar)); assertSame(coins.owner,locked);
+    }
 }

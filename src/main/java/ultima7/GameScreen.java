@@ -40,7 +40,14 @@ public class GameScreen extends BaseScreen {
     private final Label characterName = new Label("", Ultima7.SKIN, "hud");
     private final ConversationPanel conversation;
     private final ConversationWorld conversationWorld;
+    private final NpcSimulation npcSimulation;
+    private boolean worldSuspended;
     private ClothMapView clothMap;
+    private ReadingView reading;
+    private SignView sign;
+    private Usecode.Session readingSession;
+    private ObjectEntry lastClickedItem;
+    private float lastItemClickTime;
     private final ObjectEntry avatar;
     private final Inventory inventory;
     private final ItemNames itemNames;
@@ -108,12 +115,20 @@ public class GameScreen extends BaseScreen {
         stage.addActor(locationLabel);
         conversationWorld = new ConversationWorld(Constants.REGIONS, inventory);
         try {
+            npcSimulation = new NpcSimulation(collision,
+                    NpcSchedules.load(Paths.get(Constants.STATICDIR, "SCHEDULE.DAT")), conversationWorld);
+        } catch (IOException | IllegalArgumentException exception) {
+            throw new IllegalStateException("Unable to load original NPC schedules", exception);
+        }
+        try {
             conversation = new ConversationPanel(Ultima7.SKIN, stage, Paths.get(Constants.STATICDIR),
                     Files.readAllBytes(Paths.get(Constants.GAMEDATDIR, "FLAGINIT")), conversationWorld);
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load original conversations", exception);
         }
         stage.addActor(conversation);
+        npcSimulation.pauseWhen(this::worldPaused);
+        stage.addAction(npcSimulation);
         characterName.setName("character-hover-name");
         characterName.setTouchable(Touchable.disabled);
         Label.LabelStyle hoverStyle = new Label.LabelStyle(characterName.getStyle());
@@ -133,13 +148,8 @@ public class GameScreen extends BaseScreen {
 
         renderer = new U7MapRenderer(Constants.REGIONS, unitScale);
 
-        SequenceAction seq1 = Actions.action(SequenceAction.class);
-        seq1.addAction(Actions.delay(5f));
-        seq1.addAction(Actions.run(new GameTimer()));
-        stage.addAction(Actions.forever(seq1));
-
         SequenceAction seq2 = Actions.action(SequenceAction.class);
-        seq2.addAction(Actions.delay(.1f));
+        seq2.addAction(Actions.delay(PlayerMovement.STEP_SECONDS));
         seq2.addAction(Actions.run(new AvatarMovementTimer()));
         stage.addAction(Actions.forever(seq2));
 
@@ -172,11 +182,14 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void show() {
+        worldSuspended = false;
         Gdx.input.setInputProcessor(new InputMultiplexer(this, stage));
     }
 
     @Override
     public void hide() {
+        worldSuspended = true;
+        dismissReading();
         dismissClothMap();
         cancelDrag();
         dismissInventory();
@@ -193,6 +206,8 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void pause() {
+        worldSuspended = true;
+        dismissReading();
         dismissClothMap();
         cancelDrag();
         dismissInventory();
@@ -205,6 +220,11 @@ public class GameScreen extends BaseScreen {
         useKeyHeld = false;
         lastClickedWinch = null;
         movementCursor.reset();
+    }
+
+    @Override
+    public void resume() {
+        worldSuspended = false;
     }
 
     @Override
@@ -241,7 +261,15 @@ public class GameScreen extends BaseScreen {
         if (inventoryDialog != null) {
             inventoryDialog.centerOn(stage);
         }
-        if (clothMap != null) clothMap.fit(viewport.getWorldWidth(), viewport.getWorldHeight());
+        if (clothMap != null) {
+            clothMap.fit(viewport.getWorldWidth(), viewport.getWorldHeight());
+        }
+        if (reading != null) {
+            reading.fit(viewport.getWorldWidth(), viewport.getWorldHeight());
+        }
+        if (sign != null) {
+            sign.fit(viewport.getWorldWidth(), viewport.getWorldHeight());
+        }
     }
 
     @Override
@@ -315,12 +343,23 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public boolean keyDown(int keycode) {
+        if (sign != null) {
+            return sign.keyDown(keycode);
+        }
+        if (reading != null) {
+            return reading.keyDown(keycode);
+        }
         if (clothMap != null) {
-            if (keycode == Keys.ESCAPE || keycode == Keys.ENTER || keycode == Keys.SPACE) dismissClothMap();
+            if (keycode == Keys.ESCAPE || keycode == Keys.ENTER || keycode == Keys.SPACE) {
+                dismissClothMap();
+            }
             return true;
         }
         if (inventoryDialog != null) {
-            if (keycode == Keys.ESCAPE && inventoryDialog.isItemDragging()) { inventoryDialog.cancelDrag(); return true; }
+            if (keycode == Keys.ESCAPE && inventoryDialog.isItemDragging()) {
+                inventoryDialog.cancelDrag();
+                return true;
+            }
             if (keycode == Keys.ESCAPE || keycode == Keys.I && !inventoryKeyHeld) {
                 if (keycode == Keys.I) {
                     inventoryKeyHeld = true;
@@ -458,6 +497,18 @@ public class GameScreen extends BaseScreen {
     }
 
     private void openInventory() {
+        openInventory(null);
+    }
+
+    private void openInventory(ObjectEntry container) {
+        if (container != null && !canAccessContainer(container)) {
+            log("That container is out of reach.");
+            return;
+        }
+        if (container != null && inventory.locked(container)) {
+            log("That container is locked or sealed.");
+            return;
+        }
         cancelDrag();
         peek.dismiss();
         movement.clearInput();
@@ -467,19 +518,45 @@ public class GameScreen extends BaseScreen {
         characterName.setVisible(false);
         try {
             inventoryDialog = new InventoryDialog(Ultima7.SKIN, inventory, itemNames, new InventoryDialog.WorldActions() {
-                @Override public String dropNear(ObjectEntry item) { return dropInventoryNear(item); }
-                @Override public String dropAt(ObjectEntry item, float x, float y) { return dropInventoryAt(item, x, y); }
-                @Override public void preview(ObjectEntry item, float x, float y) {
+                @Override
+                public String dropNear(ObjectEntry item) {
+                    return dropInventoryNear(item);
+                }
+
+                @Override
+                public String dropAt(ObjectEntry item, float x, float y) {
+                    return dropInventoryAt(item, x, y);
+                }
+
+                @Override
+                public void preview(ObjectEntry item, float x, float y) {
                     Constants.Frame sprite = Constants.RECORDS.get(item.shapeIndex).frame(item.frameIndex);
-                    if (sprite == null || sprite.texture == null) return;
+                    if (sprite == null || sprite.texture == null) {
+                        return;
+                    }
                     dragPreview.setDrawable(new TextureRegionDrawable(sprite.texture));
                     dragPreview.setSize(sprite.width * unitScale, sprite.height * unitScale);
                     dragPreview.setPosition(x - dragPreview.getWidth() / 2, y - dragPreview.getHeight() / 2);
-                    dragPreview.setVisible(true); dragPreview.toFront();
+                    dragPreview.setVisible(true);
+                    dragPreview.toFront();
                 }
-                @Override public void cancelPreview() { dragPreview.setVisible(false); }
-                @Override public void viewMap(ObjectEntry item) { openClothMap(); }
-            }, () -> inventoryDialog = null);
+
+                @Override
+                public void cancelPreview() {
+                    dragPreview.setVisible(false);
+                }
+
+                @Override
+                public void viewMap(ObjectEntry item) {
+                    openClothMap();
+                }
+
+                @Override
+                public void read(ObjectEntry item) {
+                    openReading(item);
+                }
+
+            }, () -> inventoryDialog = null, container);
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load the original inventory gump", exception);
         }
@@ -488,11 +565,19 @@ public class GameScreen extends BaseScreen {
 
     private String dropInventoryNear(ObjectEntry item) {
         int x = movement.getX(), y = movement.getY(), lift = movement.getLift();
-        for (int pass = 0; pass < 2; pass++) for (int radius = 1; radius <= 2; radius++) {
-            for (int dy = -radius; dy <= radius; dy++) for (int dx = -radius; dx <= radius; dx++) {
-                if (Math.max(Math.abs(dx), Math.abs(dy)) != radius) continue;
-                int destination = collision.findItemDropLift(item, x + dx, y + dy, lift);
-                if (destination >= 0 && (pass == 1 || destination == lift)) return inventory.drop(item, collision, x + dx, y + dy, lift);
+        for (int pass = 0; pass < 2; pass++) {
+            for (int radius = 1; radius <= 2; radius++) {
+                for (int dy = -radius; dy <= radius; dy++) {
+                    for (int dx = -radius; dx <= radius; dx++) {
+                        if (Math.max(Math.abs(dx), Math.abs(dy)) != radius) {
+                            continue;
+                        }
+                        int destination = collision.findItemDropLift(item, x + dx, y + dy, lift);
+                        if (destination >= 0 && (pass == 1 || destination == lift)) {
+                            return inventory.drop(item, collision, x + dx, y + dy, lift);
+                        }
+                    }
+                }
             }
         }
         return "There is no room nearby to drop that.";
@@ -500,11 +585,22 @@ public class GameScreen extends BaseScreen {
 
     private String dropInventoryAt(ObjectEntry item, float uiX, float uiY) {
         if (uiX < MAP_SCREEN_X || uiX >= MAP_SCREEN_X + MAP_VIEWPORT_DIM
-                || uiY < MAP_SCREEN_Y || uiY >= MAP_SCREEN_Y + MAP_VIEWPORT_DIM) return "Cannot drop that here.";
+                || uiY < MAP_SCREEN_Y || uiY >= MAP_SCREEN_Y + MAP_VIEWPORT_DIM) {
+            return "Cannot drop that here.";
+        }
         Vector2 screen = stage.stageToScreenCoordinates(new Vector2(uiX, uiY));
         Vector2 point = mapViewPort.unproject(screen);
         float worldX = point.x / unitScale, worldY = MAP_TILE_HEIGHT * TILE_DIM - point.y / unitScale;
-        if (renderer.pickObject(worldX, worldY) == avatar) return null;
+        ObjectEntry target = renderer.pickObject(worldX, worldY);
+        if (target == avatar) {
+            return inventory.store(item, avatar);
+        }
+        if (inventory.container(target)) {
+            if (!canAccessContainer(target)) {
+                return "That container is out of reach.";
+            }
+            return inventory.store(item, target);
+        }
         int lift = movement.getLift();
         int x = (int) Math.floor((worldX + lift * TILE_DIM / 2f) / TILE_DIM);
         int y = (int) Math.floor((worldY + lift * TILE_DIM / 2f) / TILE_DIM);
@@ -518,8 +614,11 @@ public class GameScreen extends BaseScreen {
     }
 
     private void openClothMap() {
-        if (clothMap != null) return;
-        movement.clearInput(); movementCursor.reset();
+        if (clothMap != null) {
+            return;
+        }
+        movement.clearInput();
+        movementCursor.reset();
         try {
             clothMap = new ClothMapView(Paths.get(Constants.STATICDIR, "SPRITES.VGA"), Ultima7.SKIN,
                     Constants.palettes.get(Constants.PALETTE_DAY), movement.getX(), movement.getY(),
@@ -532,8 +631,90 @@ public class GameScreen extends BaseScreen {
     }
 
     private void dismissClothMap() {
-        if (clothMap == null) return;
-        clothMap.dispose(); clothMap = null;
+        if (clothMap == null) {
+            return;
+        }
+        clothMap.dispose();
+        clothMap = null;
+    }
+
+    private boolean canAccessContainer(ObjectEntry container) {
+        if (inventory.carried(container)) {
+            return true;
+        }
+        return container != null && container.currentChunk != null
+                && Math.max(Math.abs(ConversationWorld.x(container) - movement.getX()), Math.abs(ConversationWorld.y(container) - movement.getY())) <= 3
+                && Math.abs(container.tz - movement.getLift()) <= 5;
+    }
+
+    private void openReading(ObjectEntry item) {
+        if (reading != null || sign != null || !ReadingView.readable(item)) {
+            return;
+        }
+        cancelDrag();
+        movement.clearInput();
+        movementCursor.reset();
+        characterName.setVisible(false);
+        readingSession = conversation.readItem(item);
+        // Some item scripts first emit a short message before entering book mode.
+        for (int n = 0; readingSession != null && readingSession.waiting() == Usecode.Wait.TEXT && n < 32; n++) {
+            readingSession.advance();
+        }
+        if (readingSession != null && readingSession.mapRequested()) {
+            readingSession = null;
+            openClothMap();
+            return;
+        }
+        if (readingSession == null || readingSession.waiting() != Usecode.Wait.BOOK && readingSession.waiting() != Usecode.Wait.SIGN) {
+            log(readingSession != null && readingSession.error() != null ? readingSession.error() : "There is nothing to read here.");
+            readingSession = null;
+            return;
+        }
+        showReadingSession();
+    }
+
+    private void showReadingSession() {
+        try {
+            if (readingSession.waiting() == Usecode.Wait.SIGN) {
+                sign = new SignView(Paths.get(Constants.STATICDIR, "GUMPS.VGA"), Ultima7.SKIN, readingSession.sign(), this::dismissReading);
+                sign.fit(viewport.getWorldWidth(), viewport.getWorldHeight());
+                stage.addActor(sign);
+                return;
+            }
+            reading = new ReadingView(Paths.get(Constants.STATICDIR, "GUMPS.VGA"), Ultima7.SKIN,
+                    readingSession.isScroll(), readingSession.bookText(), this::dismissReading);
+        } catch (IOException exception) {
+            readingSession = null;
+            throw new IllegalStateException("Unable to load the original reading gump", exception);
+        }
+        reading.fit(viewport.getWorldWidth(), viewport.getWorldHeight());
+        stage.addActor(reading);
+    }
+
+    private void dismissReading() {
+        if (reading == null && sign == null) {
+            return;
+        }
+        if (reading != null) {
+            reading.dispose();
+            reading = null;
+        }
+        if (sign != null) {
+            sign.dispose();
+            sign = null;
+        }
+        if (readingSession != null) {
+            readingSession.advance();
+        }
+        if (readingSession != null && !worldSuspended
+                && (readingSession.waiting() == Usecode.Wait.SIGN || readingSession.waiting() == Usecode.Wait.BOOK)) {
+            showReadingSession();
+            return;
+        }
+        if (readingSession != null && readingSession.waiting() == Usecode.Wait.ERROR) {
+            log(readingSession.error());
+        }
+        readingSession = null;
     }
 
     private void cancelDrag() {
@@ -547,7 +728,7 @@ public class GameScreen extends BaseScreen {
     private void updateMouseAim(int screenX, int screenY) {
         mouseUi.set(screenX, screenY);
         viewport.unproject(mouseUi);
-        mouseInMap = goTo == null && inventoryDialog == null && clothMap == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
+        mouseInMap = goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
                 && mouseUi.y >= MAP_SCREEN_Y && mouseUi.y < MAP_SCREEN_Y + MAP_VIEWPORT_DIM;
         if (mouseInMap) {
             // Aim from the center of the Avatar's bottom-right hotspot pixel (its feet).
@@ -595,7 +776,13 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public boolean touchDown(int screenX, int screenY, int pointer, int button) {
-        if (clothMap != null) { dismissClothMap(); return true; }
+        if (reading != null || sign != null) {
+            return false;
+        }
+        if (clothMap != null) {
+            dismissClothMap();
+            return true;
+        }
         if (goTo != null || inventoryDialog != null) {
             return false;
         }
@@ -623,6 +810,22 @@ public class GameScreen extends BaseScreen {
         }
         if (button == Buttons.LEFT && mouseInMap) {
             ObjectEntry object = clicked;
+            if (ReadingView.readable(object) || inventory.container(object)) {
+                boolean twice = lastClickedItem == object && time - lastItemClickTime <= .35f;
+                lastClickedItem = twice ? null : object;
+                lastItemClickTime = time;
+                if (twice) {
+                    cancelDrag();
+                    if (ReadingView.readable(object)) {
+                        openReading(object);
+                    } else {
+                        openInventory(object);
+                    }
+                    return true;
+                }
+            } else {
+                lastClickedItem = null;
+            }
             if (object != null && PortcullisInteraction.isWinch(object.shapeIndex)) {
                 float dx = mouseUi.x - lastWinchClickX;
                 float dy = mouseUi.y - lastWinchClickY;
@@ -654,7 +857,12 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public boolean touchDragged(int screenX, int screenY, int pointer) {
-        if (clothMap != null) return true;
+        if (reading != null || sign != null) {
+            return false;
+        }
+        if (clothMap != null) {
+            return true;
+        }
         updateMouseAim(screenX, screenY);
         if (dragCandidate != null && pointer == dragPointer) {
             float dx = mouseUi.x - dragStartX, dy = mouseUi.y - dragStartY;
@@ -665,6 +873,7 @@ public class GameScreen extends BaseScreen {
                     return true;
                 }
                 dragging = true;
+                lastClickedItem = null;
                 renderer.setDraggedObject(dragCandidate);
                 dragPreview.setDrawable(new TextureRegionDrawable(sprite.texture));
                 dragPreview.setSize(sprite.width * unitScale, sprite.height * unitScale);
@@ -679,10 +888,15 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public boolean touchUp(int screenX, int screenY, int pointer, int button) {
+        if (reading != null || sign != null) {
+            return false;
+        }
         updateMouseAim(screenX, screenY);
         if (dragCandidate != null && pointer == dragPointer && button == Buttons.LEFT) {
-            if (dragging && objectAt(screenX, screenY) == avatar) {
-                String error = inventory.pickup(dragCandidate);
+            ObjectEntry target = dragging ? objectAt(screenX, screenY) : null;
+            if (target == avatar || inventory.container(target)) {
+                String error = target == avatar ? inventory.pickup(dragCandidate)
+                        : !canAccessContainer(target) ? "That container is out of reach." : inventory.store(dragCandidate, target);
                 if (error != null) {
                     log(error);
                 }
@@ -716,6 +930,9 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public boolean scrolled(float amountX, float amountY) {
+        if (reading != null || sign != null) {
+            return true;
+        }
         return clothMap != null;
     }
 
@@ -732,6 +949,8 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void dispose() {
+        worldSuspended = true;
+        dismissReading();
         dismissClothMap();
         cancelDrag();
         dismissInventory();
@@ -748,23 +967,16 @@ public class GameScreen extends BaseScreen {
         stage.dispose();
     }
 
-    public class GameTimer implements Runnable {
-
-        public boolean active = true;
-
-        @Override
-        public void run() {
-            if (active) {
-
-            }
-        }
+    private boolean worldPaused() {
+        return worldSuspended || goTo != null || inventoryDialog != null || clothMap != null || reading != null || sign != null || dragCandidate != null
+                || peek.isVisible() || conversation.isOpen();
     }
 
     public class AvatarMovementTimer implements Runnable {
 
         @Override
         public void run() {
-            if (goTo == null && inventoryDialog == null && clothMap == null && dragCandidate == null && !peek.isVisible() && !conversation.isOpen() && movement.step()) {
+            if (!worldPaused() && movement.step()) {
                 updateMapPixelCoords();
                 finishTurn(movement.getX(), movement.getY());
             }

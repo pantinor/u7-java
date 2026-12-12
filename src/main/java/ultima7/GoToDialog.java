@@ -17,6 +17,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.utils.Align;
 import java.util.Locale;
+import java.io.IOException;
+import java.nio.file.Paths;
 
 final class GoToDialog extends Dialog {
 
@@ -29,6 +31,8 @@ final class GoToDialog extends Dialog {
     private final Cell<ScrollPane> cheatList;
     private final Cell<Label> infoCell;
     private final Cell<Label> errorCell;
+    private final Table controls = new Table(), body = new Table(), coordinates = new Table();
+    private final GoToMap map;
     private final Teleport teleport;
     private final Runnable closed;
     private GoToDestination selected;
@@ -49,7 +53,9 @@ final class GoToDialog extends Dialog {
         setModal(true);
         setMovable(false);
         getTitleLabel().setAlignment(Align.center);
+        getTitleLabel().setFontScale(2f / 3f);
         padTop(40);
+        getTitleTable().padBottom(getPadTop() - getBackground().getTopHeight());
         Label.LabelStyle labelStyle = skin.get(Label.LabelStyle.class);
         TextField.TextFieldStyle fieldStyle = skin.get("default-16", TextField.TextFieldStyle.class);
         xField = field("goto-x", x, fieldStyle);
@@ -77,37 +83,44 @@ final class GoToDialog extends Dialog {
             public void changed(ChangeEvent event, Actor actor) {
                 if (!updatingFields) {
                     manual.setChecked(true);
+                    updateMapTarget();
                 }
             }
         };
         xField.addListener(edited);
         yField.addListener(edited);
-        error = new Label("", skin, "error");
+        Label.LabelStyle errorStyle = skin.get("error", Label.LabelStyle.class);
+        error = new Label("", errorStyle);
         error.setName("goto-error");
         error.setWrap(true);
-        getContentTable().pad(18);
-        getContentTable().defaults().pad(6);
-        getContentTable().add(manual).colspan(2).left().row();
-        Table coordinates = new Table();
+        getContentTable().pad(12);
+        controls.defaults().pad(3);
+        controls.add(manual).colspan(2).growX().row();
         coordinates.defaults().pad(4);
         coordinates.add(new Label("X", labelStyle));
-        coordinates.add(xField).width(150).height(36);
+        coordinates.add(xField).width(120).height(36);
         coordinates.add(new Label("Y", labelStyle)).padLeft(20);
-        coordinates.add(yField).width(150).height(36);
-        getContentTable().add(coordinates).colspan(2).left().row();
-        getContentTable().add(new Label("X: 0-" + (Constants.MAP_TILE_WIDTH - 1)
+        coordinates.add(yField).width(120).height(36);
+        controls.add(coordinates).colspan(2).left().row();
+        controls.add(new Label("X: 0-" + (Constants.MAP_TILE_WIDTH - 1)
                 + "     Y: 0-" + (Constants.MAP_TILE_HEIGHT - 1), labelStyle)).colspan(2).left().row();
-        getContentTable().add(new Label("Moongates", skin, "section")).left();
-        getContentTable().add(new Label("Cheat destinations", skin, "section")).left().row();
-        moonList = getContentTable().add(destinationList(skin, radioStyle, choices, GoToDestination.Group.MOONGATE))
-                .width(310).height(360).top();
-        cheatList = getContentTable().add(destinationList(skin, radioStyle, choices, GoToDestination.Group.CHEAT))
-                .width(310).height(360).top();
-        getContentTable().row();
-        infoCell = getContentTable().add(destinationInfo).colspan(2).width(620).height(30).left();
-        getContentTable().row();
-        errorCell = getContentTable().add(error).colspan(2).width(620).height(30);
-        getContentTable().row();
+        controls.add(new Label("Moongates", labelStyle)).left();
+        controls.add(new Label("Cheat destinations", labelStyle)).left().row();
+        moonList = controls.add(destinationList(skin, radioStyle, choices, GoToDestination.Group.MOONGATE)).growY().minHeight(80).top();
+        cheatList = controls.add(destinationList(skin, radioStyle, choices, GoToDestination.Group.CHEAT)).growY().minHeight(80).top();
+        controls.row();
+        infoCell = controls.add(destinationInfo).colspan(2).height(40).left();
+        controls.row();
+        errorCell = controls.add(error).colspan(2).height(30);
+        controls.top();
+        try {
+            map = new GoToMap(Paths.get(Constants.STATICDIR, "SPRITES.VGA"), skin, x, y, this::selectMapPoint);
+        } catch (IOException exception) {
+            throw new IllegalStateException("Unable to load the goto map", exception);
+        }
+        body.add(controls).growY();
+        body.add(map).grow().minWidth(0).minHeight(0).padLeft(16);
+        getContentTable().add(body).grow();
         TextButton.TextButtonStyle buttonStyle = skin.get(TextButton.TextButtonStyle.class);
         TextButton go = new TextButton("Teleport", buttonStyle);
         go.setName("goto-submit");
@@ -129,13 +142,14 @@ final class GoToDialog extends Dialog {
         getButtonTable().add(go);
         getButtonTable().add(cancel);
         padBottom(12);
-        pack();
     }
 
     private static CheckBox radio(String label, String name, CheckBox.CheckBoxStyle style, ButtonGroup<CheckBox> choices) {
         CheckBox button = new CheckBox(label, style);
         button.setName(name);
         button.getImageCell().padRight(8);
+        button.getLabel().setWrap(true);
+        button.getLabelCell().growX().minWidth(0);
         button.align(Align.left);
         choices.add(button);
         return button;
@@ -161,6 +175,7 @@ final class GoToDialog extends Dialog {
                     xField.setText(Integer.toString(destination.x));
                     yField.setText(Integer.toString(destination.y));
                     updatingFields = false;
+                    updateMapTarget();
                     error.setText("");
                     destinationInfo.setText(destination.label + ": " + destination.x + ", " + destination.y
                             + ", Z=" + destination.lift + (group == GoToDestination.Group.MOONGATE ? " (beside gate)" : ""));
@@ -169,7 +184,7 @@ final class GoToDialog extends Dialog {
                     }
                 }
             });
-            list.add(button).growX().height(30).padRight(18).row();
+            list.add(button).growX().minHeight(26).padRight(18).row();
         }
         ScrollPane pane = new ScrollPane(list, skin);
         pane.setName(group == GoToDestination.Group.MOONGATE ? "goto-moons" : "goto-cheats");
@@ -204,15 +219,40 @@ final class GoToDialog extends Dialog {
     }
 
     void centerOn(Stage stage) {
-        float height = Math.max(80, Math.min(360, stage.getHeight() - 460));
-        float width = Math.max(180, Math.min(310, (stage.getWidth() - 84) / 2));
-        moonList.height(height).width(width);
-        cheatList.height(height).width(width);
-        infoCell.width(width * 2 + 12);
-        errorCell.width(width * 2 + 12);
-        getContentTable().invalidateHierarchy();
-        pack();
-        setPosition((stage.getWidth() - getWidth()) / 2, (stage.getHeight() - getHeight()) / 2);
+        setBounds(0, 0, Math.round(stage.getWidth()), Math.round(stage.getHeight()));
+        float available = Math.max(1, getWidth() - getPadLeft() - getPadRight() - 40);
+        float left = Math.min(680, Math.max(280, available * .48f));
+        body.getCell(controls).width(left);
+        moonList.width((left - 12) / 2);
+        cheatList.width((left - 12) / 2);
+        infoCell.width(left - 6);
+        errorCell.width(left - 6);
+        coordinates.getCell(xField).width(left < 400 ? 84 : 120);
+        coordinates.getCell(yField).width(left < 400 ? 84 : 120);
+        invalidateHierarchy();
+        validate();
+    }
+
+    private void updateMapTarget() {
+        try {
+            map.target(parseCoordinate(xField.getText(), "X", Constants.MAP_TILE_WIDTH), parseCoordinate(yField.getText(), "Y", Constants.MAP_TILE_HEIGHT));
+        } catch (IllegalArgumentException invalid) {
+            map.target(-1, -1);
+        }
+    }
+
+    private void selectMapPoint(int x, int y, boolean activate) {
+        selected = null;
+        manual.setChecked(true);
+        updatingFields = true;
+        xField.setText(Integer.toString(x));
+        yField.setText(Integer.toString(y));
+        updatingFields = false;
+        updateMapTarget();
+        destinationInfo.setText("Map: " + x + ", " + y + ", Z=0.");
+        error.setText("");
+        if (getStage() != null) getStage().setKeyboardFocus(map);
+        if (activate) submit();
     }
 
     void submit() {
@@ -249,6 +289,7 @@ final class GoToDialog extends Dialog {
         }
         dismissed = true;
         hide(null);
+        map.dispose();
         closed.run();
     }
 

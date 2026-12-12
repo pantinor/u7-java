@@ -12,6 +12,8 @@ import ultima7.Constants.ObjectEntry;
  */
 public final class PlayerMovement {
 
+    static final float STEP_SECONDS = .1f;
+
     private static final int[] DIRECTION_FRAMES = {0, 0, 48, 48, 16, 16, 32, 32};
     private final WorldCollision collision;
     private final int height;

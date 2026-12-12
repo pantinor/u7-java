@@ -24,6 +24,10 @@ public final class WorldCollision {
     }
 
     int findWalkingLift(int x, int y, int currentLift, int actorHeight, ObjectEntry actor) {
+        return findWalkingLift(x, y, currentLift, actorHeight, actor, null);
+    }
+
+    int findWalkingLift(int x, int y, int currentLift, int actorHeight, ObjectEntry actor, ObjectEntry ignoredDoor) {
         if (actorHeight <= 0) {
             throw new IllegalArgumentException("Actor height must be positive");
         }
@@ -38,7 +42,7 @@ public final class WorldCollision {
             return -1;
         }
 
-        BitSet blocked = blockedAt(x, y, actor);
+        BitSet blocked = blockedAt(x, y, actor, ignoredDoor);
 
         int lift = currentLift;
         int maxLift = Math.min(MAX_LIFT, currentLift + 1);
@@ -74,6 +78,10 @@ public final class WorldCollision {
     }
 
     private BitSet blockedAt(int x, int y, ObjectEntry ignore) {
+        return blockedAt(x, y, ignore, null);
+    }
+
+    private BitSet blockedAt(int x, int y, ObjectEntry ignore, ObjectEntry secondIgnore) {
         BitSet blocked = new BitSet();
         // TFA footprints extend northwest from their anchor, at most eight tiles.
         // Objects in the east/south adjacent chunks can therefore cover this tile.
@@ -84,7 +92,7 @@ public final class WorldCollision {
                     continue;
                 }
                 for (ObjectEntry object : owner.objects) {
-                    if (object == ignore) {
+                    if (object == ignore || object == secondIgnore) {
                         continue;
                     }
                     Record shape = record(object.shapeIndex);

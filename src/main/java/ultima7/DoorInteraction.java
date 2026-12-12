@@ -4,9 +4,6 @@ import ultima7.Constants.Chunk;
 import ultima7.Constants.ObjectEntry;
 import ultima7.Constants.Record;
 
-/**
- * Interaction with the normal Black Gate hinged door pairs.
- */
 public final class DoorInteraction {
 
     public enum Result {
@@ -75,6 +72,10 @@ public final class DoorInteraction {
         if (door == null) {
             return Result.NO_DOOR;
         }
+        return toggle(door, x, y, lift, actorHeight);
+    }
+
+    Result toggle(ObjectEntry door, int x, int y, int lift, int actorHeight) {
         // Exult's BG inn-door scripts define frame % 4 as unlocked/open/locked/magic-locked.
         int state = door.frameIndex % 4;
         if (state == 2) {

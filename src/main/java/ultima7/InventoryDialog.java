@@ -37,13 +37,21 @@ final class InventoryDialog extends Dialog {
         void cancelPreview();
 
         void viewMap(ObjectEntry item);
+
+        default void read(ObjectEntry item) {
+        }
+
     }
     private final Runnable closed;
     private final Skin skin;
     private final Inventory inventory;
     private final ItemNames names;
     private final WorldActions world;
-    private final Table list = new Table(), details = new Table();
+    private final Table list = new Table(), details = new Table(), containerItems = new Table();
+    private final Table leftColumn = new Table();
+    private final ObjectEntry openContainer;
+    private final ScrollPane containerScroll;
+    private Label carryingTarget, containerTarget;
     private final ScrollPane scroll;
     private final ScrollPane inspection;
     private final Table body, center;
@@ -60,12 +68,17 @@ final class InventoryDialog extends Dialog {
     private long lastClickTime;
 
     InventoryDialog(Skin skin, Inventory inventory, ItemNames names, WorldActions world, Runnable closed) throws IOException {
+        this(skin, inventory, names, world, closed, null);
+    }
+
+    InventoryDialog(Skin skin, Inventory inventory, ItemNames names, WorldActions world, Runnable closed, ObjectEntry openContainer) throws IOException {
         super("Inventory", skin, "dialog");
         this.skin = skin;
         this.inventory = inventory;
         this.names = names;
         this.world = world;
         this.closed = closed;
+        this.openContainer = openContainer;
         setName("inventory-dialog");
         setModal(true);
         setMovable(false);
@@ -92,6 +105,24 @@ final class InventoryDialog extends Dialog {
         scroll.setScrollingDisabled(true, false);
         scroll.setFlickScroll(false);
         scroll.setCancelTouchFocus(false);
+        leftColumn.top();
+        containerItems.top();
+        containerScroll = new ScrollPane(containerItems, skin);
+        containerScroll.setName("inventory-container-items");
+        containerScroll.setFadeScrollBars(false);
+        containerScroll.setScrollingDisabled(true, false);
+        containerScroll.setFlickScroll(false);
+        containerScroll.setCancelTouchFocus(false);
+        if (openContainer != null) {
+            containerTarget = new Label(names.name(openContainer), skin, "section");
+            containerTarget.setStyle(new Label.LabelStyle(containerTarget.getStyle()));
+            containerTarget.setName("inventory-container-target");
+            leftColumn.add(containerTarget).growX().left().padBottom(6);
+            leftColumn.row();
+            leftColumn.add(containerScroll).growX().height(180).padBottom(12);
+            leftColumn.row();
+        }
+        leftColumn.add(scroll).grow();
         gump = new InventoryGump(inventory, skin, Paths.get(Constants.STATICDIR, "GUMPS.VGA"), this::clickSlot);
         center = new Table();
         center.top();
@@ -117,7 +148,7 @@ final class InventoryDialog extends Dialog {
         center.add(drop).growX().height(36).padTop(10);
         body = new Table();
         body.defaults().top();
-        body.add(scroll).grow().minWidth(160).prefWidth(288);
+        body.add(leftColumn).grow().minWidth(160).prefWidth(288);
         body.add(center).width(gump.getPrefWidth()).padLeft(16).padRight(16);
         getContentTable().add(body).grow();
         getContentTable().row();
@@ -142,9 +173,18 @@ final class InventoryDialog extends Dialog {
     private void refresh() {
         float position = scroll.getScrollY();
         list.clearChildren();
+        containerItems.clearChildren();
         rows.clear();
-        if (!inventory.carried(selected)) {
+        if (!inventory.accessible(selected, openContainer)) {
             selected = inventory.avatar.contents.isEmpty() ? null : inventory.avatar.contents.get(0);
+        }
+        if (openContainer != null) {
+            for (ObjectEntry child : openContainer.contents) {
+                row(child, 0, true, containerItems);
+            }
+            if (openContainer.contents.isEmpty()) {
+                containerItems.add(new Label("Empty", skin)).pad(12);
+            }
         }
         boolean anyReady = inventory.avatar.contents.stream().anyMatch(inventory::readied);
         if (anyReady) {
@@ -155,13 +195,15 @@ final class InventoryDialog extends Dialog {
                 }
             }
         }
-        section("Carried");
+        carryingTarget = new Label("Carried", skin, "section");
+        carryingTarget.setStyle(new Label.LabelStyle(carryingTarget.getStyle()));
+        carryingTarget.setName("inventory-carried-target");
+        list.add(carryingTarget).growX().left().padTop(8).padBottom(8);
+        list.row();
         for (ObjectEntry item : inventory.avatar.contents) {
             if (!inventory.readied(item)) {
                 row(item, 0, true);
-            } else if (!item.contents.isEmpty()) {
-                list.add(new Label(names.name(item), skin, "section")).growX().left().padTop(8).padBottom(6);
-                list.row();
+            } else if (!item.contents.isEmpty() && !inventory.locked(item)) {
                 for (ObjectEntry child : item.contents) {
                     row(child, 1, true);
                 }
@@ -198,6 +240,10 @@ final class InventoryDialog extends Dialog {
     }
 
     private void row(ObjectEntry item, int depth, boolean contents) {
+        row(item, depth, contents, list);
+    }
+
+    private void row(ObjectEntry item, int depth, boolean contents, Table destination) {
         Table row = new Table();
         row.setName("inventory-item-" + item.shapeIndex + "-" + item.frameIndex);
         row.setTouchable(Touchable.enabled);
@@ -234,6 +280,8 @@ final class InventoryDialog extends Dialog {
                 }
                 setVisible(inside(event.getStageX(), event.getStageY()));
                 world.preview(item, event.getStageX(), event.getStageY());
+                autoScroll(event.getStageX(), event.getStageY());
+                highlightTarget(dropTarget(event.getStageX(), event.getStageY()));
             }
 
             @Override
@@ -248,7 +296,10 @@ final class InventoryDialog extends Dialog {
                 world.cancelPreview();
                 setVisible(true);
                 Equipment.Slot slot = gump.slotAt(event.getStageX(), event.getStageY());
-                String error = slot != null ? inventory.ready(item, slot) : !inside(event.getStageX(), event.getStageY()) ? world.dropAt(item, event.getStageX(), event.getStageY()) : null;
+                ObjectEntry target = dropTarget(event.getStageX(), event.getStageY());
+                String error = target != null ? inventory.store(item, target)
+                        : slot != null ? inventory.ready(item, slot)
+                                : !inside(event.getStageX(), event.getStageY()) ? world.dropAt(item, event.getStageX(), event.getStageY()) : null;
                 dragged = null;
                 status.setText(error == null ? "" : error);
                 refresh();
@@ -256,12 +307,60 @@ final class InventoryDialog extends Dialog {
         };
         drag.setTapSquareSize(4);
         row.addListener(drag);
-        list.add(row).growX().padBottom(5);
-        list.row();
-        if (contents) {
+        destination.add(row).growX().padBottom(5);
+        destination.row();
+        if (contents && !inventory.locked(item)) {
             for (ObjectEntry child : item.contents) {
-                row(child, depth + 1, true);
+                row(child, depth + 1, true, destination);
             }
+        }
+    }
+
+    private ObjectEntry dropTarget(float x, float y) {
+        Actor hit = getStage().hit(x, y, true);
+        if (hit == null) {
+            return null;
+        }
+        for (Map.Entry<ObjectEntry, Table> entry : rows.entrySet()) {
+            if (hit.isDescendantOf(entry.getValue())) {
+                ObjectEntry item = entry.getKey();
+                return inventory.container(item) ? item : item.owner;
+            }
+        }
+        if (hit.isDescendantOf(containerScroll) || containerTarget != null && hit.isDescendantOf(containerTarget)) {
+            return openContainer;
+        }
+        if (hit.isDescendantOf(scroll)) {
+            return inventory.avatar;
+        }
+        Equipment.Slot slot = gump.slotAt(x, y);
+        if (slot != null) {
+            if (dragged != null && Equipment.slots(dragged, inventory.record(dragged)).contains(slot)) {
+                return null;
+            }
+            for (ObjectEntry item : inventory.avatar.contents) {
+                if (item.inventorySlot == slot.id && inventory.container(item)) {
+                    return item;
+                }
+            }
+        } else if (hit.isDescendantOf(gump)) {
+            return inventory.avatar;
+        }
+        return null;
+    }
+
+    private void autoScroll(float x, float y) {
+        for (ScrollPane pane : new ScrollPane[]{scroll, containerScroll}) {
+            com.badlogic.gdx.math.Vector2 p = pane.stageToLocalCoordinates(new com.badlogic.gdx.math.Vector2(x, y));
+            if (p.x < 0 || p.x > pane.getWidth() || p.y < 0 || p.y > pane.getHeight()) {
+                continue;
+            }
+            if (p.y < 24) {
+                pane.setScrollY(pane.getScrollY() + 12);
+            } else if (p.y > pane.getHeight() - 24) {
+                pane.setScrollY(pane.getScrollY() - 12);
+            }
+            pane.updateVisualScroll();
         }
     }
 
@@ -272,6 +371,26 @@ final class InventoryDialog extends Dialog {
     private void updateSelectionTint() {
         for (Map.Entry<ObjectEntry, Table> entry : rows.entrySet()) {
             entry.getValue().setBackground(entry.getKey() == selected ? selectionTint : null);
+        }
+        if (carryingTarget != null) {
+            carryingTarget.getStyle().background = null;
+        }
+        if (containerTarget != null) {
+            containerTarget.getStyle().background = null;
+        }
+    }
+
+    private void highlightTarget(ObjectEntry target) {
+        updateSelectionTint();
+        Table row = rows.get(target);
+        if (row != null) {
+            row.setBackground(selectionTint);
+        }
+        if (target == inventory.avatar) {
+            carryingTarget.getStyle().background = selectionTint;
+        }
+        if (target != null && target == openContainer) {
+            containerTarget.getStyle().background = selectionTint;
         }
     }
 
@@ -291,6 +410,18 @@ final class InventoryDialog extends Dialog {
                 world.viewMap(item);
                 return;
             }
+            if (ReadingView.readable(item)) {
+                updateSelectionTint();
+                showDetails();
+                world.read(item);
+                return;
+            }
+            if (inventory.locked(item)) {
+                updateSelectionTint();
+                showDetails();
+                status.setText("That container is locked or sealed.");
+                return;
+            }
             List<Equipment.Slot> slots = Equipment.slots(item, inventory.record(item));
             String error = inventory.readied(item) ? inventory.unready(item) : slots.isEmpty() ? "This item cannot be readied." : inventory.ready(item, slots.get(0));
             status.setText(error == null ? "" : error);
@@ -305,7 +436,7 @@ final class InventoryDialog extends Dialog {
         details.clearChildren();
         details.top();
         details.defaults().growX().left();
-        drop.setDisabled(selected == null);
+        drop.setDisabled(!inventory.carried(selected));
         if (selected == null) {
             return;
         }
@@ -361,6 +492,7 @@ final class InventoryDialog extends Dialog {
 
     void cancelDrag() {
         dragged = null;
+        updateSelectionTint();
         world.cancelPreview();
         if (!dismissed) {
             setVisible(true);
@@ -376,7 +508,7 @@ final class InventoryDialog extends Dialog {
     void centerOn(Stage stage) {
         setSize(Math.max(1, Math.min(660, stage.getWidth() - 32)), Math.max(1, Math.min(790, stage.getHeight() - 32)));
         float available = Math.max(1, getWidth() - 36), gumpWidth = Math.min(gump.getPrefWidth(), available * .5f);
-        body.getCell(scroll).minWidth(Math.min(200, available * .4f));
+        body.getCell(leftColumn).minWidth(Math.min(200, available * .4f));
         body.getCell(center).width(gumpWidth).padLeft(12).padRight(0).growY();
         center.getCell(gump).prefHeight(gump.getPrefHeight() * gumpWidth / gump.getPrefWidth());
         setPosition((stage.getWidth() - getWidth()) / 2, (stage.getHeight() - getHeight()) / 2);

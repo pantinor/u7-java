@@ -24,7 +24,7 @@ final class Usecode {
     }
 
     enum Wait {
-        TEXT, CHOICE, NUMBER, DONE, ERROR
+        TEXT, BOOK, SIGN, CHOICE, NUMBER, DONE, ERROR
     }
 
     private final Map<Integer, Function> functions = new LinkedHashMap<>();
@@ -105,6 +105,9 @@ final class Usecode {
         private int minimum, maximum, step, initial;
         private Object speaker;
         private int faceFrame;
+        private boolean bookMode, scrollMode, bookDisplayed, mapRequested;
+        private final StringBuilder bookText = new StringBuilder();
+        private SignText sign;
 
         Session(int function, Object caller, byte[] flags, World world) {
             this.world = world;
@@ -146,6 +149,22 @@ final class Usecode {
             return faceFrame;
         }
 
+        String bookText() {
+            return bookText.toString();
+        }
+
+        boolean isScroll() {
+            return scrollMode;
+        }
+
+        boolean mapRequested() {
+            return mapRequested;
+        }
+
+        SignText sign() {
+            return sign;
+        }
+
         int minimum() {
             return minimum;
         }
@@ -163,7 +182,10 @@ final class Usecode {
         }
 
         void advance() {
-            if (wait == Wait.TEXT) {
+            if (wait == Wait.TEXT || wait == Wait.BOOK || wait == Wait.SIGN) {
+                if (wait == Wait.BOOK) {
+                    bookDisplayed = true;
+                }
                 resume();
             }
         }
@@ -458,10 +480,17 @@ final class Usecode {
                         break;
                     case 0x33:
                         if (speech.length() > 0) {
-                            transcript.add(cleanText(speech.toString()));
-                            speakers.add(speaker);
+                            if (bookMode) {
+                                if (bookText.length() > 0 && bookText.charAt(bookText.length() - 1) != '*') {
+                                    bookText.append('~');
+                                }
+                                bookText.append(speech);
+                            } else {
+                                transcript.add(cleanText(speech.toString()));
+                                speakers.add(speaker);
+                                wait = Wait.TEXT;
+                            }
                             speech.setLength(0);
-                            wait = Wait.TEXT;
                         }
                         break;
                     case 0x38:
@@ -540,6 +569,9 @@ final class Usecode {
                         throw new UnsupportedOperationException(String.format("Unsupported opcode %02X", op));
                 }
             }
+            if (frames.isEmpty() && bookMode && bookText.length() > 0 && !bookDisplayed) {
+                wait = Wait.BOOK;
+            }
         }
 
         private Object intrinsic(int id, Object[] args, boolean returns) {
@@ -600,6 +632,19 @@ final class Usecode {
                     return 0;
                 case 0x5e:
                     return args[0] instanceof List ? ((List<?>) args[0]).size() : 0;
+                case 0x55: {
+                    Object item = first(args[0]);
+                    scrollMode = item instanceof Constants.ObjectEntry && ((Constants.ObjectEntry) item).shapeIndex == 797;
+                    bookMode = true;
+                    return 0;
+                }
+                case 0x32:
+                    sign = new SignText(integer(args[0]), args[1]);
+                    wait = Wait.SIGN;
+                    return 0;
+                case 0x48:
+                    mapRequested = true;
+                    return 0;
                 default:
                     return world.intrinsic(id, args, frames.peek().caller);
             }

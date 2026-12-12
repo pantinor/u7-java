@@ -49,6 +49,69 @@ final class Inventory {
                 && shape.weight > 0 && !shape.isNpc() && shape.getShapeClass() != Shapes.hatchable;
     }
 
+    boolean container(ObjectEntry item) {
+        Record info = record(item);
+        return item != null && item.npc == null && info != null && info.getShapeClass() == Shapes.container;
+    }
+
+    boolean locked(ObjectEntry container) {
+        // Exult's Black Gate locked_containers table: locked chest and sealed box.
+        return container != null && (container.shapeIndex == 522 || container.shapeIndex == 798);
+    }
+
+    private boolean insideLocked(ObjectEntry item) {
+        for (ObjectEntry owner = item; owner != null; owner = owner.owner) {
+            if (locked(owner)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    String store(ObjectEntry item, ObjectEntry destination) {
+        if (destination != avatar && !container(destination)) {
+            return "That is not a container.";
+        }
+        if (insideLocked(destination) || item != null && insideLocked(item.owner)) {
+            return "That container is locked or sealed.";
+        }
+        if (!movable(item)) {
+            return "That cannot be moved.";
+        }
+        for (ObjectEntry owner = destination; owner != null; owner = owner.owner) {
+            if (owner == item) {
+                return "A container cannot be put inside itself.";
+            }
+        }
+        if (item.owner != null && !containsIdentity(item.owner.contents, item)
+                || item.owner == null && (item.currentChunk == null || !containsIdentity(item.currentChunk.objects, item))) {
+            return "That item is no longer available.";
+        }
+        Record info = record(destination);
+        if (destination != avatar && info.volume > 0 && item.owner != destination) {
+            long used = record(item).volume;
+            for (ObjectEntry child : destination.contents) {
+                used += record(child) == null ? 0 : record(child).volume;
+            }
+            if (used > info.volume) {
+                return "There is not enough room in that container.";
+            }
+        }
+        return transfer(item, destination) ? null : "Too heavy to carry.";
+    }
+
+    boolean accessible(ObjectEntry item, ObjectEntry openContainer) {
+        if (item == null) {
+            return false;
+        }
+        for (ObjectEntry owner = item; owner != null; owner = owner.owner) {
+            if (owner == avatar || owner == openContainer) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     String pickup(ObjectEntry item) {
         if (!movable(item) || item.owner != null || item.currentChunk == null
                 || !containsIdentity(item.currentChunk.objects, item)) {
@@ -218,13 +281,16 @@ final class Inventory {
         return item != null && item.owner == avatar && item.inventorySlot >= 0;
     }
 
-    /** Total protection from the same equipment slots as Exult's get_armor_points. */
     int armorProtection() {
         int total = 0;
         for (ObjectEntry item : avatar.contents) {
-            if (!readied(item)) continue;
+            if (!readied(item)) {
+                continue;
+            }
             Equipment.Slot slot = Equipment.Slot.of(item.inventorySlot);
-            if (slot == null) continue;
+            if (slot == null) {
+                continue;
+            }
             switch (slot) {
                 case BACKPACK:
                 case QUIVER:
@@ -234,7 +300,9 @@ final class Inventory {
                     continue;
                 default:
                     Record info = record(item);
-                    if (info != null) total += Math.max(0, info.armor);
+                    if (info != null) {
+                        total += Math.max(0, info.armor);
+                    }
             }
         }
         return total;

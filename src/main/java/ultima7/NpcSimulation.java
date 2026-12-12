@@ -1,0 +1,681 @@
+package ultima7;
+
+import com.badlogic.gdx.scenes.scene2d.Action;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.Random;
+import java.util.function.BooleanSupplier;
+import ultima7.Constants.Chunk;
+import ultima7.Constants.ObjectEntry;
+import ultima7.Constants.Record;
+
+final class NpcSimulation extends Action {
+
+    static final int EVENT_BUDGET = 64, PATH_BUDGET = 256, PATH_SLICE = 32;
+    static final int ACTIVE_RADIUS = 40, INACTIVE_RADIUS = 48;
+    static final double STEP_SECONDS = .2, GAME_MINUTE_SECONDS = 5;
+    static final int COMBAT = 0, SLEEP = 14, WAIT = 15, FOLLOW = 31;
+
+    static final class State {
+
+        final ObjectEntry actor;
+        final ActorMotion motion;
+        final Random random;
+        int type, ax, ay, az, gx, gy, gz, tolerance, pathIndex, retries, phase, patrol, patrolDirection = 1;
+        int followX, followY, followZ;
+        boolean active, travel, walking;
+        double due;
+        NpcSchedules.Entry daily;
+        NpcPathfinder search;
+        List<NpcPathfinder.Node> path;
+        ObjectEntry furniture, station;
+
+        State(WorldCollision world, ObjectEntry actor) {
+            this.actor = actor;
+            motion = new ActorMotion(world, actor);
+            random = new Random(0x7531L + actor.npc.id);
+            type = actor.npc.schedule;
+            ax = ActorMotion.x(actor);
+            ay = ActorMotion.y(actor);
+            az = actor.tz;
+        }
+    }
+
+    private final WorldCollision world;
+    private final NpcSchedules schedules;
+    private final ConversationWorld usecode;
+    private final ObjectEntry avatar;
+    private final List<ObjectEntry> roster;
+    private final DoorInteraction doors;
+    private final List<State> states = new ArrayList<>();
+    private final List<State> partyFollowers = new ArrayList<>();
+    private final Map<ObjectEntry, State> byActor = new IdentityHashMap<>();
+    private final Map<ObjectEntry, State> furnitureUsers = new IdentityHashMap<>();
+    private final PriorityQueue<State> events = new PriorityQueue<>(Comparator.comparingDouble((State s) -> s.due).thenComparingInt(s -> s.actor.npc.id));
+    private BooleanSupplier paused = () -> false;
+    private double seconds, activationAt;
+    private int initialMinutes = 360, previousPeriod = 2, pathCursor;
+    int lastEvents, lastPathNodes;
+
+    NpcSimulation(WorldCollision world, NpcSchedules schedules, ConversationWorld usecode) {
+        this.world = world;
+        this.schedules = schedules;
+        this.usecode = usecode;
+        avatar = usecode.actor(-356);
+        roster = usecode.actors();
+        doors = new DoorInteraction(world);
+        for (ObjectEntry actor : roster) {
+            if (actor == avatar || actor.currentChunk == null || actor.npc.dead) {
+                continue;
+            }
+            State s = new State(world, actor);
+            states.add(s);
+            byActor.put(actor, s);
+            if (usecode.isParty(actor)) partyFollowers.add(s);
+            s.daily = schedules.at(actor.npc.id, previousPeriod);
+            if (!usecode.isParty(actor) && s.type != WAIT && s.type != COMBAT && s.daily != null) {
+                applyDaily(s);
+            }
+        }
+        usecode.bindSimulation(this);
+    }
+
+    void pauseWhen(BooleanSupplier predicate) {
+        paused = predicate;
+    }
+
+    int gameMinutes() {
+        return initialMinutes + (int) (seconds / GAME_MINUTE_SECONDS);
+    }
+
+    int scheduleType(ObjectEntry actor) {
+        State s = byActor.get(actor);
+        return s == null ? actor.npc.schedule : s.type;
+    }
+
+    State state(ObjectEntry actor) {
+        return byActor.get(actor);
+    }
+
+    @Override
+    public boolean act(float delta) {
+        lastEvents = lastPathNodes = 0;
+        if (paused.getAsBoolean() || !Float.isFinite(delta) || delta < 0) {
+            return false;
+        }
+        // Long stalls do not build an unbounded simulation catch-up backlog.
+        seconds += Math.min(delta, .25f);
+        int period = gameMinutes() / 180;
+        if (period != previousPeriod) {
+            previousPeriod = period;
+            for (State s : states) {
+                NpcSchedules.Entry next = schedules.at(s.actor.npc.id, period % 8);
+                if (!usecode.isParty(s.actor) && !usecode.isDead(s.actor) && s.type != WAIT && s.type != COMBAT
+                        && next != null && (next != s.daily || next.period == period % 8)) {
+                    s.daily = next;
+                    cancel(s);
+                    applyDaily(s);
+                    if (s.active) {
+                        enqueue(s, s.random.nextDouble() * 5);
+                    }
+                }
+            }
+        }
+        if (seconds >= activationAt) {
+            updateActivation();
+            activationAt = seconds + .5;
+        }
+        while (lastEvents < EVENT_BUDGET && !events.isEmpty() && events.peek().due <= seconds) {
+            State s = events.poll();
+            lastEvents++;
+            if (!s.active || s.actor.currentChunk == null || usecode.isDead(s.actor)) {
+                continue;
+            }
+            update(s);
+        }
+        // Round robin gives each pending search a slice; total work is bounded per frame.
+        for (int n = 0; n < states.size() && lastPathNodes < PATH_BUDGET; n++) {
+            State s = states.get(pathCursor);
+            pathCursor = (pathCursor + 1) % states.size();
+            if (s.search == null || !s.active) {
+                continue;
+            }
+            lastPathNodes += s.search.advance(Math.min(PATH_SLICE, PATH_BUDGET - lastPathNodes));
+            if (s.search.done) {
+                s.path = s.search.path;
+                s.pathIndex = 0;
+                s.search = null;
+                if (s.path == null) {
+                    s.retries++;
+                    s.motion.stand();
+                }
+                enqueue(s, s.path == null ? partyFollowing(s) ? .2 : 1 + s.random.nextDouble() : 0);
+            }
+        }
+        return false; // Remain installed as a single persistent Scene2D action.
+    }
+
+    void setGameMinutes(int minutes) {
+        initialMinutes = Math.max(0, minutes);
+        seconds = 0;
+        previousPeriod = -1;
+        activationAt = 0;
+        events.clear();
+        for (State s : states) {
+            cancel(s);
+            s.active = false;
+        }
+    }
+
+    void setSchedule(ObjectEntry actor, int type) {
+        State s = byActor.get(actor);
+        if (s == null || type < 0 || type > 31) {
+            return;
+        }
+        cancel(s);
+        s.type = type;
+        s.travel = false;
+        s.ax = ActorMotion.x(actor);
+        s.ay = ActorMotion.y(actor);
+        s.az = actor.tz;
+        if (type != SLEEP) {
+            usecode.sleeping(actor, false);
+        }
+        activationAt = 0;
+        if (s.active) {
+            enqueue(s, 0);
+        }
+    }
+
+    void partyChanged(ObjectEntry actor, boolean joined) {
+        State s = byActor.get(actor);
+        if (s == null) {
+            return;
+        }
+        if (joined) {
+            if (!partyFollowers.contains(s)) partyFollowers.add(s);
+            setSchedule(actor, FOLLOW);
+        } else {
+            partyFollowers.remove(s);
+            cancel(s);
+            s.daily = schedules.at(actor.npc.id, gameMinutes() / 180 % 8);
+            if (s.daily != null) {
+                applyDaily(s);
+            } else {
+                s.type = 11;
+                s.travel = false;
+            }
+            activationAt = 0;
+            if (s.active) {
+                enqueue(s, 0);
+            }
+        }
+    }
+
+    private void applyDaily(State s) {
+        s.type = s.daily.type;
+        s.ax = s.daily.x;
+        s.ay = s.daily.y;
+        s.az = s.daily.lift;
+        s.travel = distance(s.actor, s.ax, s.ay) > 3 || Math.abs(s.actor.tz - s.az) > 1;
+        if (s.type != SLEEP) {
+            usecode.sleeping(s.actor, false);
+        }
+    }
+
+    private void updateActivation() {
+        if (avatar == null) {
+            return;
+        }
+        int x = ActorMotion.x(avatar), y = ActorMotion.y(avatar);
+        for (State s : states) {
+            boolean exists = s.actor.currentChunk != null && !usecode.isDead(s.actor);
+            int distance = distance(s.actor, x, y);
+            boolean near = exists && distance <= (s.active ? INACTIVE_RADIUS : ACTIVE_RADIUS);
+            // Companions keep following outside the visible area, with the same search budget.
+            if (exists && usecode.isParty(s.actor) && s.type == FOLLOW) {
+                near = true;
+            }
+            if (!near) {
+                if (s.active) {
+                    cancel(s);
+                    s.active = false;
+                }
+                if (exists && s.travel && !usecode.isParty(s.actor) && distance > INACTIVE_RADIUS
+                        && Math.max(Math.abs(s.ax - x), Math.abs(s.ay - y)) > INACTIVE_RADIUS) {
+                    relocate(s); // Both endpoints are outside the active area.
+                }
+            } else if (!s.active) {
+                s.active = true;
+                enqueue(s, partyFollowing(s) ? 0 : s.random.nextDouble() * .5);
+            }
+        }
+    }
+
+    private void cancel(State s) {
+        events.remove(s);
+        s.search = null;
+        s.path = null;
+        s.walking = false;
+        s.retries = 0;
+        s.phase = 0;
+        s.station = null;
+        releaseFurniture(s);
+        if ((s.actor.frameIndex & 15) != 13) {
+            s.motion.stand();
+        }
+    }
+
+    private void releaseFurniture(State s) {
+        if (s.furniture != null) {
+            furnitureUsers.remove(s.furniture, s);
+        }
+        s.furniture = null;
+    }
+
+    private void enqueue(State s, double delay) {
+        events.remove(s); // Exactly one reusable queue entry per NPC; no stale-event accumulation.
+        s.due = seconds + Math.max(0, delay);
+        events.add(s);
+    }
+
+    private void update(State s) {
+        if (usecode.cannotAct(s.actor, s.type == SLEEP)) {
+            enqueue(s, 1);
+            return;
+        }
+        if (partyFollowing(s) && s.walking && (distance(avatar, s.followX, s.followY) > 2 || avatar.tz != s.followZ
+                || distance(s.actor, ActorMotion.x(avatar), ActorMotion.y(avatar)) <= partyDistance(s) && Math.abs(s.actor.tz - avatar.tz) <= 1)) {
+            s.search = null;
+            s.path = null;
+            s.walking = false;
+            s.retries = 0;
+        }
+        if (s.walking) {
+            walk(s);
+            return;
+        }
+        if (s.travel) {
+            if (distance(s.actor, s.ax, s.ay) <= 3 && Math.abs(s.actor.tz - s.az) <= 1) {
+                s.travel = false;
+                s.motion.stand();
+            } else {
+                // Walk in bounded legs; distant simulation never searches the whole world.
+                int dx = s.ax - ActorMotion.x(s.actor), dy = s.ay - ActorMotion.y(s.actor);
+                int max = Math.max(Math.abs(dx), Math.abs(dy));
+                int x = max > 40 ? ActorMotion.x(s.actor) + dx * 40 / max : s.ax;
+                int y = max > 40 ? ActorMotion.y(s.actor) + dy * 40 / max : s.ay;
+                startWalk(s, x, y, max > 40 ? s.actor.tz : s.az, 3);
+                return;
+            }
+        }
+        switch (s.type) {
+            case COMBAT:
+            case WAIT:
+            case 10:
+            case 24:
+                s.motion.stand();
+                enqueue(s, 2);
+                return;
+            case FOLLOW:
+            case 9:
+            case 3:
+                follow(s);
+                return;
+            case 1:
+            case 2:
+                int direction = s.phase++ % 2 == 0 ? 4 : -4;
+                startWalk(s, s.ax + (s.type == 1 ? direction : 0), s.ay + (s.type == 2 ? direction : 0), s.az, 0);
+                return;
+            case SLEEP:
+            case 16:
+            case 26:
+            case 30:
+                furniture(s);
+                return;
+            case 29:
+                patrol(s);
+                return;
+            case 4:
+                s.motion.frame(PlayerMovement.standingFrame(Constants.Direction.values()[s.phase++ % 8]) + 15);
+                enqueue(s, .5);
+                return;
+            case 20:
+                int dx = ActorMotion.x(s.actor) - ActorMotion.x(avatar),
+                 dy = ActorMotion.y(s.actor) - ActorMotion.y(avatar);
+                if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) {
+                    startWalk(s, ActorMotion.x(s.actor) + Integer.signum(dx == 0 ? 1 : dx) * 4,
+                            ActorMotion.y(s.actor) + Integer.signum(dy) * 4, s.actor.tz, 1);
+                    return;
+                }
+                roam(s, 4);
+                return;
+            case 5:
+            case 6:
+            case 8:
+            case 13:
+            case 17:
+            case 18:
+            case 19:
+            case 21:
+            case 28:
+                work(s);
+                return;
+            default: // loiter, wander, shop, thief, waiter, children, duel
+                roam(s, s.type == 12 ? 12 : s.type == 25 ? 8 : 4);
+        }
+    }
+
+    private void startWalk(State s, int x, int y, int z, int tolerance) {
+        if ((s.actor.frameIndex & 15) == 13) {
+            usecode.sleeping(s.actor, false);
+            s.motion.stand();
+        }
+        s.gx = x;
+        s.gy = y;
+        s.gz = z;
+        s.tolerance = tolerance;
+        s.walking = true;
+        s.path = null;
+        s.pathIndex = 0;
+        s.search = new NpcPathfinder(world, s.motion, x, y, z, tolerance);
+    }
+
+    private void walk(State s) {
+        if (s.search != null) {
+            return;
+        }
+        if (s.path == null) {
+            s.walking = false;
+            if (s.retries >= 3) {
+                // Do not visibly teleport a stuck actor through the player's room.
+                s.retries = 0;
+                releaseFurniture(s);
+                enqueue(s, partyFollowing(s) ? .5 : 5);
+                return;
+            }
+            startWalk(s, s.gx, s.gy, s.gz, s.tolerance);
+            return;
+        }
+        if (s.pathIndex == s.path.size()) {
+            s.path = null;
+            s.walking = false;
+            s.retries = 0;
+            s.motion.stand();
+            if (partyFollowing(s)) {
+                follow(s);
+                return;
+            }
+            enqueue(s, s.travel ? .1 : .5 + s.random.nextDouble() * 1.5);
+            return;
+        }
+        NpcPathfinder.Node next = s.path.get(s.pathIndex);
+        if (s.motion.walkingLift(ActorMotion.x(s.actor), ActorMotion.y(s.actor), s.actor.tz, next.x, next.y, null) < 0) {
+            ObjectEntry door = NpcPathfinder.doorAt(world, next.x, next.y, s.actor.tz);
+            if (door != null && distance(s.actor, ActorMotion.x(door), ActorMotion.y(door)) <= 8) {
+                doors.toggle(door, ActorMotion.x(s.actor), ActorMotion.y(s.actor), s.actor.tz, Math.max(1, world.record(s.actor.shapeIndex).get3dHeight()));
+            }
+        }
+        if (s.motion.step(next.x, next.y, next.z)) {
+            s.pathIndex++;
+            enqueue(s, partyFollowing(s) ? partyStepDelay(s) : STEP_SECONDS);
+        } else {
+            s.path = null;
+            s.retries++;
+            enqueue(s, partyFollowing(s) ? .1 : .5 + s.random.nextDouble());
+        }
+    }
+
+    private void follow(State s) {
+        if (avatar == null) {
+            enqueue(s, 1);
+            return;
+        }
+        int distance = distance(s.actor, ActorMotion.x(avatar), ActorMotion.y(avatar));
+        boolean party = partyFollowing(s);
+        int tolerance = s.type == 3 ? 3 : party ? partyDistance(s) : 2;
+        if (distance > tolerance || party && Math.abs(s.actor.tz - avatar.tz) > 1) {
+            int dx = ActorMotion.x(avatar) - ActorMotion.x(s.actor), dy = ActorMotion.y(avatar) - ActorMotion.y(s.actor);
+            s.followX = ActorMotion.x(avatar);
+            s.followY = ActorMotion.y(avatar);
+            s.followZ = avatar.tz;
+            if (party && distance > 0) {
+                // Like Exult's formation walking, use a cheap validated step when the way is clear.
+                int x = ActorMotion.x(s.actor) + Integer.signum(dx), y = ActorMotion.y(s.actor) + Integer.signum(dy);
+                int lift = s.motion.walkingLift(ActorMotion.x(s.actor), ActorMotion.y(s.actor), s.actor.tz, x, y, null);
+                if (lift >= 0 && s.motion.step(x, y, lift)) {
+                    s.retries = 0;
+                    enqueue(s, partyStepDelay(s));
+                    return;
+                }
+            }
+            int length = Math.max(Math.abs(dx), Math.abs(dy));
+            startWalk(s, length > 40 ? ActorMotion.x(s.actor) + dx * 40 / length : ActorMotion.x(avatar),
+                    length > 40 ? ActorMotion.y(s.actor) + dy * 40 / length : ActorMotion.y(avatar), avatar.tz, tolerance);
+        } else {
+            s.motion.face(ActorMotion.x(avatar), ActorMotion.y(avatar));
+            enqueue(s, party ? PlayerMovement.STEP_SECONDS : .5);
+        }
+    }
+
+    private boolean partyFollowing(State s) {
+        return s.type == FOLLOW && usecode.isParty(s.actor);
+    }
+
+    private int partyDistance(State s) {
+        return 2 + Math.max(0, partyFollowers.indexOf(s)) / 3;
+    }
+
+    private double partyStepDelay(State s) {
+        // Actor::follow matches the leader and subtracts 20ms when falling five tiles behind.
+        return distance(s.actor, ActorMotion.x(avatar), ActorMotion.y(avatar)) >= 5
+                ? PlayerMovement.STEP_SECONDS - .02 : PlayerMovement.STEP_SECONDS;
+    }
+
+    private void roam(State s, int radius) {
+        startWalk(s, s.ax + s.random.nextInt(2 * radius + 1) - radius,
+                s.ay + s.random.nextInt(2 * radius + 1) - radius, s.az, 0);
+    }
+
+    private void work(State s) {
+        // Approach original work furniture before performing the occupation's poses.
+        // Manufacturing resources/products and combat belong to their own game systems.
+        if (s.station == null || s.station.currentChunk == null) {
+            for (ObjectEntry o : nearby(s.ax, s.ay, 16)) {
+                if (workstation(s.type, o.shapeIndex) && (s.station == null
+                        || distance(o, s.ax, s.ay) < distance(s.station, s.ax, s.ay))) {
+                    s.station = o;
+                }
+            }
+        }
+        if (s.station != null) {
+            int x = ActorMotion.x(s.station), y = ActorMotion.y(s.station);
+            Record r = world.record(s.station.shapeIndex);
+            int left = x - r.get3dXtiles(s.station.frameIndex), top = y - r.get3dYtiles(s.station.frameIndex);
+            int standX = Math.max(left, Math.min(x + 1, ActorMotion.x(s.actor)));
+            int standY = Math.max(top, Math.min(y + 1, ActorMotion.y(s.actor)));
+            if (standX > left && standX <= x && standY > top && standY <= y) {
+                if (Math.abs(standX - left) < Math.abs(standY - top)) {
+                    standX = left;
+                } else {
+                    standY = top;
+                }
+            }
+            if (distance(s.actor, standX, standY) > 0) {
+                startWalk(s, standX, standY, s.az, 0);
+                return;
+            }
+            s.motion.face(x, y);
+        } else if (s.phase % 4 == 0) {
+            s.phase++;
+            roam(s, s.type == 6 || s.type == 17 ? 5 : 2);
+            return;
+        }
+        s.phase++;
+        int pose = s.type == 5 ? 3 : s.type == 6 || s.type == 17 ? 12 : s.type == 28 ? 14 : s.phase % 2 == 0 ? 4 : 6;
+        if (!s.motion.frame((s.actor.frameIndex & 48) + pose)) {
+            s.motion.stand();
+        }
+        enqueue(s, .6 + s.random.nextDouble());
+    }
+
+    private static boolean workstation(int type, int shape) {
+        switch (type) {
+            case 13:
+                return shape == 991 || shape == 739 || shape == 431; // anvil, firepit, bellows
+            case 18:
+                return shape == 664 || shape == 831; // stove, oven
+            case 19:
+                return shape == 651 || shape == 261; // spinning wheel, loom
+            case 21:
+                return shape == 995; // cauldron
+            case 28:
+                return shape == 697; // podium
+            default:
+                return false;
+        }
+    }
+
+    private void furniture(State s) {
+        boolean sleep = s.type == SLEEP;
+        if (s.furniture == null || s.furniture.currentChunk == null || distance(s.furniture, s.ax, s.ay) > 24) {
+            releaseFurniture(s);
+            for (ObjectEntry object : nearby(s.ax, s.ay, 24)) {
+                int shape = object.shapeIndex;
+                boolean matches = sleep ? shape == 696 || shape == 1011 || shape == 363 || shape == 312 : shape == 873 || shape == 292;
+                if (!matches || furnitureUsers.containsKey(object) || occupiedFurniture(object, s, sleep)
+                        || Math.abs(object.tz - s.actor.tz) > 5) {
+                    continue;
+                }
+                if (s.furniture == null || distance(object, s.ax, s.ay) < distance(s.furniture, s.ax, s.ay)) {
+                    s.furniture = object;
+                }
+            }
+            if (s.furniture != null) {
+                furnitureUsers.put(s.furniture, s);
+            }
+        }
+        if (s.furniture == null) {
+            s.motion.stand();
+            enqueue(s, 5);
+            return;
+        }
+        ObjectEntry f = s.furniture;
+        int direction = f.frameIndex % 4;
+        int[] ox = {0, 1, 0, -1}, oy = {-1, 0, 1, 0};
+        int x = ActorMotion.x(f) + (sleep ? 0 : ox[direction]), y = ActorMotion.y(f) + (sleep ? 0 : oy[direction]);
+        if (sleep) {
+            if (distance(s.actor, x, y) > 1) {
+                startWalk(s, x, y, f.tz, 1);
+                return;
+            }
+            int z = world.findItemDropLift(s.actor, x, y, f.tz + Math.max(1, world.record(f.shapeIndex).get3dHeight()));
+            if (z < 0 || z > f.tz + Math.max(1, world.record(f.shapeIndex).get3dHeight())) {
+                releaseFurniture(s);
+                enqueue(s, 3);
+                return;
+            }
+            s.motion.move(x, y, z);
+            int facing = f.shapeIndex == 696 || f.shapeIndex == 363 ? 32 : 0;
+            if (s.motion.frame(facing + 13)) {
+                usecode.sleeping(s.actor, true);
+            }
+        } else {
+            if (distance(s.actor, x, y) > 0) {
+                startWalk(s, x, y, f.tz, 0);
+                return;
+            }
+            int[] facing = {0, 48, 16, 32};
+            s.motion.frame(facing[direction] + 10);
+        }
+        enqueue(s, 3);
+    }
+
+    private boolean occupiedFurniture(ObjectEntry furniture, State user, boolean bed) {
+        int[] ox = {0, 1, 0, -1}, oy = {-1, 0, 1, 0};
+        int direction = furniture.frameIndex % 4;
+        int x = ActorMotion.x(furniture) + (bed ? 0 : ox[direction]);
+        int y = ActorMotion.y(furniture) + (bed ? 0 : oy[direction]);
+        for (ObjectEntry other : roster) {
+            if (other != user.actor && other.currentChunk != null && ActorMotion.x(other) == x && ActorMotion.y(other) == y
+                    && Math.abs(other.tz - furniture.tz) <= 5) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void patrol(State s) {
+        List<ObjectEntry> markers = new ArrayList<>();
+        for (ObjectEntry o : nearby(ActorMotion.x(s.actor), ActorMotion.y(s.actor), 25)) {
+            if (o.shapeIndex == 607) {
+                markers.add(o);
+            }
+        }
+        markers.sort(Comparator.comparingInt(o -> o.frameIndex));
+        if (markers.isEmpty()) {
+            roam(s, 4);
+            return;
+        }
+        ObjectEntry target = null;
+        for (ObjectEntry o : markers) {
+            if (o.frameIndex == s.patrol) {
+                target = o;
+                break;
+            }
+        }
+        if (target == null) {
+            s.patrolDirection = -s.patrolDirection;
+            s.patrol = Math.max(0, s.patrol + s.patrolDirection);
+            enqueue(s, 1);
+            return;
+        }
+        if (distance(s.actor, ActorMotion.x(target), ActorMotion.y(target)) <= 1) {
+            s.patrol += s.patrolDirection;
+            enqueue(s, 1);
+            return;
+        }
+        startWalk(s, ActorMotion.x(target), ActorMotion.y(target), target.tz, 1);
+    }
+
+    private List<ObjectEntry> nearby(int x, int y, int radius) {
+        List<ObjectEntry> result = new ArrayList<>();
+        for (int cy = Math.max(0, y - radius) / 16; cy <= (y + radius) / 16; cy++) {
+            for (int cx = Math.max(0, x - radius) / 16; cx <= (x + radius) / 16; cx++) {
+                Chunk chunk = world.chunkAt(cx, cy);
+                if (chunk != null) {
+                    for (ObjectEntry o : chunk.objects) {
+                        if (o.owner == null && distance(o, x, y) <= radius) {
+                            result.add(o);
+                        }
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    private void relocate(State s) {
+        for (int radius = 0; radius <= 3; radius++) {
+            for (int dy = -radius; dy <= radius; dy++) {
+                for (int dx = -radius; dx <= radius; dx++) {
+                    int x = s.ax + dx, y = s.ay + dy;
+                    int z = s.motion.walkingLift(x, y, s.az, x, y, null);
+                    if (z >= 0 && s.motion.move(x, y, z)) {
+                        s.motion.stand();
+                        s.travel = false;
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    private static int distance(ObjectEntry actor, int x, int y) {
+        return Math.max(Math.abs(ActorMotion.x(actor) - x), Math.abs(ActorMotion.y(actor) - y));
+    }
+}

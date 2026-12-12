@@ -39,8 +39,8 @@ final class ClothMapView extends Group implements com.badlogic.gdx.utils.Disposa
         imageWidth = frame.width;
         imageHeight = frame.height;
         hasMarker = showLocation;
-        markerX = (int) Math.round(tileX / 16.05 + 5);
-        markerY = (int) Math.round(tileY / 15.95 + 4);
+        markerX = (int) Math.round(WorldMapProjection.mapX(tileX));
+        markerY = (int) Math.round(WorldMapProjection.mapY(tileY));
         try {
             Pixmap image = frame.bi;
             for (int y = 0; y < imageHeight; y++) {
