@@ -27,7 +27,7 @@ final class ItemNames {
 
     String name(ObjectEntry item) {
         if (item.npc != null) {
-            return ConversationWorld.name(item);
+            return UsecodeWorld.name(item);
         }
         int shape = item.shapeIndex, frame = item.frameIndex & 31;
         int index = shape;

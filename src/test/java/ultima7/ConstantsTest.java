@@ -113,7 +113,7 @@ public class ConstantsTest {
     }
 
     @Test
-    public void startScreenWaitsForNewGameAndKeepsLoadAsPlaceholder() throws Exception {
+    public void startScreenOpensLoadBrowserAndWaitsForNewGame() throws Exception {
         Graphics graphics = Gdx.graphics;
         GL20 gl = Gdx.gl;
         GL20 gl20 = Gdx.gl20;
@@ -132,25 +132,70 @@ public class ConstantsTest {
             when(batch.getTransformMatrix()).thenReturn(new Matrix4());
             when(batch.getColor()).thenReturn(new com.badlogic.gdx.graphics.Color(1, 1, 1, 1));
             Stage stage = new Stage(new ScreenViewport(), batch);
-            Ultima7.StartScreen.NewGame start = mock(Ultima7.StartScreen.NewGame.class);
-            Ultima7.StartScreen menu = new Ultima7.StartScreen(start, stage, skin, ankh);
+            SaveGameDialog.Load start = mock(SaveGameDialog.Load.class);
+            String staticDir = System.getProperty("ultima7.staticDir");
+            if (staticDir != null) skin.add("music-note", GameDataLoader.musicNote(Path.of(staticDir)));
+            GameMusic music = mock(GameMusic.class);
+            when(music.enabled()).thenReturn(true);
+            Ultima7.StartScreen menu = new Ultima7.StartScreen(start, stage, skin, ankh, music);
             try {
                 menu.show();
                 verify(Gdx.input).setInputProcessor(stage);
                 menu.resize(1456, 912);
                 menu.render(0);
+                com.badlogic.gdx.scenes.scene2d.ui.CheckBox toggle = stage.getRoot().findActor("music-enabled");
+                if (staticDir != null) {
+                    assertNotNull(toggle.findActor("music-note"));
+                    assertEquals(toggle.getText().toString(), "");
+                }
+                assertSame(toggle.getStyle().checkboxOn, skin.getDrawable("check-on"));
+                assertSame(toggle.getStyle().checkboxOff, skin.getDrawable("check-off"));
+                assertTrue(toggle.isChecked());
+                click(toggle);
+                verify(music).setEnabled(false);
+                click(toggle);
+                verify(music).setEnabled(true);
+                Image note = new Image(ankh);
+                com.badlogic.gdx.scenes.scene2d.ui.Button button = GameScreen.musicButton(skin, note, music);
+                stage.addActor(button);
+                menu.render(0);
+                click(button);
+                verify(music, times(2)).setEnabled(false);
+                assertTrue(note.getColor().a < 1);
+                click(button);
+                verify(music, times(2)).setEnabled(true);
+                assertEquals(note.getColor().a, 1f);
+                button.remove();
                 click(stage.getRoot().findActor("load-existing-game"));
                 menu.render(0);
                 Label message = stage.getRoot().findActor("start-message");
-                assertTrue(message.getText().toString().contains("not available"));
+                assertNotNull(stage.getRoot().findActor("save-browser"));
+                click(stage.getRoot().findActor("save-back"));
+                assertNull(stage.getRoot().findActor("save-browser"));
                 menu.resize(800, 600);
                 menu.render(0);
+                SaveGameDialog.Save writer = mock(SaveGameDialog.Save.class);
+                SaveGameDialog browser = new SaveGameDialog(stage, skin, start, writer, true, () -> {});
+                menu.render(0);
+                assertEquals(browser.getWidth(), 800f);
+                assertEquals(browser.getHeight(), 600f);
+                click(browser.findActor("save-slot-1"));
+                com.badlogic.gdx.scenes.scene2d.ui.TextField field = browser.findActor("save-name");
+                field.setText("Trinsic");
+                click(browser.findActor("save-write"));
+                if (java.nio.file.Files.exists(SaveGame.slot(1))) {
+                    verifyNoInteractions(writer);
+                    click(browser.findActor("save-confirm"));
+                }
+                verify(writer).write(SaveGame.slot(1), "Trinsic");
+                assertNull(browser.getStage());
                 verifyNoInteractions(start);
                 click(stage.getRoot().findActor("start-new-game"));
                 menu.render(0);
                 assertTrue(message.getText().toString().contains("Loading"));
                 menu.render(0);
-                verify(start).start();
+                verify(start).open(null);
+                menu.dispose();
             } finally {
                 skin.dispose();
                 ankh.dispose();
@@ -166,14 +211,14 @@ public class ConstantsTest {
     }
 
     private void checkOpening(GameData game) throws Exception {
-        ConversationWorld world = new ConversationWorld(game.regions, game.records);
+        UsecodeWorld world = new UsecodeWorld(game.regions, game.records);
         WorldCollision map = new WorldCollision(game.regions, game.records);
         NpcSimulation sim = new NpcSimulation(map, NpcSchedules.load(game.staticDir.resolve("SCHEDULE.DAT")), world);
         ObjectEntry avatar = world.actor(-356), mayor = world.actor(-12);
         List<String> speech = new java.util.ArrayList<>();
         ObjectEntry[] speaker = new ObjectEntry[1];
         Usecode.Session[] pending = new Usecode.Session[1];
-        new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")),
+        UsecodeScheduler scripts = new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")),
                 game.flags, world, map, (caller, session) -> {
                     speaker[0] = caller;
                     pending[0] = session;
@@ -206,6 +251,8 @@ public class ConstantsTest {
         assertSame(speaker[0], mayor);
         assertEquals(pending[0].choices().size(), 2);
         assertTrue(pending[0].choices().containsAll(List.of("Yes", "No")));
+        pending[0] = null;
+        checkSave(game, world, sim, scripts);
     }
 
     private void checkPartyInventory(GameData game) throws Exception {
@@ -220,9 +267,27 @@ public class ConstantsTest {
             Stage stage = new Stage(new ScreenViewport(), mock(Batch.class));
             try {
                 stage.getViewport().update(1456, 912, true);
-                ConversationWorld world = new ConversationWorld(game.regions, game.records);
+                UsecodeWorld world = new UsecodeWorld(game.regions, game.records);
                 ObjectEntry companion = world.actor(-1);
                 assertNotNull(companion);
+                UsecodeScheduler scripts = new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")),
+                        game.flags, world, new WorldCollision(game.regions, game.records),
+                        (actor, session) -> fail("Unexpected modal session"), line -> fail(line));
+                ConversationPanel panel = new ConversationPanel(game.dayPalette(), skin, stage, game.staticDir, scripts, world);
+                try {
+                    stage.addActor(panel);
+                    scripts.say(companion, "First");
+                    ObjectEntry petre = world.actors().stream().filter(a -> "Petre".equals(UsecodeWorld.name(a)))
+                            .findFirst().orElseThrow();
+                    scripts.say(petre, "Second");
+                    assertFalse(panel.isOpen());
+                    com.badlogic.gdx.scenes.scene2d.ui.ScrollPane pane = panel.findActor("conversation-transcript");
+                    com.badlogic.gdx.scenes.scene2d.Group rows = (com.badlogic.gdx.scenes.scene2d.Group) pane.getActor();
+                    assertEquals(((Label) rows.getChildren().get(0)).getText().toString(), "Iolo: First");
+                    assertEquals(((Label) rows.getChildren().get(1)).getText().toString(), "Petre: Second");
+                } finally {
+                    panel.dispose();
+                }
                 world.intrinsic(0x1e, new Object[]{companion}, companion);
                 Inventory inventory = new Inventory(game.records, world.actor(-356));
                 assertTrue(inventory.add(companion, 5, 644, 0, 0));
@@ -255,7 +320,7 @@ public class ConstantsTest {
                     TextureRegion avatarArt = ((TextureRegionDrawable) artwork.getDrawable()).getRegion();
                     click(view.findActor("inventory-member-1"));
                     assertNotSame(((TextureRegionDrawable) artwork.getDrawable()).getRegion().getTexture(), avatarArt.getTexture());
-                    assertEquals(title.getText().toString(), ConversationWorld.name(companion));
+                    assertEquals(title.getText().toString(), UsecodeWorld.name(companion));
                     click(view.findActor("inventory-combine-gold"));
                     assertEquals(title.getText().toString(), "Avatar");
                     assertSame(((TextureRegionDrawable) artwork.getDrawable()).getRegion(), avatarArt);
@@ -535,7 +600,7 @@ public class ConstantsTest {
     }
 
     @Test
-    public void rendererAppliesObserverCutawayAndDungeonMaskToDrawingAndPicking() {
+    public void rendererAppliesObserverCutawayAndDungeonMaskToDrawingAndPicking() throws Exception {
         GameData game = new GameData();
         com.badlogic.gdx.Graphics savedGraphics = Gdx.graphics;
         com.badlogic.gdx.graphics.GL20 savedGl = Gdx.gl;
@@ -576,6 +641,19 @@ public class ConstantsTest {
             verify(batch).draw(any(com.badlogic.gdx.graphics.Texture.class), eq(40f),
                     eq((Constants.MAP_TILE_HEIGHT * 8 - 44) * 2f), eq(32f), eq(16f));
             assertSame(renderer.pickObject(47, 47), visible);
+            byte[] colors = new byte[768];
+            colors[7 * 3] = 63;
+            game.palettes.add(new Palette(0, colors));
+            byte[] png = SaveGameDialog.screenshot(renderer);
+            com.badlogic.gdx.graphics.Pixmap preview = new com.badlogic.gdx.graphics.Pixmap(png, 0, png.length);
+            try {
+                assertEquals(preview.getWidth(), 64);
+                assertEquals(preview.getHeight(), 64);
+                assertEquals(preview.getPixel(47 - 24, 47 - 24), 0xfc0000ff);
+                assertEquals(preview.getPixel(79 - 24, 63 - 24), 0x000000ff);
+            } finally {
+                preview.dispose();
+            }
             assertNull(renderer.pickObject(79, 63), "Blackness must intercept clicks on masked scenery");
             reset(batch);
             renderer.renderPeek();
@@ -616,4 +694,79 @@ public class ConstantsTest {
             frame.bi.dispose();
         }
     }
+
+    private void checkSave(GameData game, UsecodeWorld world, NpcSimulation sim, UsecodeScheduler scripts) throws Exception {
+        Path directory = java.nio.file.Files.createTempDirectory("u7-save");
+        Path file = directory.resolve("test.u7save");
+        ObjectEntry avatar = world.actor(-356), iolo = world.actor(-1);
+        Inventory inventory = new Inventory(game.records, avatar);
+        assertTrue(inventory.add(iolo, 7, 644, 0, 0));
+        ObjectEntry bag = inventory.create(801, 0, 0);
+        bag.owner = iolo;
+        bag.inventorySlot = 5;
+        iolo.contents.add(bag);
+        ObjectEntry item = inventory.create(644, 9, 0);
+        item.owner = bag;
+        bag.contents.add(item);
+        int coins = inventory.count(world.partyMembers(), 644, -1, -1);
+        ObjectEntry dropped = inventory.create(644, 23, 0);
+        assertTrue(scripts.place(dropped, 1075, 2214, 0));
+        ObjectEntry removed = inventory.create(644, 38, 0);
+        assertTrue(scripts.place(removed, 1075, 2214, 0));
+        Inventory.detach(removed);
+        ObjectEntry mayor = world.actor(-12);
+        mayor.contents.clear();
+        world.intrinsic(0x21, new Object[]{avatar, 1, 2}, avatar);
+        world.intrinsic(0x66, new Object[]{77}, avatar);
+        scripts.schedule(iolo, List.of(0x27, 4, 0x52, "Restored"), 1);
+        sim.act(.15f);
+        try {
+            SaveGame snapshot = SaveGame.capture(game, world, sim, scripts, "Trinsic", null);
+            snapshot.write(file);
+            item.quality = 1;
+            Inventory.detach(dropped);
+            assertEquals(SaveGame.metadata(file).name, "Trinsic");
+            SaveGame loaded = SaveGame.read(file);
+            GameData copy = GameDataLoader.savedGame(game.staticDir, loaded);
+            try {
+                UsecodeWorld next = new UsecodeWorld(copy.regions, copy.records);
+                WorldCollision map = new WorldCollision(copy.regions, copy.records);
+                NpcSimulation clock = new NpcSimulation(map, NpcSchedules.load(copy.staticDir.resolve("SCHEDULE.DAT")), next);
+                List<String> lines = new java.util.ArrayList<>();
+                UsecodeScheduler resumed = new UsecodeScheduler(new Usecode(copy.staticDir.resolve("USECODE")),
+                        copy.flags, next, map, (actor, session) -> fail("Unexpected dialogue"), lines::add);
+                loaded.restore(next, clock, resumed);
+                assertEquals(copy.flags, game.flags);
+                assertEquals(clock.gameMinutes(), sim.gameMinutes());
+                assertEquals(next.actor(-356).objectId, avatar.objectId);
+                assertEquals(ActorMotion.x(next.actor(-356)), ActorMotion.x(avatar));
+                assertTrue(next.isParty(next.actor(-1)));
+                assertEquals(new Inventory(copy.records, next.actor(-356)).count(next.partyMembers(), 644, -1, -1), coins);
+                assertEquals(clock.scheduleType(next.actor(-12)), sim.scheduleType(world.actor(-12)));
+                assertTrue(next.actor(-12).contents.isEmpty());
+                assertEquals(next.intrinsic(0x20, new Object[]{-356, 1}, avatar),
+                        world.intrinsic(0x20, new Object[]{-356, 1}, avatar));
+                assertEquals(next.intrinsic(0x65, new Object[]{77}, next.actor(-356)), 0);
+                ObjectEntry copiedBag = loaded.object(bag.objectId);
+                assertSame(copiedBag.owner, next.actor(-1));
+                assertEquals(copiedBag.inventorySlot, 5);
+                assertSame(loaded.object(item.objectId).owner, copiedBag);
+                assertEquals(copiedBag.contents.get(0).quality, 9);
+                assertEquals(ActorMotion.x(loaded.object(dropped.objectId)), 1075);
+                assertEquals(removed.objectId, 0);
+                assertFalse(loaded.object(dropped.objectId).currentChunk.objects.stream()
+                        .anyMatch(o -> o.shapeIndex == 644 && o.quality == 38));
+                clock.act(.2f);
+                assertFalse(lines.contains("Iolo: Restored"));
+                clock.act(.25f);
+                assertTrue(lines.contains("Iolo: Restored"), lines.toString());
+            } finally {
+                copy.dispose();
+            }
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+            java.nio.file.Files.deleteIfExists(directory);
+        }
+    }
+
 }

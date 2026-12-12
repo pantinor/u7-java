@@ -38,7 +38,7 @@ public class OriginalConversationTest {
         }
         assertNotNull(target);
         byte[] flags = Files.readAllBytes(root.resolveSibling("GAMEDAT").resolve("FLAGINIT"));
-        return new Fixture(usecode, new ConversationWorld(world.regions, new Inventory(records,avatar)), target, flags);
+        return new Fixture(usecode, new UsecodeWorld(world.regions, new Inventory(records,avatar)), target, flags);
     }
 
     @Test public void petreNameJobAndFarewellFollowOriginalScript() throws Exception {
@@ -100,8 +100,8 @@ public class OriginalConversationTest {
     }
 
     private static final class Fixture {
-        final Usecode code; final ConversationWorld world; final ObjectEntry target; final byte[] flags;
-        Fixture(Usecode code, ConversationWorld world, ObjectEntry target, byte[] flags) {
+        final Usecode code; final UsecodeWorld world; final ObjectEntry target; final byte[] flags;
+        Fixture(Usecode code, UsecodeWorld world, ObjectEntry target, byte[] flags) {
             this.code = code; this.world = world; this.target = target; this.flags = flags;
         }
         Usecode.Session start() { return code.start(target.npc.usecode, target, flags, world); }

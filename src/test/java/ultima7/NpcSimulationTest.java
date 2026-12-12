@@ -29,7 +29,7 @@ public class NpcSimulationTest {
         final CollisionTestWorld data = new CollisionTestWorld();
         final List<Frame> allocated = new ArrayList<>();
         final ObjectEntry avatar, npc;
-        final ConversationWorld world;
+        final UsecodeWorld world;
         final NpcSimulation sim;
 
         Fixture(int x, int y, int type, byte[] timetable) {
@@ -39,7 +39,7 @@ public class NpcSimulationTest {
             r.frames = new Frame[64];
             for (int i = 0; i < r.frames.length; i++) { r.frames[i] = new Frame(i, 0, 0, 0, 0); allocated.add(r.frames[i]); }
             avatar = person(0, 8, 8, 31); npc = person(1, x, y, type);
-            world = new ConversationWorld(data.regions, data.records);
+            world = new UsecodeWorld(data.regions, data.records);
             sim = new NpcSimulation(data.collision, NpcSchedules.read(timetable), world);
         }
         ObjectEntry person(int id, int x, int y, int type) {
@@ -166,7 +166,7 @@ public class NpcSimulationTest {
     @Test public void companionSpacingUsesJoinOrderRatherThanNpcNumber() {
         try (Fixture f = new Fixture(25,10,15,timetable(new int[0][]))) {
             ObjectEntry laterNpcNumber = f.person(8,25,12,15);
-            ConversationWorld world = new ConversationWorld(f.data.regions, f.data.records);
+            UsecodeWorld world = new UsecodeWorld(f.data.regions, f.data.records);
             NpcSimulation sim = new NpcSimulation(f.data.collision,NpcSchedules.read(timetable(new int[0][])),world);
             world.intrinsic(0x1e,new Object[]{laterNpcNumber},laterNpcNumber);
             world.intrinsic(0x1e,new Object[]{f.npc},f.npc);
@@ -281,7 +281,7 @@ public class NpcSimulationTest {
             ObjectEntry chair = f.data.object(873, 14, 10, 0); chair.frameIndex = 1;
             f.person(2, 15, 10, 15); // Already occupying the chair's sitting tile.
             // The roster is intentionally loaded once; construct the runtime after adding the actor.
-            ConversationWorld world = new ConversationWorld(f.data.regions, f.data.records);
+            UsecodeWorld world = new UsecodeWorld(f.data.regions, f.data.records);
             NpcSimulation sim = new NpcSimulation(f.data.collision, NpcSchedules.read(timetable(new int[0][])), world);
             for (int i = 0; i < 100; i++) sim.act(.05f);
             assertNotEquals(f.npc.frameIndex & 15, 10);
@@ -296,7 +296,7 @@ public class NpcSimulationTest {
     @Test public void simultaneousNpcSearchesShareTheirBudgetAndAllGetUpdates() {
         try (Fixture f = new Fixture(12, 10, 1, timetable(new int[0][]))) {
             for (int id = 2; id <= 40; id++) f.person(id, 10 + id % 8 * 3, 14 + id / 8 * 3, 1);
-            ConversationWorld world = new ConversationWorld(f.data.regions, f.data.records);
+            UsecodeWorld world = new UsecodeWorld(f.data.regions, f.data.records);
             NpcSimulation sim = new NpcSimulation(f.data.collision, NpcSchedules.read(timetable(new int[0][])), world);
             java.util.Set<ObjectEntry> moved = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
             for (int tick = 0; tick < 500; tick++) {

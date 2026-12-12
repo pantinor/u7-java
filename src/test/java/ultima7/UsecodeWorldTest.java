@@ -5,7 +5,7 @@ import org.testng.annotations.Test;
 import ultima7.GameData.ObjectEntry;
 import static org.testng.Assert.*;
 
-public class ConversationWorldTest {
+public class UsecodeWorldTest {
     private ObjectEntry person(CollisionTestWorld world, int id, int x, int y) {
         ObjectEntry o = new ObjectEntry(); o.shapeIndex = 100; o.tx = x; o.ty = y;
         o.npc = new NpcLoader.Npc(id, id == 0 ? "Avatar" : "Test_Person", x, y, 0, 100, 0, true, false, 0, 15);
@@ -22,7 +22,7 @@ public class ConversationWorldTest {
         data.records.get(644).weight = 1;
         data.shape(801, false, false, 1, 1, 1).tfa[1] = Shapes.container;
         Inventory items = new Inventory(data.records, avatar);
-        ConversationWorld world = new ConversationWorld(data.regions, items);
+        UsecodeWorld world = new UsecodeWorld(data.regions, items);
         world.intrinsic(0x1e, new Object[]{joined}, joined);
         assertEquals(world.partyMembers().size(), 2);
         assertSame(world.partyMembers().get(0), avatar);
@@ -56,7 +56,7 @@ public class ConversationWorldTest {
         data.shape(644,false,false,1,1,1).tfa[1] = Shapes.quantity;
         data.records.get(644).weight = 1;
         data.shape(377,false,false,1,1,1).weight = 1;
-        ConversationWorld w = new ConversationWorld(data.regions, new Inventory(data.records,avatar));
+        UsecodeWorld w = new UsecodeWorld(data.regions, new Inventory(data.records,avatar));
         assertEquals(w.intrinsic(0x28, new Object[]{-357,644,-359,-359},avatar),0);
         assertEquals(w.intrinsic(0x2b,new Object[]{500,644,-359,-359,1},avatar),0,"Missing gold cannot be spent");
         assertTrue(Usecode.truth(w.intrinsic(0x2c,new Object[]{500,644,-359,-359,1},avatar)));
@@ -74,7 +74,7 @@ public class ConversationWorldTest {
     @Test public void npcFlagsUseIdentityAndPartyMembershipChangesPersist() {
         CollisionTestWorld data = new CollisionTestWorld(); ObjectEntry avatar = person(data,0,1,1);
         ObjectEntry first = person(data,1,2,2), second = person(data,2,2,2);
-        ConversationWorld w = new ConversationWorld(data.regions, data.records);
+        UsecodeWorld w = new UsecodeWorld(data.regions, data.records);
         w.intrinsic(0x89,new Object[]{-1,28},first);
         assertEquals(w.intrinsic(0x88,new Object[]{-1,28},first),1);
         assertEquals(w.intrinsic(0x88,new Object[]{-2,28},second),0,"Coincident NPCs are distinct actors");
@@ -85,14 +85,14 @@ public class ConversationWorldTest {
         assertSame(w.intrinsic(0x1b,new Object[]{-356},first),avatar);
         assertEquals(w.intrinsic(0x3a,new Object[]{avatar},first),-356);
         assertSame(w.intrinsic(0x1b,new Object[]{100},first),first,"Original shape-number caller references resolve");
-        assertEquals(ConversationWorld.name(first),"Test Person");
+        assertEquals(UsecodeWorld.name(first),"Test Person");
     }
 
     @Test public void dialogueRecognizesReadiedItemsUsingBlackGateSlotNumbers() {
         CollisionTestWorld data=new CollisionTestWorld();ObjectEntry avatar=person(data,0,1,1);
         data.shape(955,false,false,1,1,1).readyType=20;data.records.get(955).weight=1;
         Inventory inventory=new Inventory(data.records,avatar);
-        ConversationWorld world=new ConversationWorld(data.regions, inventory);
+        UsecodeWorld world=new UsecodeWorld(data.regions, inventory);
         ObjectEntry amulet=inventory.create(955,0,1);assertTrue(inventory.transfer(amulet,avatar));
         assertEquals(world.intrinsic(0x67,new Object[0],avatar),0);
         assertNull(inventory.ready(amulet,Equipment.Slot.NECK));

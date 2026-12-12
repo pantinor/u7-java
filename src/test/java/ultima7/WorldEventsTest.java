@@ -27,7 +27,7 @@ public class WorldEventsTest {
             // Store event number in flag zero and increment the invocation count.
             Usecode code = new Usecode(UsecodeTest.function(1, 0, 0, "", new int[0],
                     0x48, 0x43, 0, 0, 0x42, 1, 0, 0x13, 0x09, 0x43, 1, 0, 0x25));
-            ConversationWorld world = new ConversationWorld(data.regions, data.records);
+            UsecodeWorld world = new UsecodeWorld(data.regions, data.records);
             scripts = new UsecodeScheduler(code, flags, world, data.collision,
                     (actor, session) -> fail("Unexpected conversation"), lines::add);
         }

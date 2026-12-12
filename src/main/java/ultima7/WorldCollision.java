@@ -11,6 +11,7 @@ import ultima7.GameData.Shape;
 public final class WorldCollision {
 
     public static final int MAX_LIFT = 255;
+    private static final int GRAB_RANGE = 5;
     private final Region[][] regions;
     private final List<ShapeRecord> records;
 
@@ -82,6 +83,10 @@ public final class WorldCollision {
     }
 
     private BitSet blockedAt(int x, int y, ObjectEntry ignore, ObjectEntry secondIgnore) {
+        return blockedAt(x, y, ignore, secondIgnore, false);
+    }
+
+    private BitSet blockedAt(int x, int y, ObjectEntry ignore, ObjectEntry secondIgnore, boolean reaching) {
         BitSet blocked = new BitSet();
         // TFA footprints extend northwest from their anchor, at most eight tiles.
         // Objects in the east/south adjacent chunks can therefore cover this tile.
@@ -99,6 +104,10 @@ public final class WorldCollision {
                     if (shape == null || !shape.isSolid() || shape.get3dHeight() == 0) {
                         continue;
                     }
+                    // Exult ignores actors and movable items on the final reach line.
+                    if (reaching && (object.npc != null || Inventory.movable(object, shape))) {
+                        continue;
+                    }
                     int anchorX = cx * 16 + object.tx;
                     int anchorY = cy * 16 + object.ty;
                     if (x <= anchorX && x > anchorX - shape.get3dXtiles(object.frameIndex)
@@ -110,6 +119,43 @@ public final class WorldCollision {
         }
 
         return blocked;
+    }
+
+    boolean canReach(ObjectEntry actor, ObjectEntry target) {
+        if (actor == null || actor.currentChunk == null || target == null || target.currentChunk == null
+                || target.owner != null || Math.abs(actor.tz - target.tz) > 5) {
+            return false;
+        }
+        ShapeRecord body = record(actor.shapeIndex), item = record(target.shapeIndex);
+        if (body == null || item == null) return false;
+
+        // Tile anchors are the southeast corners. Measure from the closest edges.
+        int ax = ActorMotion.x(actor), ay = ActorMotion.y(actor);
+        int tx = ActorMotion.x(target), ty = ActorMotion.y(target);
+        int x = Math.min(ax, Math.max(tx, ax - body.get3dXtiles(actor.frameIndex) + 1));
+        int y = Math.min(ay, Math.max(ty, ay - body.get3dYtiles(actor.frameIndex) + 1));
+        int endX = Math.min(tx, Math.max(x, tx - item.get3dXtiles(target.frameIndex) + 1));
+        int endY = Math.min(ty, Math.max(y, ty - item.get3dYtiles(target.frameIndex) + 1));
+        int dx = endX - x, dy = endY - y;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) > GRAB_RANGE) return false;
+
+        // Trace from shoulder height to the item, including vertical obstructions.
+        int z = actor.tz + Math.max(0, body.get3dHeight() - 1);
+        int dz = target.tz - z;
+        int steps = Math.max(Math.max(Math.abs(dx), Math.abs(dy)), Math.abs(dz));
+        int previousX = x, previousY = y;
+        for (int i = 1; i <= steps; i++) {
+            float fraction = (float) i / steps;
+            int px = Math.round(x + dx * fraction), py = Math.round(y + dy * fraction);
+            int lift = Math.round(z + dz * fraction);
+            if (blockedAt(px, py, actor, target, true).get(lift)) return false;
+            if (px != previousX && py != previousY
+                    && blockedAt(px, previousY, actor, target, true).get(lift)
+                    && blockedAt(previousX, py, actor, target, true).get(lift)) return false;
+            previousX = px;
+            previousY = py;
+        }
+        return true;
     }
 
     boolean clearOfObjects(int x, int y, int lift, int height, ObjectEntry ignore) {

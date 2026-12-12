@@ -1,6 +1,8 @@
 package ultima7;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.InputAdapter;
+import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.Input.Keys;
 import com.badlogic.gdx.Input.Buttons;
 import com.badlogic.gdx.InputMultiplexer;
@@ -12,16 +14,18 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.Vector2;
 import java.io.IOException;
+import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.ui.Button;
+import com.badlogic.gdx.scenes.scene2d.ui.Skin;
+import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.Scaling;
 import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
-import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.scenes.scene2d.actions.Actions;
 import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
@@ -32,16 +36,21 @@ import static ultima7.Constants.MAP_TILE_HEIGHT;
 import static ultima7.Constants.TILE_DIM;
 import static ultima7.Ultima7.MAP_VIEWPORT_DIM;
 
-public class GameScreen extends BaseScreen {
+public class GameScreen extends InputAdapter implements Screen {
+
+    private final Stage stage;
+    private final Viewport viewport = new ScreenViewport();
+    private final OrthographicCamera camera;
+    private final Vector3 mapPixelCoords = new Vector3();
+    private float time;
 
     private final U7MapRenderer renderer;
     private final Batch batch;
     private final GameFrame frame;
-    private final Label locationLabel = new Label("", Ultima7.SKIN, "hud");
     private final Label characterName = new Label("", Ultima7.SKIN, "hud");
     private final ConversationPanel conversation;
     private final UsecodeScheduler scripts;
-    private final ConversationWorld conversationWorld;
+    private final UsecodeWorld usecodeWorld;
     private final NpcSimulation npcSimulation;
     private boolean worldSuspended;
     private ClothMapView clothMap;
@@ -61,10 +70,10 @@ public class GameScreen extends BaseScreen {
     private InventoryDialog inventoryDialog;
     private boolean inventoryKeyHeld;
     private final Viewport mapViewPort;
-    private final Stage mapStage;
 
     private final float unitScale = 2.0f;
 
+    private static final int BUTTON_SPACING = 54;
     private static final int MAP_SCREEN_X = 32;
     private static final int MAP_SCREEN_Y = 80;
     private static final int POINTER_X = TILE_DIM * 52;
@@ -87,16 +96,34 @@ public class GameScreen extends BaseScreen {
     private boolean useKeyHeld;
     private boolean goToKeyHeld;
     private GoToDialog goTo;
-    private String status = "";
-    private float statusUntil;
 
-    GameScreen(GameData game, GameMusic music) {
+    private final SaveGameDialog.Load loader;
+    private SaveGameDialog saves;
+    private int saveRequest;
+
+    GameScreen(GameData game, GameMusic music, SaveGame saved, SaveGameDialog.Load loader) {
+        this.loader = loader;
         this.game = game;
-        frame = new GameFrame(game.whitePixel());
-        peek = new AreaPeek(game, MAP_VIEWPORT_DIM, unitScale);
         collision = new WorldCollision(game.regions, game.records);
         avatar = findAvatar();
         inventory = new Inventory(game.records, avatar);
+        usecodeWorld = new UsecodeWorld(game.regions, inventory);
+        try {
+            npcSimulation = new NpcSimulation(collision,
+                    NpcSchedules.load(game.staticDir.resolve("SCHEDULE.DAT")), usecodeWorld);
+        } catch (IOException | IllegalArgumentException exception) {
+            throw new IllegalStateException("Unable to load original NPC schedules", exception);
+        }
+        try {
+            scripts = new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")), game.flags,
+                    usecodeWorld, collision, this::presentScript, this::log);
+            scripts.setMusic(music);
+            if (saved != null) saved.restore(usecodeWorld, npcSimulation, scripts);
+        } catch (IOException exception) {
+            throw new IllegalStateException("Unable to load Usecode", exception);
+        }
+        frame = new GameFrame(game.whitePixel());
+        peek = new AreaPeek(game, MAP_VIEWPORT_DIM, unitScale);
         int avatarHeight = game.records.get(avatar.shapeIndex).get3dHeight();
         movement = new PlayerMovement(collision, Math.max(1, avatarHeight), avatar);
         doors = new DoorInteraction(collision);
@@ -112,22 +139,13 @@ public class GameScreen extends BaseScreen {
         batch = new SpriteBatch();
 
         stage = new Stage(viewport);
-        initializeLocationLabel();
-        addMapButton("open-inventory", 801, MAP_SCREEN_X, this::openInventory);
-        addMapButton("open-goto", 178, MAP_SCREEN_X + 54, this::openGoTo);
-        conversationWorld = new ConversationWorld(game.regions, inventory);
+        addMapButton("open-save", new Image(new DiskIcon()), MAP_SCREEN_X, () -> requestSave(Keys.F2));
+        addMapButton("open-inventory", new Image(game.records.get(801).frame(0).texture), MAP_SCREEN_X + BUTTON_SPACING, this::openInventory);
+        addMapButton("open-goto", new Image(game.records.get(178).frame(0).texture), MAP_SCREEN_X + 2 * BUTTON_SPACING, this::openGoTo);
+        stage.addActor(musicButton(Ultima7.SKIN, new Image(game.records.get(275).frame(2).texture), music));
         try {
-            npcSimulation = new NpcSimulation(collision,
-                    NpcSchedules.load(game.staticDir.resolve("SCHEDULE.DAT")), conversationWorld);
-        } catch (IOException | IllegalArgumentException exception) {
-            throw new IllegalStateException("Unable to load original NPC schedules", exception);
-        }
-        try {
-            scripts = new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")), game.flags,
-                    conversationWorld, collision, this::presentScript, this::log);
-            scripts.setMusic(music);
             conversation = new ConversationPanel(game.dayPalette(), Ultima7.SKIN, stage, game.staticDir,
-                    scripts, conversationWorld);
+                    scripts, usecodeWorld);
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load original conversations", exception);
         }
@@ -139,8 +157,6 @@ public class GameScreen extends BaseScreen {
         camera = new OrthographicCamera(Ultima7.MAP_VIEWPORT_DIM, Ultima7.MAP_VIEWPORT_DIM);
 
         mapViewPort = new ScreenViewport(camera);
-
-        mapStage = new Stage(mapViewPort);
 
         renderer = new U7MapRenderer(game, unitScale);
 
@@ -164,13 +180,8 @@ public class GameScreen extends BaseScreen {
         return avatar.hidden || scripts.controls(avatar);
     }
 
-    private void addMapButton(String name, int shape, int left, Runnable action) {
-        Button button = new Button(Ultima7.SKIN, "blue");
-        button.setName(name);
-        button.setBounds(left, 8, 46, 46);
-        Image icon = new Image(game.records.get(shape).frame(0).texture);
-        icon.setScaling(Scaling.fit);
-        button.add(icon).size(32);
+    private void addMapButton(String name, Image icon, int left, Runnable action) {
+        Button button = mapButton(Ultima7.SKIN, name, icon, left);
         button.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
@@ -182,11 +193,28 @@ public class GameScreen extends BaseScreen {
         stage.addActor(button);
     }
 
-    private void initializeLocationLabel() {
-        locationLabel.setName("location-status");
-        locationLabel.setAlignment(Align.left);
-        locationLabel.setTouchable(Touchable.disabled);
-        stage.addActor(locationLabel);
+    static Button musicButton(Skin skin, Image note, GameMusic music) {
+        Button button = mapButton(skin, "music-enabled", note, MAP_SCREEN_X + 3 * BUTTON_SPACING);
+        note.setName("music-note");
+        button.setChecked(music.enabled());
+        note.getColor().a = button.isChecked() ? 1f : .35f;
+        button.addListener(new ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                music.setEnabled(button.isChecked());
+                note.getColor().a = button.isChecked() ? 1f : .35f;
+            }
+        });
+        return button;
+    }
+
+    private static Button mapButton(Skin skin, String name, Image icon, int left) {
+        Button button = new Button(skin, "blue");
+        button.setName(name);
+        button.setBounds(left, 8, 46, 46);
+        icon.setScaling(Scaling.fit);
+        button.add(icon).size(32);
+        return button;
     }
 
     private void initializeHoverAndDrag() {
@@ -233,24 +261,16 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void hide() {
-        worldSuspended = true;
-        dismissReading();
-        dismissClothMap();
-        cancelDrag();
-        dismissInventory();
-        inventoryKeyHeld = false;
+        suspendWorld();
         conversation.close();
-        dismissGoTo();
-        goToKeyHeld = false;
-        peek.dismiss();
-        movement.clearInput();
-        useKeyHeld = false;
-        lastClickedWinch = null;
-        movementCursor.reset();
     }
 
     @Override
     public void pause() {
+        suspendWorld();
+    }
+
+    private void suspendWorld() {
         worldSuspended = true;
         dismissReading();
         dismissClothMap();
@@ -271,15 +291,6 @@ public class GameScreen extends BaseScreen {
         worldSuspended = false;
     }
 
-    @Override
-    public void setMapPixelCoords(Vector3 v, int tilex, int tiley) {
-        if (v == newMapPixelCoords) {
-            movement.setPosition(tilex, tiley, 0);
-            moongates.arrived(tilex, tiley, 0);
-        }
-        tileToWorld(v, tilex, tiley, 0, unitScale);
-    }
-
     static void tileToWorld(Vector3 target, int x, int y, int lift, float scale) {
         float liftPixels = lift * TILE_DIM * scale / 2;
         target.set(x * TILE_DIM * scale - liftPixels,
@@ -287,12 +298,7 @@ public class GameScreen extends BaseScreen {
     }
 
     private void updateMapPixelCoords() {
-        tileToWorld(newMapPixelCoords, movement.getX(), movement.getY(), movement.getLift(), unitScale);
-    }
-
-    @Override
-    public void setCurrentMapCoords(Vector3 v) {
-        v.set(movement.getX(), movement.getY(), movement.getLift());
+        tileToWorld(mapPixelCoords, movement.getX(), movement.getY(), movement.getLift(), unitScale);
     }
 
     @Override
@@ -319,6 +325,11 @@ public class GameScreen extends BaseScreen {
     @Override
     public void render(float delta) {
 
+        if (saves != null) {
+            stage.act(delta);
+            stage.draw();
+            return;
+        }
         time += delta;
 
         Gdx.gl.glClearColor(0, 0, 0, 0);
@@ -345,8 +356,8 @@ public class GameScreen extends BaseScreen {
         }
         // Keep the Avatar's walking tile at the same map position at any window size.
         camera.position.set(
-                newMapPixelCoords.x + camera.viewportWidth / 2 - POINTER_X,
-                newMapPixelCoords.y + camera.viewportHeight / 2 - POINTER_Y,
+                mapPixelCoords.x + camera.viewportWidth / 2 - POINTER_X,
+                mapPixelCoords.y + camera.viewportHeight / 2 - POINTER_Y,
                 0);
 
         camera.update();
@@ -367,31 +378,20 @@ public class GameScreen extends BaseScreen {
 
         frame.draw(batch, viewport.getWorldWidth(), viewport.getWorldHeight(), MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM);
 
-        Vector3 v = new Vector3();
-        setCurrentMapCoords(v);
-        int nx = (int) v.x;
-        int ny = (int) v.y;
-        int sx = nx * 8 / 2048;
-        int sy = ny * 8 / 2048;
-        int cx = ((nx * 8) - (sx * 2048)) / 128;
-        int cy = ((ny * 8) - (sy * 2048)) / 128;
-        String location = String.format("[%d, %d, z=%d] region [%d][%d] chunk [%d][%d]", nx, ny, (int) v.z, sy, sx, cy, cx);
-        locationLabel.setText(location + (time < statusUntil ? "  " + status : ""));
-        locationLabel.setBounds(200, viewport.getWorldHeight() - 44, Math.max(0, viewport.getWorldWidth() - 216), 28);
-
         batch.end();
-
-        mapStage.act();
-        mapStage.draw();
 
         stage.draw();
         peek.render(batch, viewport.getWorldWidth(), viewport.getWorldHeight(), delta,
                 movement.getX(), movement.getY(), movement.getLift());
-
+        if (saveRequest != 0) handleSaveRequest();
     }
 
     @Override
     public boolean keyDown(int keycode) {
+        if (keycode == Keys.F2 || keycode == Keys.F3 || keycode == Keys.F5 || keycode == Keys.F9) {
+            requestSave(keycode);
+            return true;
+        }
         if (sign != null) {
             return sign.keyDown(keycode);
         }
@@ -540,7 +540,7 @@ public class GameScreen extends BaseScreen {
             movement.setPosition(x, y, lift);
             moongates.arrived(x, y, lift);
             updateMapPixelCoords();
-            log("Teleported to " + x + ", " + y + ", z=" + lift + ".");
+            log("Teleported.");
         }, () -> goTo = null);
         goTo.open(stage);
     }
@@ -572,7 +572,7 @@ public class GameScreen extends BaseScreen {
         lastClickedWinch = null;
         characterName.setVisible(false);
         try {
-            inventoryDialog = new InventoryDialog(game, Ultima7.SKIN, conversationWorld.partyMembers(), itemNames, new InventoryDialog.WorldActions() {
+            inventoryDialog = new InventoryDialog(game, Ultima7.SKIN, usecodeWorld.partyMembers(), itemNames, new InventoryDialog.WorldActions() {
                 @Override
                 public String dropNear(Inventory source, ObjectEntry item) {
                     return dropInventoryNear(source, item);
@@ -677,7 +677,7 @@ public class GameScreen extends BaseScreen {
         try {
             clothMap = new ClothMapView(game.staticDir.resolve("SPRITES.VGA"), Ultima7.SKIN,
                     game.dayPalette(), movement.getX(), movement.getY(),
-                    conversationWorld.hasPartyItem(650) && !renderer.isObserverInside());
+                    usecodeWorld.hasPartyItem(650) && !renderer.isObserverInside());
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load the original cloth map", exception);
         }
@@ -694,12 +694,7 @@ public class GameScreen extends BaseScreen {
     }
 
     private boolean canAccessContainer(ObjectEntry container) {
-        if (inventory.carried(container)) {
-            return true;
-        }
-        return container != null && container.currentChunk != null
-                && Math.max(Math.abs(ActorMotion.x(container) - movement.getX()), Math.abs(ActorMotion.y(container) - movement.getY())) <= 3
-                && Math.abs(container.tz - movement.getLift()) <= 5;
+        return inventory.carried(container) || collision.canReach(avatar, container);
     }
 
     private void openReading(ObjectEntry item) {
@@ -794,11 +789,6 @@ public class GameScreen extends BaseScreen {
         }
     }
 
-    private ObjectEntry characterAt(int screenX, int screenY) {
-        ObjectEntry picked = objectAt(screenX, screenY);
-        return picked != null && picked.npc != null ? picked : null;
-    }
-
     private ObjectEntry objectAt(int screenX, int screenY) {
         updateMouseAim(screenX, screenY);
         if (!mouseInMap) {
@@ -824,7 +814,6 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public boolean mouseMoved(int screenX, int screenY) {
-        super.mouseMoved(screenX, screenY);
         updateMouseAim(screenX, screenY);
         return mouseInMap;
     }
@@ -839,7 +828,7 @@ public class GameScreen extends BaseScreen {
             return true;
         }
         if (scriptControlsAvatar() && !conversation.isOpen()) {
-            return true;
+            return false; // Allow the stage to receive music button clicks.
         }
         if (goTo != null || inventoryDialog != null) {
             return false;
@@ -903,7 +892,7 @@ public class GameScreen extends BaseScreen {
                 return true;
             }
             lastClickedWinch = null;
-            if (inventory.movable(clicked)) {
+            if (inventory.canGrab(clicked, collision)) {
                 dragCandidate = clicked;
                 dragPointer = pointer;
                 dragStartX = mouseUi.x;
@@ -954,7 +943,8 @@ public class GameScreen extends BaseScreen {
         }
         updateMouseAim(screenX, screenY);
         if (dragCandidate != null && pointer == dragPointer && button == Buttons.LEFT) {
-            ObjectEntry target = dragging ? objectAt(screenX, screenY) : null;
+            ObjectEntry target = dragging && inventory.canGrab(dragCandidate, collision)
+                    ? objectAt(screenX, screenY) : null;
             if (target == avatar || inventory.container(target)) {
                 String error = target == avatar ? inventory.pickup(dragCandidate)
                         : !canAccessContainer(target) ? "That container is out of reach." : inventory.store(dragCandidate, target);
@@ -972,8 +962,7 @@ public class GameScreen extends BaseScreen {
         return false;
     }
 
-    @Override
-    public void finishTurn(int currentX, int currentY) {
+    private void finishTurn(int currentX, int currentY) {
         Moongates.Destination destination = moongates.step(movement);
         if (destination != null) {
             updateMapPixelCoords();
@@ -983,10 +972,8 @@ public class GameScreen extends BaseScreen {
         }
     }
 
-    @Override
-    public void log(String s) {
-        status = s;
-        statusUntil = time + 2;
+    private void log(String s) {
+        conversation.announce(null, s);
     }
 
     @Override
@@ -1010,24 +997,18 @@ public class GameScreen extends BaseScreen {
 
     @Override
     public void dispose() {
-        worldSuspended = true;
-        dismissReading();
-        dismissClothMap();
-        cancelDrag();
-        dismissInventory();
+        if (saves != null) saves.dispose();
+        suspendWorld();
         conversation.dispose();
-        dismissGoTo();
         peek.dispose();
-        movement.clearInput();
         movementCursor.dispose();
         renderer.dispose();
         batch.dispose();
-        mapStage.dispose();
         stage.dispose();
     }
 
     private boolean worldPaused() {
-        return worldSuspended || goTo != null || inventoryDialog != null || clothMap != null || reading != null || sign != null || dragCandidate != null
+        return saves != null || saveRequest != 0 || worldSuspended || goTo != null || inventoryDialog != null || clothMap != null || reading != null || sign != null || dragCandidate != null
                 || peek.isVisible() || conversation.isOpen();
     }
 
@@ -1041,4 +1022,60 @@ public class GameScreen extends BaseScreen {
             }
         }
     }
+
+    private void requestSave(int key) {
+        if (worldPaused() || scriptControlsAvatar() || game.flags[0x3b] == 0 || portcullises.moving()) {
+            log("Save and load are available during normal play.");
+            return;
+        }
+        movement.clearInput();
+        movementCursor.reset();
+        saveRequest = key;
+    }
+
+    private void handleSaveRequest() {
+        int key = saveRequest;
+        saveRequest = 0;
+        if (worldPaused()) return;
+        try {
+            if (key == Keys.F9) {
+                loader.open(SaveGame.slot(0));
+                return;
+            }
+            byte[] picture = SaveGameDialog.screenshot(renderer);
+            SaveGameDialog.Save writer = (path, name) -> {
+                SaveGame.capture(game, usecodeWorld, npcSimulation, scripts, name, picture).write(path);
+                log("Saved " + name);
+            };
+            if (key == Keys.F5) writer.write(SaveGame.slot(0), "Quick Save");
+            else saves = new SaveGameDialog(stage, Ultima7.SKIN, loader, writer, key == Keys.F2, () -> saves = null);
+        } catch (Exception e) {
+            Gdx.app.error("Saved games", "Operation failed", e);
+            log(key == Keys.F9 ? "No readable quick save." : "Could not save game.");
+        }
+    }
+
+    private final class DiskIcon extends com.badlogic.gdx.scenes.scene2d.utils.BaseDrawable {
+        DiskIcon() {
+            setMinWidth(32);
+            setMinHeight(32);
+        }
+
+        @Override public void draw(Batch batch, float x, float y, float width, float height) {
+            float old = batch.getPackedColor();
+            float u = width / 16, v = height / 16;
+            batch.setColor(.13f, .15f, .19f, 1);
+            batch.draw(game.whitePixel(), x + u, y + v, 14 * u, 13 * v);
+            batch.draw(game.whitePixel(), x + u, y + 14 * v, 12 * u, v);
+            batch.setColor(.96f, .82f, .49f, 1);
+            batch.draw(game.whitePixel(), x + 3 * u, y + 2 * v, 10 * u, 6 * v);
+            batch.setColor(.8f, .85f, .88f, 1);
+            batch.draw(game.whitePixel(), x + 4 * u, y + 10 * v, 8 * u, 5 * v);
+            batch.setColor(.2f, .22f, .25f, 1);
+            batch.draw(game.whitePixel(), x + 9 * u, y + 11 * v, 2 * u, 3 * v);
+            batch.draw(game.whitePixel(), x + 5 * u, y + 5 * v, 6 * u, v);
+            batch.setPackedColor(old);
+        }
+    }
+
 }

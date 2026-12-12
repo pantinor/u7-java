@@ -47,7 +47,7 @@ final class NpcSimulation extends Action {
 
     private final WorldCollision world;
     private final NpcSchedules schedules;
-    private final ConversationWorld usecode;
+    private final UsecodeWorld usecode;
     private final ObjectEntry avatar;
     private final List<ObjectEntry> roster;
     private final DoorInteraction doors;
@@ -61,7 +61,7 @@ final class NpcSimulation extends Action {
     private int initialMinutes = 360, previousPeriod = 2, pathCursor;
     int lastEvents, lastPathNodes;
 
-    NpcSimulation(WorldCollision world, NpcSchedules schedules, ConversationWorld usecode) {
+    NpcSimulation(WorldCollision world, NpcSchedules schedules, UsecodeWorld usecode) {
         this.world = world;
         this.schedules = schedules;
         this.usecode = usecode;
@@ -684,4 +684,61 @@ final class NpcSimulation extends Action {
     private static int distance(ObjectEntry actor, int x, int y) {
         return Math.max(Math.abs(ActorMotion.x(actor) - x), Math.abs(ActorMotion.y(actor) - y));
     }
+
+    void capture(SaveGame.World world, java.util.BitSet visited) {
+        world.seconds = seconds;
+        world.initialMinutes = initialMinutes;
+        for (State s : states) {
+            SaveGame.Activity a = new SaveGame.Activity();
+            a.actor = SaveGame.id(s.actor, visited);
+            a.type = s.type;
+            a.x = s.ax;
+            a.y = s.ay;
+            a.z = s.az;
+            a.active = s.active;
+            a.due = s.due;
+            a.travel = s.travel;
+            a.talked = s.talked;
+            a.phase = s.phase;
+            a.patrol = s.patrol;
+            a.direction = s.patrolDirection;
+            a.retries = s.retries;
+            a.furniture = SaveGame.id(s.furniture, visited);
+            a.station = SaveGame.id(s.station, visited);
+            world.activities.add(a);
+        }
+    }
+
+    void restore(SaveGame save) {
+        seconds = save.world.seconds;
+        initialMinutes = save.world.initialMinutes;
+        SaveGame.require(Double.isFinite(seconds) && seconds >= 0 && initialMinutes >= 0, "Invalid clock");
+        previousPeriod = gameMinutes() / 180;
+        partyFollowers.clear();
+        java.util.BitSet seen = new java.util.BitSet();
+        for (SaveGame.Activity a : save.world.activities) {
+            State s = byActor.get(save.object(a.actor));
+            SaveGame.require(s != null && !seen.get(a.actor) && Double.isFinite(a.due), "Invalid NPC activity");
+            seen.set(a.actor);
+            s.daily = schedules.at(s.actor.npc.id, previousPeriod % 8);
+            s.type = a.type;
+            s.ax = a.x;
+            s.ay = a.y;
+            s.az = a.z;
+            s.travel = a.travel;
+            s.talked = a.talked;
+            s.phase = a.phase;
+            s.patrol = a.patrol;
+            s.patrolDirection = a.direction;
+            s.retries = a.retries;
+            s.furniture = save.object(a.furniture);
+            s.station = save.object(a.station);
+            if (s.furniture != null) furnitureUsers.put(s.furniture, s);
+            if (usecode.isParty(s.actor)) partyFollowers.add(s);
+            s.active = a.active;
+            if (s.active) enqueue(s, Math.max(0, a.due - seconds));
+        }
+        SaveGame.require(seen.cardinality() == states.size(), "Missing NPC activities");
+    }
+
 }

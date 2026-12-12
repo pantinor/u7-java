@@ -30,6 +30,7 @@ public class PortcullisInteractionTest {
     public void raisingAnimatesTheWinchAndOnlyClearsTheWayAtFullHeight() {
         assertEquals(world.collision.findWalkingLift(18, 20, 0, 4), -1);
         assertEquals(controls.activate(winch, 19, 18, 0, 4), PortcullisInteraction.Result.RAISING);
+        assertTrue(controls.moving());
         for (int lift = 1; lift <= 4; lift++) {
             controls.update(0.1f, 19, 18, 0, 4);
             assertEquals(gate.tz, lift);
@@ -38,6 +39,7 @@ public class PortcullisInteractionTest {
                 assertEquals(winch.frameIndex, 1);
             }
         }
+        assertFalse(controls.moving());
         assertEquals(winch.frameIndex, 0);
     }
 

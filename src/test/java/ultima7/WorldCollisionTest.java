@@ -16,6 +16,51 @@ public class WorldCollisionTest {
     }
 
     @Test
+    public void grabRequiresReachBeforeDraggingAndAgainAtPickup() {
+        world.shape(1, true, false, 1, 1, 4);
+        world.shape(2, false, false, 1, 1, 1).weight = 1;
+        ObjectEntry avatar = world.object(1, 13, 8, 0);
+        Inventory inventory = new Inventory(world.records, avatar);
+        ObjectEntry far = world.object(2, 19, 8, 0);
+        assertFalse(inventory.canGrab(far, world.collision));
+        assertNull(far.owner);
+        assertTrue(far.currentChunk.objects.contains(far));
+
+        ObjectEntry nearby = world.object(2, 18, 8, 0);
+        assertTrue(inventory.canGrab(nearby, world.collision));
+        nearby.tz = 6;
+        assertFalse(inventory.canGrab(nearby, world.collision));
+        nearby.tz = 0;
+        nearby.fixed = true;
+        assertFalse(inventory.canGrab(nearby, world.collision));
+        nearby.fixed = false;
+        world.shape(3, true, false, 1, 1, 5);
+        ObjectEntry wall = world.object(3, 16, 8, 0);
+        assertFalse(inventory.canGrab(nearby, world.collision));
+        Inventory.detach(wall);
+        assertTrue(inventory.canGrab(nearby, world.collision));
+        assertNull(inventory.pickup(nearby));
+        assertSame(nearby.owner, avatar);
+        assertFalse(inventory.canGrab(nearby, world.collision));
+    }
+
+    @Test
+    public void reachUsesNearestEdgeAndIgnoresLooseObjects() {
+        world.shape(1, true, false, 1, 1, 4);
+        world.shape(2, true, false, 3, 1, 2).weight = 1;
+        world.shape(3, true, false, 1, 1, 4).weight = 1;
+        ObjectEntry avatar = world.object(1, 4, 5, 0);
+        ObjectEntry table = world.object(2, 11, 5, 0);
+        ObjectEntry obstacle = world.object(3, 6, 5, 0);
+        assertTrue(world.collision.canReach(avatar, table));
+        obstacle.fixed = true;
+        assertFalse(world.collision.canReach(avatar, table));
+        table.frameIndex = 32;
+        Inventory.detach(obstacle);
+        assertFalse(world.collision.canReach(avatar, table));
+    }
+
+    @Test
     public void grassIsWalkableButWaterAndSolidTerrainAreNot() {
         world.chunk(5, 5);
         assertEquals(world.collision.findWalkingLift(5, 5, 0, 4), 0);

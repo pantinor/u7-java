@@ -11,6 +11,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
+import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
@@ -61,44 +62,52 @@ public class Ultima7 extends Game {
         ASSETS.finishLoading();
         SKIN = ASSETS.get("skin/uiskin.json", Skin.class);
 
+        try {
+            SKIN.add("music-note", GameDataLoader.musicNote(Path.of(Constants.STATICDIR)));
+        } catch (IOException | RuntimeException e) {
+            Gdx.app.error("Music", "Using text control because the note icon is unavailable", e);
+        }
         music.menu();
-        setScreen(new StartScreen(this::startNewGame, new Stage(new ScreenViewport()), SKIN, ASSETS.get("data/ankh.png", Texture.class)));
+        setScreen(new StartScreen(this::startGame, new Stage(new ScreenViewport()), SKIN, ASSETS.get("data/ankh.png", Texture.class), music));
     }
 
-    private void startNewGame() throws IOException {
-        GameData loaded = GameDataLoader.newGame(Path.of(Constants.STATICDIR));
+    private void startGame(Path path) throws IOException {
+        Path root = Path.of(Constants.STATICDIR);
+        SaveGame saved = path == null ? null : SaveGame.read(path);
+        GameData loaded = saved == null ? GameDataLoader.newGame(root) : GameDataLoader.savedGame(root, saved);
         GameScreen screen;
         try {
-            screen = new GameScreen(loaded, music);
+            screen = new GameScreen(loaded, music, saved, this::startGame);
         } catch (RuntimeException failure) {
             loaded.dispose();
             throw failure;
         }
+        com.badlogic.gdx.Screen previous = getScreen();
+        GameData old = game;
         music.stop();
         game = loaded;
         setScreen(screen);
+        previous.dispose();
+        if (old != null) old.dispose();
     }
 
     static final class StartScreen extends ScreenAdapter {
 
-        interface NewGame {
-
-            void start() throws IOException;
-        }
-
-        private final NewGame newGame;
+        private final SaveGameDialog.Load startGame;
+        private SaveGameDialog saves;
         private final Stage stage;
         private final Label message;
         private boolean requested;
         private boolean loading;
 
-        StartScreen(NewGame newGame, Stage stage, Skin skin, Texture ankh) {
-            this.newGame = newGame;
+        StartScreen(SaveGameDialog.Load startGame, Stage stage, Skin skin, Texture ankh, GameMusic music) {
+            this.startGame = startGame;
             this.stage = stage;
             Table menu = new Table();
             menu.setFillParent(true);
             menu.pad(20);
             stage.addActor(menu);
+            addMusicToggle(skin, music);
 
             Color gold = new Color(0xffd679ff);
             Label title = new Label("Ultima VII", new Label.LabelStyle(skin.getFont("title24"), gold));
@@ -129,14 +138,42 @@ public class Ultima7 extends Game {
             load.addListener(new ChangeListener() {
                 @Override
                 public void changed(ChangeEvent event, Actor actor) {
-                    if (!requested) {
-                        message.setText("Loading saved games is not available yet.");
+                    if (!requested && saves == null) {
+                        saves = new SaveGameDialog(stage, skin, startGame, null, false, () -> saves = null);
                     }
                 }
             });
             menu.add(start).width(320).height(56).padBottom(12).row();
             menu.add(load).width(320).height(56).row();
             menu.add(message).growX().maxWidth(520).height(60).padTop(8);
+        }
+
+        private void addMusicToggle(Skin skin, GameMusic music) {
+            Texture note = skin.optional("music-note", Texture.class);
+            CheckBox toggle = new CheckBox(note == null ? " Music" : "", skin, "radio");
+            toggle.getImageCell().size(21);
+            toggle.getImage().setScaling(com.badlogic.gdx.utils.Scaling.fit);
+            if (note != null) {
+                Image icon = new Image(note);
+                icon.setName("music-note");
+                toggle.add(icon).padLeft(8).size(note.getWidth() * 3, note.getHeight() * 3);
+            }
+            toggle.setName("music-enabled");
+            toggle.setChecked(music.enabled());
+            toggle.addListener(new ChangeListener() {
+                @Override
+                public void changed(ChangeEvent event, Actor actor) {
+                    music.setEnabled(toggle.isChecked());
+                }
+            });
+            Table corner = new Table();
+            corner.setFillParent(true);
+            corner.bottom().right().padRight(24).padBottom(12);
+            Table panel = new Table();
+            panel.setBackground(skin.newDrawable("white", new Color(0x303236ff)));
+            panel.add(toggle).pad(8, 12, 8, 12);
+            corner.add(panel);
+            stage.addActor(corner);
         }
 
         @Override
@@ -153,8 +190,7 @@ public class Ultima7 extends Game {
         public void render(float delta) {
             if (loading) {
                 try {
-                    newGame.start();
-                    dispose();
+                    startGame.open(null);
                     return;
                 } catch (Exception failure) {
                     Gdx.app.error("StartScreen", "New game failed", failure);
@@ -179,6 +215,7 @@ public class Ultima7 extends Game {
 
         @Override
         public void dispose() {
+            if (saves != null) saves.dispose();
             stage.dispose();
         }
     }

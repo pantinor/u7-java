@@ -18,6 +18,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,12 +35,13 @@ final class ConversationPanel extends Table implements Disposable {
     private final Skin skin;
     private final Stage stage;
     private final UsecodeScheduler scripts;
-    private final ConversationWorld world;
+    private final UsecodeWorld world;
     private final Table messages = new Table(), controls = new Table();
     private final ScrollPane transcript, topics;
     private final Label state;
     private final TextButton close;
     private final GameData.Palette palette;
+    private final ArrayDeque<String> announcements = new ArrayDeque<>();
     private final Image portrait = new Image();
     private final List<byte[]> faces;
     private final Map<Integer, Texture> portraits = new HashMap<>();
@@ -50,10 +52,11 @@ final class ConversationPanel extends Table implements Disposable {
     private ObjectEntry target;
     private boolean scrollToLatest;
 
-    ConversationPanel(GameData.Palette palette, Skin skin, Stage stage, Path staticDir, UsecodeScheduler scripts, ConversationWorld world) throws IOException {
+    ConversationPanel(GameData.Palette palette, Skin skin, Stage stage, Path staticDir, UsecodeScheduler scripts, UsecodeWorld world) throws IOException {
         this.skin = skin;
         this.stage = stage;
         this.scripts = scripts;
+        scripts.onSpeech(this::announce);
         this.world = world;
         this.palette = palette;
         faces = GameDataLoader.readFlex(ByteBuffer.wrap(Files.readAllBytes(staticDir.resolve("FACES.VGA"))).order(ByteOrder.LITTLE_ENDIAN));
@@ -83,6 +86,20 @@ final class ConversationPanel extends Table implements Disposable {
         topics.setScrollingDisabled(true, false);
         add(topics).growX().height(TOPIC_AREA_HEIGHT).padTop(10);
         refresh();
+    }
+
+    // Scripted speech shares the transcript without opening a modal session or pausing the clock.
+    void announce(ObjectEntry speaker, String text) {
+        if (open || text == null || text.isBlank()) return;
+        boolean npc = speaker != null && speaker.npc != null;
+        if (announcements.size() == 16) announcements.removeFirst();
+        announcements.addLast(npc ? UsecodeWorld.name(speaker) + ": " + text : text);
+        messages.clearChildren();
+        for (String line : announcements) message(line);
+        portrait.setDrawable(null);
+        if (npc) showPortrait(speaker, 0);
+        invalidateHierarchy();
+        scrollToLatest = true;
     }
 
     boolean isOpen() {
@@ -236,6 +253,7 @@ final class ConversationPanel extends Table implements Disposable {
             close();
             return;
         }
+        announcements.clear();
         messages.clearChildren();
         controls.clearChildren();
         portrait.setDrawable(null);
@@ -248,7 +266,7 @@ final class ConversationPanel extends Table implements Disposable {
                 String text = session.transcript().get(n);
                 ObjectEntry speaker = world.faceActor(session.speakerAt(n));
                 if (!text.startsWith("> ") && speaker != null && speaker != target) {
-                    messages.add(label(ConversationWorld.name(speaker), "medium16")).growX().padBottom(3);
+                    messages.add(label(UsecodeWorld.name(speaker), "medium16")).growX().padBottom(3);
                     messages.row();
                 }
                 message(text);

@@ -6,7 +6,6 @@ public final class Constants {
     }
 
     public static final String STATICDIR = System.getProperty("ultima7.staticDir", "D:/ultima/ULTIMA7/STATIC");
-    public static final String GAMEDATDIR = System.getProperty("ultima7.gameDatDir", "D:/ultima/ULTIMA7/GAMEDAT");
 
     public static final int TILE_DIM = 8;
     public static final int TRANSPARENT_INDEX = 255;

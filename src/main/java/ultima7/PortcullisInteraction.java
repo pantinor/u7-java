@@ -179,4 +179,9 @@ public final class PortcullisInteraction {
     private static int tileY(ObjectEntry object) {
         return object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty;
     }
+
+    boolean moving() {
+        return motions.values().stream().anyMatch(motion -> motion.gate.tz != motion.targetLift);
+    }
+
 }

@@ -135,14 +135,6 @@ final class ReadingView extends Group implements Disposable {
         return b;
     }
 
-    int pageCount() {
-        return pages.size();
-    }
-
-    int currentPage() {
-        return page;
-    }
-
     void previous() {
         if (page > 0) {
             page = Math.max(0, page - columns);

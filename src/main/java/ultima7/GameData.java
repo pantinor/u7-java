@@ -20,6 +20,7 @@ import static ultima7.GameDataLoader.read4;
 
 public final class GameData implements Disposable {
 
+    int nextObjectId = 1;
     final Path staticDir;
     final byte[] flags;
     private Texture whitePixel;
@@ -633,6 +634,7 @@ public final class GameData implements Disposable {
     }
 
     public static class ObjectEntry {
+        int objectId;
 
         public int tx;
         public int ty;

@@ -86,9 +86,16 @@ final class Inventory {
     }
 
     boolean movable(ObjectEntry item) {
-        ShapeRecord shape = record(item);
+        return movable(item, record(item));
+    }
+
+    static boolean movable(ObjectEntry item, ShapeRecord shape) {
         return item != null && !item.fixed && item.npc == null && item.egg == null && shape != null
                 && shape.weight > 0 && !shape.isNpc() && shape.getShapeClass() != Shapes.hatchable;
+    }
+
+    boolean canGrab(ObjectEntry item, WorldCollision collision) {
+        return movable(item) && collision.canReach(holder, item);
     }
 
     boolean container(ObjectEntry item) {

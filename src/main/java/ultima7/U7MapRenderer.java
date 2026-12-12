@@ -35,6 +35,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     private final float dim;
     private final Batch batch;
     private final Rectangle viewBounds;
+    private final Rectangle worldView = new Rectangle();
     private final int spriteMargin;
     private final WorldVisibility visibility;
     private boolean hasObserver;
@@ -105,6 +106,23 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         renderWorld(false);
     }
 
+    // Native map pixels are already top-down, before the frame and Scene2D overlays.
+    Pixmap captureMap() {
+        GameData.Palette palette = game.dayPalette();
+        Pixmap image = new Pixmap(Math.round(worldView.width), Math.round(worldView.height), Pixmap.Format.RGBA8888);
+        image.setBlending(Pixmap.Blending.None);
+        int left = (int) Math.floor(worldView.x);
+        int top = (int) Math.floor(worldView.y);
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int wx = left + x, wy = top + y;
+                int color = visibility.isMasked(wx, wy) ? 0x000000ff : palette.rgb(indexedSurface.pixelAt(wx, wy));
+                image.drawPixel(x, y, color);
+            }
+        }
+        return image;
+    }
+
     void renderPeek() {
         renderWorld(true);
     }
@@ -118,7 +136,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                 visibility.update(observerX, observerY, observerLift);
             }
 
-            Rectangle worldView = new Rectangle(viewBounds.x / unitScale,
+            worldView.set(viewBounds.x / unitScale,
                     MAP_TILE_HEIGHT * TILE_DIM - (viewBounds.y + viewBounds.height) / unitScale,
                     viewBounds.width / unitScale, viewBounds.height / unitScale);
             int surfaceWidth = (int) Math.ceil(worldView.width) + 2;

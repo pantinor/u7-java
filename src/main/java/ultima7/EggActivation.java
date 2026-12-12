@@ -116,4 +116,22 @@ final class EggActivation {
     private static boolean onPad(int dx, int dy, int w, int h) {
         return dx <= 0 && dx > -w && dy <= 0 && dy > -h;
     }
+
+    void capture(SaveGame.Scripts scripts, java.util.BitSet visited) {
+        scripts.loopingEgg = SaveGame.id(loopingEgg, visited);
+        previous.forEach((actor, pos) -> scripts.positions.add(new int[]{SaveGame.id(actor, visited), pos.x, pos.y, pos.lift}));
+    }
+
+    void restore(SaveGame save) {
+        loopingEgg = save.object(save.scripts.loopingEgg);
+        SaveGame.require(loopingEgg == null || loopingEgg.egg != null, "Invalid music egg");
+        for (int[] row : save.scripts.positions) {
+            Position pos = new Position();
+            pos.x = row[1];
+            pos.y = row[2];
+            pos.lift = row[3];
+            previous.put(save.object(row[0]), pos);
+        }
+    }
+
 }

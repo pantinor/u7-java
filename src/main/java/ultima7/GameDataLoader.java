@@ -20,6 +20,7 @@ final class GameDataLoader {
     private final GameData game;
 
     private final Map<String, byte[]> initialFiles;
+    private SaveGame save;
 
     private GameDataLoader(Path staticDir) throws IOException {
         initialFiles = readInitialFiles(staticDir.resolve("INITGAME.DAT"));
@@ -28,6 +29,12 @@ final class GameDataLoader {
 
     static GameData newGame(Path staticDir) throws IOException {
         return new GameDataLoader(staticDir).load();
+    }
+
+    static GameData savedGame(Path staticDir, SaveGame save) throws IOException {
+        GameDataLoader loader = new GameDataLoader(staticDir);
+        loader.save = save;
+        return loader.load();
     }
 
     static Map<String, byte[]> readInitialFiles(Path archive) throws IOException {
@@ -56,8 +63,9 @@ final class GameDataLoader {
             loadPalettes();
             loadShapes();
             loadRegions();
-            loadObjects();
+            if (save == null) loadObjects();
             loadNpcs();
+            if (save != null) save.populate(game);
             return game;
         } catch (IOException | RuntimeException | Error failure) {
             game.dispose();
@@ -80,6 +88,25 @@ final class GameDataLoader {
                 System.arraycopy(entry, 0, xform.outputIndices, 0, 256);
             }
             game.xforms.add(xform);
+        }
+    }
+
+    static com.badlogic.gdx.graphics.Texture musicNote(Path root) throws IOException {
+        // The jukebox egg is the original blue note, shape 275, frame 2.
+        byte[] bytes = readFlex(readFile(root.resolve("SHAPES.VGA"))).get(275);
+        Palette palette = new Palette(PALETTE_DAY, readFlex(readFile(root.resolve("PALETTES.FLX"))).get(PALETTE_DAY));
+        ShapeRecord shape = new ShapeRecord(275, 0, bytes.length, bytes);
+        shape.decodeFrames();
+        try {
+            Frame note = shape.frames[2];
+            for (int y = 0; y < note.height; y++) {
+                for (int x = 0; x < note.width; x++) {
+                    note.bi.drawPixel(x, y, palette.rgb(note.pixels.get(y * note.width + x) & 255));
+                }
+            }
+            return new com.badlogic.gdx.graphics.Texture(note.bi);
+        } finally {
+            for (Frame frame : shape.frames) frame.bi.dispose();
         }
     }
 
@@ -165,7 +192,7 @@ final class GameDataLoader {
                 Shape shape = new Shape(tile & 0x3ff, (tile >> 10) & 0x1f);
                 chunk.shapes[y][x] = shape;
                 ShapeRecord record = game.records.get(shape.shapeIndex);
-                if (record.isRawChunkBits()) continue;
+                if (save != null || record.isRawChunkBits()) continue;
 
                 ObjectEntry object = new ObjectEntry();
                 object.fixed = true;
@@ -192,7 +219,7 @@ final class GameDataLoader {
 
     private void loadNpcs() throws IOException {
         game.npcs.addAll(NpcLoader.read(ByteBuffer.wrap(requiredFile(initialFiles, "NPC.DAT")), game.records));
-        NpcLoader.populate(game.regions, game.records, game.npcs);
+        if (save == null) NpcLoader.populate(game.regions, game.records, game.npcs);
 
     }
 

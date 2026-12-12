@@ -19,7 +19,7 @@ final class UsecodeScheduler {
     private static final int MAX_EVENTS = 64, MAX_COMMANDS = 256;
     private final Usecode code;
     private final byte[] flags;
-    private final ConversationWorld world;
+    private final UsecodeWorld world;
     private final WorldCollision map;
     private final EggActivation eggs;
     private final ObjectEntry avatar;
@@ -54,6 +54,7 @@ final class UsecodeScheduler {
     }
     private final BiConsumer<ObjectEntry, Usecode.Session> present;
     private final Consumer<String> output;
+    private BiConsumer<ObjectEntry, String> speechListener;
 
     private static final class Event {
 
@@ -213,7 +214,7 @@ final class UsecodeScheduler {
         }
     }
 
-    UsecodeScheduler(Usecode code, byte[] flags, ConversationWorld world, WorldCollision map,
+    UsecodeScheduler(Usecode code, byte[] flags, UsecodeWorld world, WorldCollision map,
             BiConsumer<ObjectEntry, Usecode.Session> present, Consumer<String> output) {
         this.code = code;
         this.flags = flags;
@@ -271,10 +272,18 @@ final class UsecodeScheduler {
         return motion.move(tx, ty, lift);
     }
 
+    void onSpeech(BiConsumer<ObjectEntry, String> listener) {
+        speechListener = listener;
+    }
+
     void say(ObjectEntry target, String text) {
         String speech = Usecode.cleanText(text);
         if (!speech.isEmpty()) {
-            output.accept(target.npc == null ? speech : ConversationWorld.name(target) + ": " + speech);
+            if (speechListener != null) {
+                speechListener.accept(target, speech);
+            } else {
+                output.accept(target.npc == null ? speech : UsecodeWorld.name(target) + ": " + speech);
+            }
         }
     }
 
@@ -374,4 +383,43 @@ final class UsecodeScheduler {
             }
         }
     }
+
+    void capture(SaveGame.Scripts saved, java.util.BitSet visited) {
+        saved.nextProximity = nextProximity;
+        saved.cursor = proximityIndex;
+        eggs.capture(saved, visited);
+        for (Event e : events) saved.events.add(new int[]{SaveGame.id(e.caller, visited), e.function, e.event});
+        scripts.stream().sorted(Comparator.comparingLong(s -> s.order)).forEach(s -> {
+            SaveGame.Task task = new SaveGame.Task();
+            task.target = SaveGame.id(s.motion.actor, visited);
+            task.ip = s.ip;
+            task.due = s.due;
+            task.protectedScript = s.protectedScript;
+            task.commands = SaveGame.Value.of(s.commands, visited);
+            saved.tasks.add(task);
+        });
+    }
+
+    void restore(SaveGame save) {
+        now = save.world.seconds;
+        nextProximity = save.scripts.nextProximity;
+        proximityIndex = save.scripts.cursor;
+        SaveGame.require(proximityIndex >= 0 && Double.isFinite(nextProximity), "Invalid proximity event");
+        eggs.restore(save);
+        for (int[] e : save.scripts.events) {
+            SaveGame.require(e[0] != 0 && code.hasFunction(e[1]), "Invalid queued event");
+            enqueue(save.object(e[0]), e[1], e[2]);
+        }
+        for (SaveGame.Task task : save.scripts.tasks) {
+            List<Object> commands = Usecode.list(task.commands.resolve(save));
+            SaveGame.require(task.target != 0 && task.ip >= 0 && task.ip < commands.size()
+                    && Double.isFinite(task.due), "Invalid queued script");
+            Script script = new Script(save.object(task.target), commands, 1);
+            script.ip = task.ip;
+            script.due = task.due;
+            script.protectedScript = task.protectedScript;
+            scripts.add(script);
+        }
+    }
+
 }

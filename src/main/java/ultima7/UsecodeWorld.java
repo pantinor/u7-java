@@ -11,7 +11,7 @@ import static ultima7.ActorMotion.x;
 import static ultima7.ActorMotion.y;
 import static ultima7.Usecode.*;
 
-final class ConversationWorld implements Usecode.World {
+final class UsecodeWorld implements Usecode.World {
 
     private final Map<Integer, ObjectEntry> actors = new HashMap<>();
     private final Map<ObjectEntry, Long> flags = new IdentityHashMap<>();
@@ -49,15 +49,15 @@ final class ConversationWorld implements Usecode.World {
         objects.removeIf(entry -> entry == object);
     }
 
-    ConversationWorld(GameData.Region[][] regions, List<GameData.ShapeRecord> records) {
+    UsecodeWorld(GameData.Region[][] regions, List<GameData.ShapeRecord> records) {
         this(regions, records, null);
     }
 
-    ConversationWorld(GameData.Region[][] regions, Inventory inventory) {
+    UsecodeWorld(GameData.Region[][] regions, Inventory inventory) {
         this(regions, inventory.records, inventory);
     }
 
-    private ConversationWorld(GameData.Region[][] regions, List<GameData.ShapeRecord> records, Inventory inventory) {
+    private UsecodeWorld(GameData.Region[][] regions, List<GameData.ShapeRecord> records, Inventory inventory) {
         for (GameData.Region[] row : regions) {
             if (row != null) {
                 for (GameData.Region region : row) {
@@ -457,4 +457,39 @@ final class ConversationWorld implements Usecode.World {
         }
         return false;
     }
+
+    long objectFlags(ObjectEntry object) {
+        return flags.getOrDefault(object, 0L);
+    }
+
+    void capture(SaveGame.World world, java.util.BitSet visited) {
+        if (lastCreated != null && visited.get(lastCreated.objectId)) world.lastCreated = lastCreated.objectId;
+        timers.forEach((key, value) -> world.timers.add(new long[]{key, value}));
+        for (ObjectEntry actor : actors()) {
+            SaveGame.ActorState saved = new SaveGame.ActorState();
+            saved.object = SaveGame.id(actor, visited);
+            saved.properties = properties.get(actor).clone();
+            saved.alignment = alignments.get(actor);
+            saved.schedule = schedules.get(actor);
+            world.actors.add(saved);
+        }
+    }
+
+    void restore(SaveGame save, Map<ObjectEntry, Long> savedFlags) {
+        flags.clear();
+        flags.putAll(savedFlags);
+        lastCreated = save.object(save.world.lastCreated);
+        for (long[] timer : save.world.timers) timers.put((int) timer[0], timer[1]);
+        java.util.BitSet seen = new java.util.BitSet();
+        for (SaveGame.ActorState saved : save.world.actors) {
+            ObjectEntry actor = save.object(saved.object);
+            SaveGame.require(actor.npc != null && !seen.get(saved.object) && saved.properties.length == 12, "Invalid actor");
+            seen.set(saved.object);
+            properties.put(actor, saved.properties.clone());
+            if (saved.alignment != null) alignments.put(actor, saved.alignment);
+            if (saved.schedule != null) schedules.put(actor, saved.schedule);
+        }
+        SaveGame.require(seen.cardinality() == actors.size(), "Incomplete actor data");
+    }
+
 }

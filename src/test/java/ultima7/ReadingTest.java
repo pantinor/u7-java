@@ -49,7 +49,7 @@ public class ReadingTest {
         CollisionTestWorld data = new CollisionTestWorld(); ObjectEntry avatar = new ObjectEntry();
         avatar.npc = new NpcLoader.Npc(0,"Avatar",1,1,0,721,0,true,false,0,31); avatar.npc.properties[0] = 18;
         data.chunk(0,0).objects.add(avatar);
-        ConversationWorld world = new ConversationWorld(data.regions, new Inventory(records,avatar));
+        UsecodeWorld world = new UsecodeWorld(data.regions, new Inventory(records,avatar));
         byte[] flags = Files.readAllBytes(root.resolveSibling("GAMEDAT").resolve("FLAGINIT"));
         int maps = 0;
         for (int shape : new int[]{642,797}) {

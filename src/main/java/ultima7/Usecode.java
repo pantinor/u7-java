@@ -79,10 +79,6 @@ final class Usecode {
         return functions.containsKey(id);
     }
 
-    int functionCount() {
-        return functions.size();
-    }
-
     Session start(int function, Object caller, byte[] flags, World world) {
         return start(function, caller, DOUBLE_CLICK, flags, world);
     }
