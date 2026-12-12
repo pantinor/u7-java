@@ -102,11 +102,19 @@ public class U7MapRenderer implements MapRenderer, Disposable {
 
     @Override
     public void render() {
+        renderWorld(false);
+    }
+
+    void renderPeek() {
+        renderWorld(true);
+    }
+
+    private void renderWorld(boolean peek) {
         try {
             beginRender();
 
             this.stateTime += Gdx.graphics.getDeltaTime() / 1;
-            if (hasObserver) {
+            if (!peek && hasObserver) {
                 visibility.update(observerX, observerY, observerLift);
             }
 
@@ -189,12 +197,16 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                     }
                 }
             }
-            drawnObjects = objects.orderObjects(candidates, stateTime, worldView, visibility.getCutoffLift());
+            if (peek) {
+                candidates.removeIf(object -> Shapes.isRoofOrMountain(object.shapeIndex));
+            }
+            drawnObjects = objects.orderObjects(candidates, stateTime, worldView,
+                    peek ? WorldVisibility.NO_CUTOFF : visibility.getCutoffLift());
             drawnObjects.removeIf(object -> object == draggedObject || object.owner != null);
             for (ObjectEntry object : drawnObjects) {
                 drawObject(object);
             }
-            drawDungeonMask(worldView);
+            if (!peek) drawDungeonMask(worldView);
 
         } finally {
             endRender();

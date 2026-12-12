@@ -23,6 +23,41 @@ public class InventoryTest {
         }
     }
 
+    @Test public void lockedGoldPreventsPartialPooling() {
+        Fixture f = new Fixture();
+        f.world.shape(644, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+        f.world.records.get(644).weight = 1;
+        f.world.shape(522, false, false, 1, 1, 1).tfa[1] = Shapes.container;
+        ObjectEntry companion = f.world.object(1, 11, 10, 0);
+        assertTrue(f.inventory.add(companion, 1, 522, 0, 0));
+        ObjectEntry chest = companion.contents.get(0);
+        assertTrue(f.inventory.add(companion, 8, 644, 0, 0));
+        assertTrue(f.inventory.add(chest, 9, 644, 0, 0));
+        assertNotNull(f.inventory.combineGold(Arrays.asList(f.avatar, companion)));
+        assertEquals(f.inventory.gold(f.avatar), 0);
+        assertEquals(f.inventory.gold(companion), 17);
+        assertEquals(f.inventory.gold(chest), 9);
+    }
+
+    @Test public void poolingGoldChecksFinalWeightBeforeMovingAnyStack() {
+        Fixture f = new Fixture();
+        f.world.shape(644, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+        f.world.records.get(644).weight = 1;
+        ObjectEntry companion = f.world.object(1, 11, 10, 0);
+        f.avatar.npc.properties[0] = 1;
+        assertTrue(f.inventory.add(f.avatar, 100, 644, 0, 0));
+        assertTrue(f.inventory.add(companion, 127, 644, 0, 0));
+        ObjectEntry original = companion.contents.get(0);
+        assertNotNull(f.inventory.combineGold(Arrays.asList(f.avatar, companion)));
+        assertEquals(f.inventory.gold(f.avatar), 100);
+        assertSame(original.owner, companion);
+        assertEquals(f.inventory.gold(companion), 127);
+        f.avatar.npc.properties[0] = 2;
+        assertNull(f.inventory.combineGold(Arrays.asList(f.avatar, companion)));
+        assertEquals(f.inventory.gold(f.avatar), 227);
+        assertEquals(f.inventory.gold(companion), 0);
+    }
+
     @Test public void pickupMovesTheSameObjectAndItsContentsExactlyOnce() {
         Fixture f = new Fixture(); ObjectEntry bag = f.world.object(2,11,10,0);
         ObjectEntry coins = f.inventory.create(3,17,0); coins.owner = bag; bag.contents.add(coins);

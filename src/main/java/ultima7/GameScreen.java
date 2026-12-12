@@ -11,9 +11,12 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.Vector2;
-import java.nio.file.Files;
 import java.io.IOException;
 import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.InputEvent;
+import com.badlogic.gdx.scenes.scene2d.ui.Button;
+import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
+import com.badlogic.gdx.utils.Scaling;
 import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
@@ -98,11 +101,9 @@ public class GameScreen extends BaseScreen {
         movement = new PlayerMovement(collision, Math.max(1, avatarHeight), avatar);
         doors = new DoorInteraction(collision);
         portcullises = new PortcullisInteraction(collision);
-        byte[] flags;
         try {
-            flags = Files.readAllBytes(game.gameDatDir.resolve("FLAGINIT"));
             itemNames = new ItemNames(game.staticDir.resolve("TEXT.FLX"), game.records);
-            moongates = new Moongates(game.regions, collision, flags);
+            moongates = new Moongates(game.regions, collision, game.flags);
             movementCursor = new MovementCursor(game.staticDir.resolve("POINTERS.SHP"),
                     game.dayPalette());
         } catch (IOException exception) {
@@ -112,6 +113,8 @@ public class GameScreen extends BaseScreen {
 
         stage = new Stage(viewport);
         initializeLocationLabel();
+        addMapButton("open-inventory", 801, MAP_SCREEN_X, this::openInventory);
+        addMapButton("open-goto", 178, MAP_SCREEN_X + 54, this::openGoTo);
         conversationWorld = new ConversationWorld(game.regions, inventory);
         try {
             npcSimulation = new NpcSimulation(collision,
@@ -121,7 +124,7 @@ public class GameScreen extends BaseScreen {
         }
         try {
             conversation = new ConversationPanel(game.dayPalette(), Ultima7.SKIN, stage, game.staticDir,
-                    flags, conversationWorld);
+                    game.flags, conversationWorld);
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load original conversations", exception);
         }
@@ -143,8 +146,25 @@ public class GameScreen extends BaseScreen {
         seq2.addAction(Actions.run(new AvatarMovementTimer()));
         stage.addAction(Actions.forever(seq2));
 
-        setMapPixelCoords(this.newMapPixelCoords, 1079, 2214);
+        moongates.arrived(movement.getX(), movement.getY(), movement.getLift());
+        updateMapPixelCoords();
 
+    }
+
+    private void addMapButton(String name, int shape, int left, Runnable action) {
+        Button button = new Button(Ultima7.SKIN, "blue");
+        button.setName(name);
+        button.setBounds(left, 8, 46, 46);
+        Image icon = new Image(game.records.get(shape).frame(0).texture);
+        icon.setScaling(Scaling.fit);
+        button.add(icon).size(32);
+        button.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                if (!worldPaused()) action.run();
+            }
+        });
+        stage.addActor(button);
     }
 
     private void initializeLocationLabel() {
@@ -527,15 +547,15 @@ public class GameScreen extends BaseScreen {
         lastClickedWinch = null;
         characterName.setVisible(false);
         try {
-            inventoryDialog = new InventoryDialog(game, Ultima7.SKIN, inventory, itemNames, new InventoryDialog.WorldActions() {
+            inventoryDialog = new InventoryDialog(game, Ultima7.SKIN, conversationWorld.partyMembers(), itemNames, new InventoryDialog.WorldActions() {
                 @Override
-                public String dropNear(ObjectEntry item) {
-                    return dropInventoryNear(item);
+                public String dropNear(Inventory source, ObjectEntry item) {
+                    return dropInventoryNear(source, item);
                 }
 
                 @Override
-                public String dropAt(ObjectEntry item, float x, float y) {
-                    return dropInventoryAt(item, x, y);
+                public String dropAt(Inventory source, ObjectEntry item, float x, float y) {
+                    return dropInventoryAt(source, item, x, y);
                 }
 
                 @Override
@@ -573,7 +593,7 @@ public class GameScreen extends BaseScreen {
         inventoryDialog.open(stage);
     }
 
-    private String dropInventoryNear(ObjectEntry item) {
+    private String dropInventoryNear(Inventory source, ObjectEntry item) {
         int x = movement.getX(), y = movement.getY(), lift = movement.getLift();
         for (int pass = 0; pass < 2; pass++) {
             for (int radius = 1; radius <= 2; radius++) {
@@ -584,7 +604,7 @@ public class GameScreen extends BaseScreen {
                         }
                         int destination = collision.findItemDropLift(item, x + dx, y + dy, lift);
                         if (destination >= 0 && (pass == 1 || destination == lift)) {
-                            return inventory.drop(item, collision, x + dx, y + dy, lift);
+                            return source.drop(item, collision, x + dx, y + dy, lift);
                         }
                     }
                 }
@@ -593,7 +613,7 @@ public class GameScreen extends BaseScreen {
         return "There is no room nearby to drop that.";
     }
 
-    private String dropInventoryAt(ObjectEntry item, float uiX, float uiY) {
+    private String dropInventoryAt(Inventory source, ObjectEntry item, float uiX, float uiY) {
         if (uiX < MAP_SCREEN_X || uiX >= MAP_SCREEN_X + MAP_VIEWPORT_DIM
                 || uiY < MAP_SCREEN_Y || uiY >= MAP_SCREEN_Y + MAP_VIEWPORT_DIM) {
             return "Cannot drop that here.";
@@ -614,7 +634,7 @@ public class GameScreen extends BaseScreen {
         int lift = movement.getLift();
         int x = (int) Math.floor((worldX + lift * TILE_DIM / 2f) / TILE_DIM);
         int y = (int) Math.floor((worldY + lift * TILE_DIM / 2f) / TILE_DIM);
-        return inventory.drop(item, collision, x, y, lift);
+        return source.drop(item, collision, x, y, lift);
     }
 
     private void dismissInventory() {

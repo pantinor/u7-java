@@ -8,6 +8,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.nio.charset.StandardCharsets;
 import static ultima7.Constants.*;
 import ultima7.GameData.*;
 
@@ -15,12 +19,35 @@ final class GameDataLoader {
 
     private final GameData game;
 
-    private GameDataLoader(Path staticDir, Path gameDatDir) {
-        game = new GameData(staticDir, gameDatDir);
+    private final Map<String, byte[]> initialFiles;
+
+    private GameDataLoader(Path staticDir) throws IOException {
+        initialFiles = readInitialFiles(staticDir.resolve("INITGAME.DAT"));
+        game = new GameData(staticDir, requiredFile(initialFiles, "FLAGINIT"));
     }
 
-    static GameData load(Path staticDir, Path gameDatDir) throws IOException {
-        return new GameDataLoader(staticDir, gameDatDir).load();
+    static GameData newGame(Path staticDir) throws IOException {
+        return new GameDataLoader(staticDir).load();
+    }
+
+    static Map<String, byte[]> readInitialFiles(Path archive) throws IOException {
+        Map<String, byte[]> files = new HashMap<>();
+        for (byte[] member : readFlex(readFile(archive))) {
+            if (member == null || member.length < 13) continue;
+            int end = 0;
+            while (end < 13 && member[end] != 0) end++;
+            // DOS archives can spell extensionless names with a trailing dot (flaginit.).
+            if (end > 0 && member[end - 1] == '.') end--;
+            String name = new String(member, 0, end, StandardCharsets.ISO_8859_1).toUpperCase(Locale.ROOT);
+            files.put(name, java.util.Arrays.copyOfRange(member, 13, member.length));
+        }
+        return files;
+    }
+
+    static byte[] requiredFile(Map<String, byte[]> files, String name) throws IOException {
+        byte[] bytes = files.get(name);
+        if (bytes == null) throw new IOException("INITGAME.DAT is missing " + name);
+        return bytes;
     }
 
     private GameData load() throws IOException {
@@ -41,13 +68,6 @@ final class GameDataLoader {
     private void loadTransforms() throws IOException {
         ByteBuffer xbb = readFile(game.staticDir.resolve("XFORM.TBL"));
 
-        /*
-        XFORM.TBL:    flex file with shape transform tables
-          These are matrix used to transform the color of pixels that are seen
-          through semi-transparent effect (glass, cloud, blood...)
-          table     = 256 new_color (one for each possible color index)
-          new_color = byte  (the new color index to use)
-         */
         List<byte[]> transformEntries = readFlex(xbb);
         for (int i = 0; i < transformEntries.size(); i++) {
             byte[] entry = transformEntries.get(i);
@@ -77,31 +97,9 @@ final class GameDataLoader {
         ByteBuffer sbb = readFile(game.staticDir.resolve("SHAPES.VGA"));
         byte[] tfa = Files.readAllBytes(game.staticDir.resolve("TFA.DAT"));
 
-        /*
-        SHAPES.VGA:   flex file with $464 shapes
-        $0..$95     the Game Tiles (floor)
-        $96..$3FF   the Game Shapes
-        $400..$40B  extra shapes (sex/skin/dress variants of Avatar)
-        $40C..$463  empty
-         */
         sbb.position(0x54);
         int numRecords = read4(sbb);
 
-        /*
-        TFA.DAT:      $400 entries (one for each Game Shape & Tiles)
-        tfa     = $400 triplet
-        triplet = tfa1, tfa2, tfa3
-        tfa1    = byte [b0..1 =?
-                        b2    =animated shape
-                        b3..4 =?
-                        b5..b7=height of shape]
-        tfa2    = byte [b0..b6=?
-                        b7    =is transparent (cannot be selected, cannot place item on it)]
-        tfa3    = byte [b0..b2=X size of the shape - 1  (number of tiles covered)
-                        b3..b5=Y size of the shape - 1  (number of tiles covered)
-                        b6    =is a light source
-                        b7    =contains transparency colors (light,dark,blood)]
-         */
         sbb.position(0x80);
         for (int i = 0; i < numRecords; i++) {
             int offset = read4(sbb);
@@ -193,7 +191,7 @@ final class GameDataLoader {
     }
 
     private void loadNpcs() throws IOException {
-        game.npcs.addAll(NpcLoader.loadInitial(game.staticDir.resolve("INITGAME.DAT"), game.records));
+        game.npcs.addAll(NpcLoader.read(ByteBuffer.wrap(requiredFile(initialFiles, "NPC.DAT")), game.records));
         NpcLoader.populate(game.regions, game.records, game.npcs);
 
     }
@@ -261,11 +259,8 @@ final class GameDataLoader {
 
         String fname = String.format("%s%02X", prefix, region.id);
 
-        if (Files.notExists(game.gameDatDir.resolve(fname))) {
-            return;
-        }
-
-        readIRegObjects(game.records, region, readFile(game.gameDatDir.resolve(fname)));
+        ByteBuffer data = ByteBuffer.wrap(requiredFile(initialFiles, fname)).order(ByteOrder.LITTLE_ENDIAN);
+        readIRegObjects(game.records, region, data);
     }
 
     static void readIRegObjects(List<ShapeRecord> records, Region region, ByteBuffer bb) {

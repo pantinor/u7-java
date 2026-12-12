@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -22,15 +21,8 @@ public final class NpcLoader {
     }
 
     public static List<Npc> loadInitial(Path initgame, List<ShapeRecord> records) throws IOException {
-        for (byte[] member : GameDataLoader.readFlex(ByteBuffer.wrap(Files.readAllBytes(initgame)).order(ByteOrder.LITTLE_ENDIAN))) {
-            if (member == null || member.length < 13) {
-                continue;
-            }
-            if (name(member, 0, 13).equalsIgnoreCase("npc.dat")) {
-                return read(ByteBuffer.wrap(member, 13, member.length - 13).slice(), records);
-            }
-        }
-        throw new IOException("INITGAME.DAT has no NPC.DAT member");
+        byte[] roster = GameDataLoader.requiredFile(GameDataLoader.readInitialFiles(initgame), "NPC.DAT");
+        return read(ByteBuffer.wrap(roster), records);
     }
 
     static List<Npc> read(ByteBuffer input, List<ShapeRecord> records) {

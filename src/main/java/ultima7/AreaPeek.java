@@ -131,8 +131,7 @@ final class AreaPeek implements Disposable {
             Gdx.gl.glClearColor(0, 0, 0, 1);
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
             renderer.setView(camera);
-            renderer.setObserver(x, y, lift);
-            renderer.render();
+            renderer.renderPeek();
         } finally {
             buffer.end();
         }

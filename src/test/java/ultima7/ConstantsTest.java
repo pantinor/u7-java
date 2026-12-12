@@ -2,6 +2,18 @@ package ultima7;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Graphics;
+import com.badlogic.gdx.backends.headless.HeadlessFiles;
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.InputEvent;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import com.badlogic.gdx.scenes.scene2d.ui.Image;
+import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
+import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.ui.Skin;
+import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
+import com.badlogic.gdx.utils.viewport.ScreenViewport;
+import utils.FreeTypeSkin;
 import com.badlogic.gdx.graphics.GL20;
 import java.nio.file.Path;
 import org.testng.SkipException;
@@ -44,13 +56,19 @@ public class ConstantsTest {
         try {
             Gdx.graphics = new MockGraphics();
             Gdx.gl = Gdx.gl20 = mock(GL20.class, withSettings().stubOnly());
-            GameData game = GameDataLoader.load(root, root.resolveSibling("GAMEDAT"));
+            GameData game = GameDataLoader.newGame(root);
             Frame original;
             Frame reflected;
             try {
                 assertSame(game.whitePixel(), game.whitePixel());
                 assertFalse(game.npcs.isEmpty());
+                assertEquals(game.flags[0x3b], 0, "Opening scene starts incomplete");
+                assertEquals(game.flags[0x4c], 0, "Finnigan has not been introduced");
+                assertTrue(GameData.chunkAt(game.regions, 1076 / 16, 2214 / 16).objects.stream()
+                        .anyMatch(item -> item.egg != null && item.egg.data2 == 0x401),
+                        "New games include the Trinsic opening trigger");
                 assertNotNull(game.dayPalette());
+                checkPartyInventory(game);
                 Chunk last = game.regions[11][11].chunks[15][15];
                 ByteBuffer map = ByteBuffer.wrap(java.nio.file.Files.readAllBytes(root.resolve("U7MAP")))
                         .order(ByteOrder.LITTLE_ENDIAN);
@@ -76,6 +94,140 @@ public class ConstantsTest {
             Gdx.gl = gl;
             Gdx.gl20 = gl20;
             Gdx.graphics = graphics;
+        }
+    }
+
+    private static void click(Actor actor) {
+        Vector2 p = actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2));
+        Actor target = actor.getStage().hit(p.x, p.y, true);
+        assertTrue(target.isDescendantOf(actor), actor.getName());
+        for (InputEvent.Type type : new InputEvent.Type[]{InputEvent.Type.touchDown, InputEvent.Type.touchUp}) {
+            InputEvent event = new InputEvent();
+            event.setType(type);
+            event.setStageX(p.x);
+            event.setStageY(p.y);
+            event.setButton(0);
+            target.fire(event);
+        }
+    }
+
+    @Test
+    public void startScreenWaitsForNewGameAndKeepsLoadAsPlaceholder() throws Exception {
+        Graphics graphics = Gdx.graphics;
+        GL20 gl = Gdx.gl;
+        GL20 gl20 = Gdx.gl20;
+        com.badlogic.gdx.Files files = Gdx.files;
+        com.badlogic.gdx.Application app = Gdx.app;
+        com.badlogic.gdx.Input input = Gdx.input;
+        try {
+            Gdx.graphics = new MockGraphics();
+            Gdx.gl = Gdx.gl20 = mock(GL20.class);
+            Gdx.files = new HeadlessFiles();
+            Gdx.app = mock(com.badlogic.gdx.Application.class);
+            Gdx.input = mock(com.badlogic.gdx.Input.class);
+            Skin skin = new FreeTypeSkin(Gdx.files.classpath("skin/uiskin.json"));
+            com.badlogic.gdx.graphics.Texture ankh = new com.badlogic.gdx.graphics.Texture(Gdx.files.classpath("data/ankh.png"));
+            Batch batch = mock(Batch.class);
+            when(batch.getTransformMatrix()).thenReturn(new Matrix4());
+            when(batch.getColor()).thenReturn(new com.badlogic.gdx.graphics.Color(1, 1, 1, 1));
+            Stage stage = new Stage(new ScreenViewport(), batch);
+            Ultima7.StartScreen.NewGame start = mock(Ultima7.StartScreen.NewGame.class);
+            Ultima7.StartScreen menu = new Ultima7.StartScreen(start, stage, skin, ankh);
+            try {
+                menu.show();
+                verify(Gdx.input).setInputProcessor(stage);
+                menu.resize(1456, 912);
+                menu.render(0);
+                click(stage.getRoot().findActor("load-existing-game"));
+                menu.render(0);
+                Label message = stage.getRoot().findActor("start-message");
+                assertTrue(message.getText().toString().contains("not available"));
+                menu.resize(800, 600);
+                menu.render(0);
+                verifyNoInteractions(start);
+                click(stage.getRoot().findActor("start-new-game"));
+                menu.render(0);
+                assertTrue(message.getText().toString().contains("Loading"));
+                menu.render(0);
+                verify(start).start();
+            } finally {
+                skin.dispose();
+                ankh.dispose();
+            }
+        } finally {
+            Gdx.graphics = graphics;
+            Gdx.gl = gl;
+            Gdx.gl20 = gl20;
+            Gdx.files = files;
+            Gdx.app = app;
+            Gdx.input = input;
+        }
+    }
+
+    private void checkPartyInventory(GameData game) throws Exception {
+        com.badlogic.gdx.Input input = Gdx.input;
+        com.badlogic.gdx.Files files = Gdx.files;
+        com.badlogic.gdx.Application app = Gdx.app;
+        try {
+            Gdx.input = mock(com.badlogic.gdx.Input.class);
+            Gdx.files = new HeadlessFiles();
+            Gdx.app = mock(com.badlogic.gdx.Application.class);
+            Skin skin = new FreeTypeSkin(Gdx.files.classpath("skin/uiskin.json"));
+            Stage stage = new Stage(new ScreenViewport(), mock(Batch.class));
+            try {
+                stage.getViewport().update(1456, 912, true);
+                ConversationWorld world = new ConversationWorld(game.regions, game.records);
+                ObjectEntry companion = world.actor(-1);
+                assertNotNull(companion);
+                world.intrinsic(0x1e, new Object[]{companion}, companion);
+                Inventory inventory = new Inventory(game.records, world.actor(-356));
+                assertTrue(inventory.add(companion, 5, 644, 0, 0));
+                int total = inventory.count(world.partyMembers(), 644, -1, -1);
+                InventoryDialog view = new InventoryDialog(game, skin, world.partyMembers(),
+                        new ItemNames(game.staticDir.resolve("TEXT.FLX"), game.records),
+                        mock(InventoryDialog.WorldActions.class), () -> {}, null);
+                try {
+                    view.open(stage);
+                    assertFalse(view.getTitleTable().isVisible());
+                    assertNotNull(view.findActor("inventory-member-0"));
+                    assertNotNull(view.findActor("inventory-member-1"));
+                    assertNotNull(game.records.get(801).frame(0).texture);
+                    assertNotNull(game.records.get(178).frame(0).texture);
+                    for (int width : new int[]{1456, 1024}) {
+                        stage.getViewport().update(width, 768, true);
+                        view.centerOn(stage);
+                        assertEquals(view.getWidth(), (float) width);
+                        assertEquals(view.getHeight(), 768f);
+                        TextButton combine = view.findActor("inventory-combine-gold");
+                        TextButton drop = view.findActor("inventory-drop");
+                        assertSame(drop.getParent(), combine.getParent());
+                        assertEquals(drop.getY(), combine.getY());
+                        assertTrue(drop.getRight() < combine.getX());
+                        assertTrue(combine.getWidth() > 0);
+                        assertTrue(view.findActor("inventory-items").getWidth() > 200);
+                    }
+                    Label title = view.findActor("inventory-member-title");
+                    Image artwork = view.findActor("inventory-artwork");
+                    TextureRegion avatarArt = ((TextureRegionDrawable) artwork.getDrawable()).getRegion();
+                    click(view.findActor("inventory-member-1"));
+                    assertNotSame(((TextureRegionDrawable) artwork.getDrawable()).getRegion().getTexture(), avatarArt.getTexture());
+                    assertEquals(title.getText().toString(), ConversationWorld.name(companion));
+                    click(view.findActor("inventory-combine-gold"));
+                    assertEquals(title.getText().toString(), "Avatar");
+                    assertSame(((TextureRegionDrawable) artwork.getDrawable()).getRegion(), avatarArt);
+                    assertEquals(inventory.gold(companion), 0);
+                    assertEquals(inventory.gold(inventory.holder), total);
+                } finally {
+                    view.dismiss();
+                }
+            } finally {
+                stage.dispose();
+                skin.dispose();
+            }
+        } finally {
+            Gdx.input = input;
+            Gdx.files = files;
+            Gdx.app = app;
         }
     }
 
@@ -352,12 +504,16 @@ public class ConstantsTest {
         ShapeRecord cap = world.shape(180, true, false, 2, 2, 1);
         cap.tfa[1] = Shapes.building;
         ShapeRecord item = world.shape(1, false, false, 1, 1, 1);
-        for (ShapeRecord record : new ShapeRecord[]{cap, item}) {
+        ShapeRecord roof = world.shape(156, false, false, 1, 1, 1);
+        ShapeRecord mountain = world.shape(195, false, false, 1, 1, 1);
+        for (ShapeRecord record : new ShapeRecord[]{cap, item, roof, mountain}) {
             record.frames = new Frame[]{new Frame(0, 16, 0, 0, 16)};
             record.frames[0].pixels.put(0, (byte) 7);
             record.frames[0].texture = mock(TextureRegion.class);
         }
         world.object(180, 8, 8, 5);
+        world.object(156, 9, 9, 5);
+        world.object(195, 6, 8, 0);
         ObjectEntry visible = world.object(1, 5, 5, 0);
         world.object(1, 9, 7, 0);
         U7MapRenderer renderer = null;
@@ -378,8 +534,17 @@ public class ConstantsTest {
             assertSame(renderer.pickObject(47, 47), visible);
             assertNull(renderer.pickObject(79, 63), "Blackness must intercept clicks on masked scenery");
             reset(batch);
+            renderer.renderPeek();
+            for (ShapeRecord hidden : new ShapeRecord[]{cap, roof, mountain}) {
+                verify(batch, never()).draw(eq(hidden.frames[0].texture), anyFloat(), anyFloat(), anyFloat(), anyFloat());
+            }
+            verify(batch, times(2)).draw(eq(item.frames[0].texture), anyFloat(), anyFloat(), anyFloat(), anyFloat());
+            verify(batch, never()).draw(any(com.badlogic.gdx.graphics.Texture.class), anyFloat(), anyFloat(), anyFloat(), anyFloat());
+            reset(batch);
             renderer.setObserver(4, 4, 0);
             renderer.render();
+            verify(batch).draw(eq(roof.frames[0].texture), anyFloat(), anyFloat(), anyFloat(), anyFloat());
+            verify(batch).draw(eq(mountain.frames[0].texture), anyFloat(), anyFloat(), anyFloat(), anyFloat());
             verify(batch).draw(eq(cap.frames[0].texture), anyFloat(), anyFloat(), anyFloat(), anyFloat());
             verify(batch, never()).draw(any(com.badlogic.gdx.graphics.Texture.class), anyFloat(), anyFloat(), anyFloat(), anyFloat());
             assertNotNull(renderer.pickObject(79, 63), "Leaving the cave restores picking outside");
@@ -391,6 +556,8 @@ public class ConstantsTest {
             Gdx.gl = savedGl;
             Gdx.gl20 = savedGl20;
             dispose(floor);
+            dispose(roof);
+            dispose(mountain);
             dispose(cap);
             dispose(item);
         }

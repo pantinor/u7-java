@@ -13,6 +13,44 @@ public class ConversationWorldTest {
         world.chunk(0, 0).objects.add(o); return o;
     }
 
+    @Test public void combineGoldIncludesJoinedMembersAndTheirBagsOnly() {
+        CollisionTestWorld data = new CollisionTestWorld();
+        ObjectEntry avatar = person(data, 0, 1, 1);
+        ObjectEntry joined = person(data, 1, 2, 2);
+        ObjectEntry other = person(data, 2, 2, 2);
+        data.shape(644, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+        data.records.get(644).weight = 1;
+        data.shape(801, false, false, 1, 1, 1).tfa[1] = Shapes.container;
+        Inventory items = new Inventory(data.records, avatar);
+        ConversationWorld world = new ConversationWorld(data.regions, items);
+        world.intrinsic(0x1e, new Object[]{joined}, joined);
+        assertEquals(world.partyMembers().size(), 2);
+        assertSame(world.partyMembers().get(0), avatar);
+        assertSame(world.partyMembers().get(1), joined);
+        assertTrue(items.add(avatar, 126, 644, 0, 0));
+        assertTrue(items.add(joined, 1, 801, 0, 0));
+        ObjectEntry bag = joined.contents.get(0);
+        assertTrue(items.add(bag, 130, 644, 0, 0));
+        assertTrue(items.add(other, 20, 644, 0, 0));
+
+        Inventory companionView = new Inventory(data.records, joined);
+        assertNull(companionView.combineGold(world.partyMembers()));
+        assertEquals(items.gold(avatar), 256);
+        assertEquals(items.gold(joined), 0);
+        assertEquals(items.gold(other), 20);
+        assertSame(bag.owner, joined);
+        assertTrue(bag.contents.isEmpty());
+        assertEquals(avatar.contents.size(), 3);
+        for (ObjectEntry stack : avatar.contents) {
+            assertSame(stack.owner, avatar);
+            assertTrue(items.quantity(stack) <= 127);
+        }
+        assertNull(items.combineGold(world.partyMembers()));
+        assertEquals(world.intrinsic(0x28, new Object[]{-357, 644, -359, -359}, avatar), 256);
+        world.intrinsic(0x1f, new Object[]{joined}, joined);
+        assertEquals(world.partyMembers().size(), 1);
+    }
+
     @Test public void dialogueQueriesAndTransfersUseTheActualInventory() {
         CollisionTestWorld data = new CollisionTestWorld(); ObjectEntry avatar = person(data,0,1,1);
         data.shape(644,false,false,1,1,1).tfa[1] = Shapes.quantity;

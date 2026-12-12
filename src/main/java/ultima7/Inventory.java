@@ -10,12 +10,15 @@ import ultima7.GameData.ShapeRecord;
 
 final class Inventory {
 
-    final List<ShapeRecord> records;
-    final ObjectEntry avatar;
+    private static final int GOLD = 644;
+    private static final int MAX_STACK = 127;
 
-    Inventory(List<ShapeRecord> records, ObjectEntry avatar) {
+    final List<ShapeRecord> records;
+    final ObjectEntry holder;
+
+    Inventory(List<ShapeRecord> records, ObjectEntry holder) {
         this.records = records;
-        this.avatar = avatar;
+        this.holder = holder;
     }
 
     ShapeRecord record(ObjectEntry item) {
@@ -30,13 +33,52 @@ final class Inventory {
     int weight(ObjectEntry item) {
         ShapeRecord shape = record(item);
         int weight = shape == null || item.npc != null ? 0 : shape.weight * quantity(item);
-        if (item.shapeIndex == 644 || item.shapeIndex == 842) {
+        if (item.shapeIndex == GOLD || item.shapeIndex == 842) {
             weight = Math.max(1, weight / 10);
         }
         for (ObjectEntry child : item.contents) {
             weight += weight(child);
         }
         return weight;
+    }
+
+    int gold(ObjectEntry member) {
+        return count(Collections.singletonList(member), GOLD, -1, -1);
+    }
+
+    // The party roster is ordered with the Avatar first. Reuse the original stacks
+    // so pooling never creates coins or loses the identity of surviving stacks.
+    String combineGold(List<ObjectEntry> party) {
+        if (party.isEmpty()) return "No party members.";
+        ObjectEntry avatar = party.get(0);
+        List<ObjectEntry> stacks = find(party, GOLD, -1, -1);
+        if (stacks.isEmpty()) return "The party has no gold.";
+
+        long projected = weight(avatar);
+        int total = 0;
+        for (ObjectEntry stack : stacks) {
+            if (insideLocked(stack.owner)) return "Unlock the container holding gold first.";
+            if (record(stack) == null || record(stack).getShapeClass() != Shapes.quantity
+                    || !stack.contents.isEmpty()) return "Cannot combine this gold.";
+            if (outermost(stack) == avatar) projected -= weight(stack);
+            total += quantity(stack);
+        }
+        for (int remaining = total; remaining > 0; remaining -= MAX_STACK) {
+            projected += weight(create(GOLD, Math.min(remaining, MAX_STACK), 0));
+        }
+        if (projected > capacity(avatar)) return "The Avatar cannot carry all the gold.";
+
+        int remaining = total;
+        for (ObjectEntry stack : stacks) {
+            detach(stack);
+            if (remaining == 0) continue;
+            int amount = Math.min(remaining, MAX_STACK);
+            setQuantity(stack, amount);
+            stack.owner = avatar;
+            avatar.contents.add(stack);
+            remaining -= amount;
+        }
+        return null;
     }
 
     int capacity(ObjectEntry actor) {
@@ -68,7 +110,7 @@ final class Inventory {
     }
 
     String store(ObjectEntry item, ObjectEntry destination) {
-        if (destination != avatar && !container(destination)) {
+        if (destination != holder && !container(destination)) {
             return "That is not a container.";
         }
         if (insideLocked(destination) || item != null && insideLocked(item.owner)) {
@@ -87,7 +129,7 @@ final class Inventory {
             return "That item is no longer available.";
         }
         ShapeRecord info = record(destination);
-        if (destination != avatar && info.volume > 0 && item.owner != destination) {
+        if (destination != holder && info.volume > 0 && item.owner != destination) {
             long used = record(item).volume;
             for (ObjectEntry child : destination.contents) {
                 used += record(child) == null ? 0 : record(child).volume;
@@ -104,7 +146,7 @@ final class Inventory {
             return false;
         }
         for (ObjectEntry owner = item; owner != null; owner = owner.owner) {
-            if (owner == avatar || owner == openContainer) {
+            if (owner == holder || owner == openContainer) {
                 return true;
             }
         }
@@ -116,7 +158,7 @@ final class Inventory {
                 || !containsIdentity(item.currentChunk.objects, item)) {
             return "That cannot be picked up.";
         }
-        if (!transfer(item, avatar)) {
+        if (!transfer(item, holder)) {
             return "Too heavy to carry.";
         }
         return null;
@@ -163,7 +205,7 @@ final class Inventory {
 
     boolean setQuantity(ObjectEntry item, int quantity) {
         ShapeRecord shape = record(item);
-        if (shape == null || shape.getShapeClass() != Shapes.quantity || quantity < 0 || quantity > 127) {
+        if (shape == null || shape.getShapeClass() != Shapes.quantity || quantity < 0 || quantity > MAX_STACK) {
             return false;
         }
         if (quantity == 0) {
@@ -250,7 +292,7 @@ final class Inventory {
             if (item == null) {
                 return false;
             }
-            int quantity = record(item).getShapeClass() == Shapes.quantity ? Math.min(127, count) : 1;
+            int quantity = record(item).getShapeClass() == Shapes.quantity ? Math.min(MAX_STACK, count) : 1;
             if (record(item).getShapeClass() == Shapes.quantity) {
                 item.quality = quantity;
             }
@@ -273,16 +315,16 @@ final class Inventory {
     }
 
     boolean carried(ObjectEntry item) {
-        return item != null && item != avatar && item.owner != null && outermost(item) == avatar;
+        return item != null && item != holder && item.owner != null && outermost(item) == holder;
     }
 
     boolean readied(ObjectEntry item) {
-        return item != null && item.owner == avatar && item.inventorySlot >= 0;
+        return item != null && item.owner == holder && item.inventorySlot >= 0;
     }
 
     int armorProtection() {
         int total = 0;
-        for (ObjectEntry item : avatar.contents) {
+        for (ObjectEntry item : holder.contents) {
             if (!readied(item)) {
                 continue;
             }
@@ -320,15 +362,15 @@ final class Inventory {
         }
         int mask = Equipment.occupied(item, info, slot);
         // Validate before changing ownership or clearing any existing slots.
-        for (ObjectEntry old : avatar.contents) {
+        for (ObjectEntry old : holder.contents) {
             if (old != item && (Equipment.occupied(old, record(old)) & mask) != 0) {
                 old.inventorySlot = -1;
             }
         }
-        if (item.owner != avatar) {
+        if (item.owner != holder) {
             item.owner.contents.removeIf(existing -> existing == item);
-            avatar.contents.add(item);
-            item.owner = avatar;
+            holder.contents.add(item);
+            item.owner = holder;
         }
         item.inventorySlot = slot.id;
         return null;

@@ -1,8 +1,22 @@
 package ultima7;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import com.badlogic.gdx.Files;
 import com.badlogic.gdx.Game;
+import com.badlogic.gdx.ScreenAdapter;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.ui.Image;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import com.badlogic.gdx.scenes.scene2d.ui.Table;
+import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
+import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
+import com.badlogic.gdx.utils.Align;
+import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.assets.AssetManager;
 import com.badlogic.gdx.assets.loaders.FileHandleResolver;
@@ -42,16 +56,128 @@ public class Ultima7 extends Game {
         ASSETS.setLoader(Skin.class, new FreeTypeSkinLoader(CLASSPATH_RESOLVER));
         FreeTypeSkinLoader.FreeTypeSkinLoaderParameter skinParam = new FreeTypeSkinLoader.FreeTypeSkinLoaderParameter("skin/uiskin.atlas");
         ASSETS.load("skin/uiskin.json", Skin.class, skinParam);
+        ASSETS.load("data/ankh.png", Texture.class);
         ASSETS.finishLoading();
         SKIN = ASSETS.get("skin/uiskin.json", Skin.class);
 
+        setScreen(new StartScreen(this::startNewGame, new Stage(new ScreenViewport()), SKIN, ASSETS.get("data/ankh.png", Texture.class)));
+    }
+
+    private void startNewGame() throws IOException {
+        GameData loaded = GameDataLoader.newGame(Path.of(Constants.STATICDIR));
+        GameScreen screen;
         try {
-            game = GameDataLoader.load(Path.of(Constants.STATICDIR), Path.of(Constants.GAMEDATDIR));
-            setScreen(new GameScreen(game));
-        } catch (Exception e) {
-            e.printStackTrace();
+            screen = new GameScreen(loaded);
+        } catch (RuntimeException failure) {
+            loaded.dispose();
+            throw failure;
+        }
+        game = loaded;
+        setScreen(screen);
+    }
+
+    static final class StartScreen extends ScreenAdapter {
+
+        interface NewGame {
+
+            void start() throws IOException;
         }
 
+        private final NewGame newGame;
+        private final Stage stage;
+        private final Label message;
+        private boolean requested;
+        private boolean loading;
+
+        StartScreen(NewGame newGame, Stage stage, Skin skin, Texture ankh) {
+            this.newGame = newGame;
+            this.stage = stage;
+            Table menu = new Table();
+            menu.setFillParent(true);
+            menu.pad(20);
+            stage.addActor(menu);
+
+            Color gold = new Color(0xffd679ff);
+            Label title = new Label("Ultima VII", new Label.LabelStyle(skin.getFont("title24"), gold));
+            title.setFontScale(2);
+            title.setAlignment(Align.center);
+            menu.add(title).growX().padBottom(12).row();
+            Table ornament = new Table();
+            ornament.add(new Image(skin.newDrawable("white", gold))).size(96, 1);
+            ornament.add(new Image(ankh)).size(48).padLeft(18).padRight(18);
+            ornament.add(new Image(skin.newDrawable("white", gold))).size(96, 1);
+            menu.add(ornament).padBottom(32).row();
+
+            message = new Label("", skin);
+            message.setName("start-message");
+            message.setWrap(true);
+            message.setAlignment(Align.center);
+            TextButton start = new TextButton("New Game", skin, "default-24");
+            start.setName("start-new-game");
+            start.addListener(new ChangeListener() {
+                @Override
+                public void changed(ChangeEvent event, Actor actor) {
+                    message.setText("Loading Britannia...");
+                    requested = true;
+                }
+            });
+            TextButton load = new TextButton("Load Game", skin, "default-24");
+            load.setName("load-existing-game");
+            load.addListener(new ChangeListener() {
+                @Override
+                public void changed(ChangeEvent event, Actor actor) {
+                    if (!requested) {
+                        message.setText("Loading saved games is not available yet.");
+                    }
+                }
+            });
+            menu.add(start).width(320).height(56).padBottom(12).row();
+            menu.add(load).width(320).height(56).row();
+            menu.add(message).growX().maxWidth(520).height(60).padTop(8);
+        }
+
+        @Override
+        public void show() {
+            Gdx.input.setInputProcessor(stage);
+        }
+
+        @Override
+        public void resize(int width, int height) {
+            stage.getViewport().update(width, height, true);
+        }
+
+        @Override
+        public void render(float delta) {
+            if (loading) {
+                try {
+                    newGame.start();
+                    dispose();
+                    return;
+                } catch (Exception failure) {
+                    Gdx.app.error("StartScreen", "New game failed", failure);
+                    message.setText("Unable to start a new game. Check the STATIC directory.\n" + failure.getMessage());
+                    requested = loading = false;
+                }
+            }
+            Gdx.gl.glClearColor(.055f, .075f, .11f, 1);
+            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+            stage.act(delta);
+            stage.draw();
+
+            loading = requested;
+        }
+
+        @Override
+        public void hide() {
+            if (Gdx.input.getInputProcessor() == stage) {
+                Gdx.input.setInputProcessor(null);
+            }
+        }
+
+        @Override
+        public void dispose() {
+            stage.dispose();
+        }
     }
 
     @Override
@@ -60,7 +186,9 @@ public class Ultima7 extends Game {
         if (getScreen() != null) {
             getScreen().dispose();
         }
-        if (game != null) game.dispose();
+        if (game != null) {
+            game.dispose();
+        }
         ASSETS.dispose();
         SKIN = null;
     }

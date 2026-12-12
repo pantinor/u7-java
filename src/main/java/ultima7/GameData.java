@@ -21,16 +21,16 @@ import static ultima7.GameDataLoader.read4;
 public final class GameData implements Disposable {
 
     final Path staticDir;
-    final Path gameDatDir;
+    final byte[] flags;
     private Texture whitePixel;
 
     GameData() {
-        this(Path.of(STATICDIR), Path.of(GAMEDATDIR));
+        this(Path.of(STATICDIR), new byte[0]);
     }
 
-    GameData(Path staticDir, Path gameDatDir) {
+    GameData(Path staticDir, byte[] flags) {
         this.staticDir = staticDir;
-        this.gameDatDir = gameDatDir;
+        this.flags = flags;
     }
 
     final List<Palette> palettes = new ArrayList<>();

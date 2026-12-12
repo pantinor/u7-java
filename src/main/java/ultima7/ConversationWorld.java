@@ -236,7 +236,7 @@ final class ConversationWorld implements Usecode.World {
                 return avatar;
             case 0x23:
             case 0x8d:
-                return party();
+                return partyMembers();
             case 0x24:
                 lastCreated = inventory.create(integer(args[0]), 0, 0);
                 return lastCreated;
@@ -352,13 +352,13 @@ final class ConversationWorld implements Usecode.World {
         return 6 * 60 + (int) ((System.currentTimeMillis() - started) / 5000);
     }
 
-    private List<Object> party() {
-        List<Object> result = new ArrayList<>();
+    List<ObjectEntry> partyMembers() {
+        List<ObjectEntry> result = new ArrayList<>();
         if (avatar != null) {
             result.add(avatar);
         }
         actors.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
-            if (e.getValue() != avatar && (flags.getOrDefault(e.getValue(), 0L) & 1L << 6) != 0) {
+            if (e.getValue() != avatar && isParty(e.getValue())) {
                 result.add(e.getValue());
             }
         });
@@ -385,9 +385,7 @@ final class ConversationWorld implements Usecode.World {
     private List<ObjectEntry> inventoryRoots(Object ref) {
         List<ObjectEntry> roots = new ArrayList<>();
         if (integer(ref) == -357) {
-            for (Object member : party()) {
-                roots.add((ObjectEntry) member);
-            }
+            return partyMembers();
         } else {
             ObjectEntry container = actor(ref);
             if (container != null) {

@@ -219,6 +219,11 @@ public class OriginalGameDataTest {
             assertTrue(exterior.stream().anyMatch(e -> e.tz >= 5 && game.records.get(e.shapeIndex).isBuilding()));
             ImageIO.write(renderScene(regions, exterior, palette, room, transforms, true), "png",
                     Path.of("target", "roof-exterior.png").toFile());
+            List<ObjectEntry> peek = new ArrayList<>(exterior);
+            peek.removeIf(e -> Shapes.isRoofOrMountain(e.shapeIndex));
+            assertTrue(peek.size() < exterior.size());
+            assertFalse(peek.stream().anyMatch(e -> Shapes.SHAPE_NAMES.getOrDefault(e.shapeIndex, "").endsWith("_ROOF")));
+            assertTrue(peek.stream().anyMatch(e -> e.shapeIndex == 852), "Keep the battlements");
             visibility.update(1066, 2182, 0);
             assertEquals(visibility.getCutoffLift(), 5);
             assertEquals(visibility.getDungeonLift(), 0);

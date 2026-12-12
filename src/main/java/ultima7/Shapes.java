@@ -18,6 +18,18 @@ public class Shapes {
         return sid == 180 || sid == 182 || sid == 183 || sid == 324 || sid == 969 || sid == 983;
     }
 
+    static boolean isRoofOrMountain(int sid) {
+        // Black Gate roofs, including broken, greenhouse and wagon roofs.
+        if (sid == 156 || (sid >= 164 && sid <= 167) || (sid >= 169 && sid <= 176)
+                || sid == 223 || sid == 853 || sid == 891 || sid == 908 || sid == 954
+                || sid == 956 || sid == 962 || sid == 963 || sid == 966 || sid == 979) {
+            return true;
+        }
+        // Mountain faces can start at ground level, below the usual ceiling cutoff.
+        return isDungeonCeiling(sid) || (sid >= 195 && sid <= 197) || sid == 395
+                || sid == 396 || sid == 931 || sid == 959;
+    }
+
     // TFA Shape Classes 
     public static final int unusable = 0;
     public static final int quality = 2;
