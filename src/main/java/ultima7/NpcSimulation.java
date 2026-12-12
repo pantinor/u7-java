@@ -344,7 +344,7 @@ final class NpcSimulation extends Action {
                 patrol(s);
                 return;
             case 4:
-                s.motion.frame(PlayerMovement.standingFrame(Constants.Direction.values()[s.phase++ % 8]) + 15);
+                s.motion.frame(PlayerMovement.standingFrame(Direction.values()[s.phase++ % 8]) + 15);
                 enqueue(s, .5);
                 return;
             case 20:

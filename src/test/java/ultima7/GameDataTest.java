@@ -38,7 +38,7 @@ import ultima7.GameData.Shape;
 import static org.mockito.Mockito.*;
 import static org.testng.Assert.*;
 
-public class ConstantsTest {
+public class GameDataTest {
 
     @BeforeClass
     public void loadNatives() {
@@ -634,12 +634,12 @@ public class ConstantsTest {
             Gdx.gl20 = Gdx.gl;
             Batch batch = mock(Batch.class);
             renderer = new U7MapRenderer(game, 2, batch);
-            renderer.setView(new Matrix4(), 48, (Constants.MAP_TILE_HEIGHT * 8 - 88) * 2, 128, 128);
+            renderer.setView(new Matrix4(), 48, (GameData.MAP_TILE_HEIGHT * 8 - 88) * 2, 128, 128);
             renderer.setObserver(7, 7, 0);
             renderer.render();
             verify(batch, never()).draw(eq(cap.frames[0].texture), anyFloat(), anyFloat(), anyFloat(), anyFloat());
             verify(batch).draw(any(com.badlogic.gdx.graphics.Texture.class), eq(40f),
-                    eq((Constants.MAP_TILE_HEIGHT * 8 - 44) * 2f), eq(32f), eq(16f));
+                    eq((GameData.MAP_TILE_HEIGHT * 8 - 44) * 2f), eq(32f), eq(16f));
             assertSame(renderer.pickObject(47, 47), visible);
             byte[] colors = new byte[768];
             colors[7 * 3] = 63;

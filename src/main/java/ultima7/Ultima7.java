@@ -50,7 +50,7 @@ public class Ultima7 extends Game {
     }
 
     private GameData game;
-    private final GameMusic music = new GameMusic(Path.of(Constants.STATICDIR));
+    private final GameMusic music = new GameMusic(GameDataLoader.STATIC_DIR);
 
     @Override
     public void create() {
@@ -63,7 +63,7 @@ public class Ultima7 extends Game {
         SKIN = ASSETS.get("skin/uiskin.json", Skin.class);
 
         try {
-            SKIN.add("music-note", GameDataLoader.musicNote(Path.of(Constants.STATICDIR)));
+            SKIN.add("music-note", GameDataLoader.musicNote(GameDataLoader.STATIC_DIR));
         } catch (IOException | RuntimeException e) {
             Gdx.app.error("Music", "Using text control because the note icon is unavailable", e);
         }
@@ -72,7 +72,7 @@ public class Ultima7 extends Game {
     }
 
     private void startGame(Path path) throws IOException {
-        Path root = Path.of(Constants.STATICDIR);
+        Path root = GameDataLoader.STATIC_DIR;
         SaveGame saved = path == null ? null : SaveGame.read(path);
         GameData loaded = saved == null ? GameDataLoader.newGame(root) : GameDataLoader.savedGame(root, saved);
         GameScreen screen;

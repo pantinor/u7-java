@@ -14,11 +14,17 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import static ultima7.Constants.*;
 import static ultima7.GameDataLoader.read2;
 import static ultima7.GameDataLoader.read4;
 
 public final class GameData implements Disposable {
+
+    public static final int TILE_DIM = 8;
+    public static final int REGIONS_PER_AXIS = 12;
+    public static final int CHUNKS_PER_REGION = 16;
+    public static final int TILES_PER_CHUNK = 16;
+    public static final int MAP_TILE_WIDTH = REGIONS_PER_AXIS * CHUNKS_PER_REGION * TILES_PER_CHUNK;
+    public static final int MAP_TILE_HEIGHT = MAP_TILE_WIDTH;
 
     int nextObjectId = 1;
     final Path staticDir;
@@ -26,7 +32,7 @@ public final class GameData implements Disposable {
     private Texture whitePixel;
 
     GameData() {
-        this(Path.of(STATICDIR), new byte[0]);
+        this(GameDataLoader.STATIC_DIR, new byte[0]);
     }
 
     GameData(Path staticDir, byte[] flags) {
@@ -41,7 +47,7 @@ public final class GameData implements Disposable {
     final List<NpcLoader.Npc> npcs = new ArrayList<>();
 
     Palette dayPalette() {
-        return palettes.get(PALETTE_DAY);
+        return palettes.get(Palette.DAY);
     }
 
     @Override
@@ -207,7 +213,7 @@ public final class GameData implements Disposable {
         boolean hasTranslucentPixels() {
             for (int i = 0; i < pixels.capacity(); i++) {
                 int color = pixels.get(i) & 255;
-                if (color >= IndexedSurface.FIRST_TRANSLUCENT && color < TRANSPARENT_INDEX) {
+                if (color >= IndexedSurface.FIRST_TRANSLUCENT && color < Palette.TRANSPARENT_INDEX) {
                     return true;
                 }
             }
@@ -225,7 +231,7 @@ public final class GameData implements Disposable {
             this.bi = new Pixmap(width, height, Format.RGBA8888);
             this.bi.setBlending(Pixmap.Blending.None);
             this.pixels = ByteBuffer.allocate(width * height);
-            Arrays.fill(this.pixels.array(), (byte) TRANSPARENT_INDEX);
+            Arrays.fill(this.pixels.array(), (byte) Palette.TRANSPARENT_INDEX);
         }
 
         public Frame(int number, int width, int height) {
@@ -239,7 +245,7 @@ public final class GameData implements Disposable {
             this.bi = new Pixmap(width, height, Format.RGBA8888);
             this.bi.setBlending(Pixmap.Blending.None);
             this.pixels = ByteBuffer.allocate(width * height);
-            Arrays.fill(this.pixels.array(), (byte) TRANSPARENT_INDEX);
+            Arrays.fill(this.pixels.array(), (byte) Palette.TRANSPARENT_INDEX);
         }
 
         @Override
@@ -569,6 +575,19 @@ public final class GameData implements Disposable {
     }
 
     public static class Palette {
+        public static final int TRANSPARENT_INDEX = 255;
+        public static final int DAY = 0;
+        public static final int DAWN = 1;
+        public static final int NIGHT = 2;
+        public static final int INVISIBLE = 3;
+        public static final int OVERCAST = 4;
+        public static final int FOG = 5;
+        public static final int SPELL = 6;
+        public static final int CANDLE = 7;
+        public static final int RED = 8;
+        public static final int LIGHTNING = 10;
+        public static final int SINGLE_LIGHT = 11;
+        public static final int MANY_LIGHTS = 12;
 
         int num;
         byte[] data = new byte[768];
@@ -589,7 +608,7 @@ public final class GameData implements Disposable {
         }
 
         int rgb(int idx) {
-            if (idx == TRANSPARENT_INDEX) {
+            if (idx == Palette.TRANSPARENT_INDEX) {
                 return 0;
             }
 

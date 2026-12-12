@@ -18,13 +18,13 @@ import java.util.Map;
 import java.util.Collections;
 import ultima7.GameData.Chunk;
 import ultima7.GameData.Frame;
-import static ultima7.Constants.MAP_TILE_HEIGHT;
-import static ultima7.Constants.MAP_TILE_WIDTH;
+import static ultima7.GameData.MAP_TILE_HEIGHT;
+import static ultima7.GameData.MAP_TILE_WIDTH;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
 import ultima7.GameData.Region;
 import ultima7.GameData.Shape;
-import static ultima7.Constants.TILE_DIM;
+import static ultima7.GameData.TILE_DIM;
 
 public class U7MapRenderer implements MapRenderer, Disposable {
 

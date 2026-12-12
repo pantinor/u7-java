@@ -41,9 +41,9 @@ public final class WorldVisibility {
         if (dungeonLift == 0) {
             return false;
         }
-        int offset = dungeonLift * Constants.TILE_DIM / 2;
-        return dungeonLiftAt((int) Math.floor((worldX + offset) / Constants.TILE_DIM),
-                (int) Math.floor((worldY + offset) / Constants.TILE_DIM)) == 0;
+        int offset = dungeonLift * GameData.TILE_DIM / 2;
+        return dungeonLiftAt((int) Math.floor((worldX + offset) / GameData.TILE_DIM),
+                (int) Math.floor((worldY + offset) / GameData.TILE_DIM)) == 0;
     }
 
     List<Rectangle> maskedSpans(Rectangle view) {
@@ -51,7 +51,7 @@ public final class WorldVisibility {
         if (dungeonLift == 0) {
             return spans;
         }
-        int tile = Constants.TILE_DIM;
+        int tile = GameData.TILE_DIM;
         int offset = dungeonLift * tile / 2;
         int x0 = (int) Math.floor((view.x + offset) / tile);
         int x1 = (int) Math.ceil((view.x + view.width + offset) / tile);
@@ -73,7 +73,7 @@ public final class WorldVisibility {
     }
 
     int dungeonLiftAt(int x, int y) {
-        if (x < 0 || y < 0 || x >= Constants.MAP_TILE_WIDTH || y >= Constants.MAP_TILE_HEIGHT) {
+        if (x < 0 || y < 0 || x >= GameData.MAP_TILE_WIDTH || y >= GameData.MAP_TILE_HEIGHT) {
             return 0;
         }
         int cx = x / 16;

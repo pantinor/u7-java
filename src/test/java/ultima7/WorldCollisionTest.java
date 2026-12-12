@@ -3,7 +3,6 @@ package ultima7;
 import com.badlogic.gdx.math.Vector3;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
-import ultima7.Constants.Direction;
 import ultima7.GameData.ObjectEntry;
 import static org.testng.Assert.*;
 

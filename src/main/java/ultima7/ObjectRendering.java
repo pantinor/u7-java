@@ -10,7 +10,7 @@ import java.util.Set;
 import ultima7.GameData.Frame;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
-import static ultima7.Constants.TILE_DIM;
+import static ultima7.GameData.TILE_DIM;
 
 final class ObjectRendering {
 
@@ -104,7 +104,7 @@ final class ObjectRendering {
             int x = (int) Math.floor(worldX - info.area.x);
             int y = (int) Math.floor(worldY - info.area.y);
             if (x >= 0 && y >= 0 && x < frame.width && y < frame.height
-                    && (frame.pixels.get(y * frame.width + x) & 255) != Constants.TRANSPARENT_INDEX) {
+                    && (frame.pixels.get(y * frame.width + x) & 255) != GameData.Palette.TRANSPARENT_INDEX) {
                 return object;
             }
         }

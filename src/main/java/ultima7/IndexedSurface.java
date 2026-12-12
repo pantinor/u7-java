@@ -40,7 +40,7 @@ final class IndexedSurface {
             int dest = (worldY + y - originY) * width + worldX + left - originX;
             for (int x = left; x < right; x++, src++, dest++) {
                 int color = frame.pixels.get(src) & 255;
-                if (color == Constants.TRANSPARENT_INDEX) {
+                if (color == GameData.Palette.TRANSPARENT_INDEX) {
                     continue;
                 }
                 if (translucent && color >= FIRST_TRANSLUCENT) {
@@ -66,7 +66,7 @@ final class IndexedSurface {
                 int color = 0;
                 int sx = worldX + x - originX;
                 int sy = worldY + y - originY;
-                if ((frame.pixels.get(y * frame.width + x) & 255) != Constants.TRANSPARENT_INDEX
+                if ((frame.pixels.get(y * frame.width + x) & 255) != GameData.Palette.TRANSPARENT_INDEX
                         && sx >= 0 && sx < width && sy >= 0 && sy < height) {
                     color = palette.rgb(pixels[sy * width + sx] & 255);
                 }

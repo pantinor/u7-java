@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import ultima7.GameData.Chunk;
-import ultima7.Constants.Direction;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
 

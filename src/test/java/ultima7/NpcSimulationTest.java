@@ -147,7 +147,7 @@ public class NpcSimulationTest {
             f.world.intrinsic(0x1e,new Object[]{f.npc},f.npc);
             f.run(2);
             ActorMotion avatar = new ActorMotion(f.data.collision,f.avatar);
-            for (Constants.Direction direction : new Constants.Direction[]{Constants.Direction.EAST,Constants.Direction.SOUTH,Constants.Direction.WEST}) {
+            for (Direction direction : new Direction[]{Direction.EAST,Direction.SOUTH,Direction.WEST}) {
                 for (int n = 0; n < 20; n++) {
                     int x = ActorMotion.x(f.avatar) + direction.dx, y = ActorMotion.y(f.avatar) + direction.dy;
                     int z = avatar.walkingLift(ActorMotion.x(f.avatar),ActorMotion.y(f.avatar),f.avatar.tz,x,y,null);

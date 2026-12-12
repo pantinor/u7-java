@@ -12,10 +12,14 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.nio.charset.StandardCharsets;
-import static ultima7.Constants.*;
 import ultima7.GameData.*;
+import static ultima7.GameData.CHUNKS_PER_REGION;
+import static ultima7.GameData.REGIONS_PER_AXIS;
+import static ultima7.GameData.TILES_PER_CHUNK;
 
 final class GameDataLoader {
+
+    static final Path STATIC_DIR = Path.of(System.getProperty("ultima7.staticDir", "D:/ultima/ULTIMA7/STATIC"));
 
     private final GameData game;
 
@@ -94,7 +98,7 @@ final class GameDataLoader {
     static com.badlogic.gdx.graphics.Texture musicNote(Path root) throws IOException {
         // The jukebox egg is the original blue note, shape 275, frame 2.
         byte[] bytes = readFlex(readFile(root.resolve("SHAPES.VGA"))).get(275);
-        Palette palette = new Palette(PALETTE_DAY, readFlex(readFile(root.resolve("PALETTES.FLX"))).get(PALETTE_DAY));
+        Palette palette = new Palette(Palette.DAY, readFlex(readFile(root.resolve("PALETTES.FLX"))).get(Palette.DAY));
         ShapeRecord shape = new ShapeRecord(275, 0, bytes.length, bytes);
         shape.decodeFrames();
         try {

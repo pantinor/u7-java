@@ -12,8 +12,8 @@ public class GoToDialogTest {
 
     @Test(dataProvider = "validCoordinates")
     public void acceptsInclusiveWorldBoundsAndCurrentCoordinates(String text, int expected) {
-        assertEquals(GoToDialog.parseCoordinate(text, "X", Constants.MAP_TILE_WIDTH), expected);
-        assertEquals(GoToDialog.parseCoordinate(text, "Y", Constants.MAP_TILE_HEIGHT), expected);
+        assertEquals(GoToDialog.parseCoordinate(text, "X", GameData.MAP_TILE_WIDTH), expected);
+        assertEquals(GoToDialog.parseCoordinate(text, "Y", GameData.MAP_TILE_HEIGHT), expected);
     }
 
     @DataProvider

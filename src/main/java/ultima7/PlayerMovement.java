@@ -2,7 +2,6 @@ package ultima7;
 
 import java.util.ArrayList;
 import java.util.List;
-import ultima7.Constants.Direction;
 import ultima7.GameData.Chunk;
 import ultima7.GameData.ObjectEntry;
 
@@ -43,7 +42,7 @@ public final class PlayerMovement {
     }
 
     public void setPosition(int x, int y, int lift) {
-        if (x < 0 || y < 0 || x >= Constants.MAP_TILE_WIDTH || y >= Constants.MAP_TILE_HEIGHT
+        if (x < 0 || y < 0 || x >= GameData.MAP_TILE_WIDTH || y >= GameData.MAP_TILE_HEIGHT
                 || lift < 0 || lift > WorldCollision.MAX_LIFT) {
             throw new IllegalArgumentException("Position outside the world");
         }

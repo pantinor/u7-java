@@ -30,10 +30,9 @@ import com.badlogic.gdx.scenes.scene2d.actions.Actions;
 import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
-import ultima7.Constants.Direction;
 import ultima7.GameData.ObjectEntry;
-import static ultima7.Constants.MAP_TILE_HEIGHT;
-import static ultima7.Constants.TILE_DIM;
+import static ultima7.GameData.MAP_TILE_HEIGHT;
+import static ultima7.GameData.TILE_DIM;
 import static ultima7.Ultima7.MAP_VIEWPORT_DIM;
 
 public class GameScreen extends InputAdapter implements Screen {

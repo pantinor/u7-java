@@ -261,7 +261,7 @@ final class SaveGame {
                 require(o.npc != null && owner == 0, "Invalid NPC");
             }
             if (owner == 0) {
-                require(x >= 0 && x < Constants.MAP_TILE_WIDTH && y >= 0 && y < Constants.MAP_TILE_HEIGHT, "Invalid tile");
+                require(x >= 0 && x < GameData.MAP_TILE_WIDTH && y >= 0 && y < GameData.MAP_TILE_HEIGHT, "Invalid tile");
                 o.tx = x % 16;
                 o.ty = y % 16;
                 o.currentChunk = GameData.chunkAt(game.regions, x / 16, y / 16);

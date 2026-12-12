@@ -33,7 +33,7 @@ public final class WorldCollision {
             throw new IllegalArgumentException("Actor height must be positive");
         }
         Chunk chunk = chunkAt(x / 16, y / 16);
-        if (x < 0 || y < 0 || x >= Constants.MAP_TILE_WIDTH || y >= Constants.MAP_TILE_HEIGHT
+        if (x < 0 || y < 0 || x >= GameData.MAP_TILE_WIDTH || y >= GameData.MAP_TILE_HEIGHT
                 || currentLift < 0 || currentLift > MAX_LIFT || chunk == null || chunk.shapes == null) {
             return -1;
         }
@@ -70,7 +70,7 @@ public final class WorldCollision {
     }
 
     public int lowestBlockedLift(int x, int y, int minLift) {
-        if (x < 0 || y < 0 || x >= Constants.MAP_TILE_WIDTH || y >= Constants.MAP_TILE_HEIGHT
+        if (x < 0 || y < 0 || x >= GameData.MAP_TILE_WIDTH || y >= GameData.MAP_TILE_HEIGHT
                 || minLift < 0 || minLift > MAX_LIFT || chunkAt(x / 16, y / 16) == null) {
             return -1;
         }
@@ -174,7 +174,7 @@ public final class WorldCollision {
             for (int ty = y - ys + 1; ty <= y && valid; ty++) {
                 for (int tx = x - xs + 1; tx <= x; tx++) {
                     Chunk chunk = chunkAt(tx / 16, ty / 16);
-                    if (tx < 0 || ty < 0 || tx >= Constants.MAP_TILE_WIDTH || ty >= Constants.MAP_TILE_HEIGHT
+                    if (tx < 0 || ty < 0 || tx >= GameData.MAP_TILE_WIDTH || ty >= GameData.MAP_TILE_HEIGHT
                             || chunk == null || chunk.shapes == null) {
                         valid = false;
                         break;

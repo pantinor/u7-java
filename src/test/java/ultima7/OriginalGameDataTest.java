@@ -86,7 +86,7 @@ public class OriginalGameDataTest {
                 boolean entered = false;
                 ShapeRecord shape = game.records.get(gate.shapeIndex);
                 for (int dx = 0; dx < shape.get3dXtiles(gate.frameIndex) && !entered; dx++) {
-                    for (Constants.Direction direction : new Constants.Direction[]{Constants.Direction.NORTH, Constants.Direction.SOUTH}) {
+                    for (Direction direction : new Direction[]{Direction.NORTH, Direction.SOUTH}) {
                         int fromY = y - direction.dy;
                         if (collision.findWalkingLift(x - dx, fromY, gate.tz, 4) != gate.tz) continue;
                         walker.setPosition(x - dx, fromY, gate.tz);
@@ -357,7 +357,7 @@ public class OriginalGameDataTest {
             for (int y = 0; y < figureFrame.height / 3; y++) {
                 for (int x = 0; x < figureFrame.width; x++) {
                     int index = figureFrame.pixels.get(y * figureFrame.width + x) & 255;
-                    if (index != Constants.TRANSPARENT_INDEX) {
+                    if (index != GameData.Palette.TRANSPARENT_INDEX) {
                         int expected = (palette.rgb(index) >>> 8) | 0xff000000;
                         assertEquals(preview.getRGB(figureX + x, figureY + y), expected,
                                 "Red figure's head must not be overwritten by the back wall");
@@ -595,7 +595,7 @@ public class OriginalGameDataTest {
         assertEquals(collision.findWalkingLift(1059, 2182, 0, 4), 1, "A low bed allows a one-lift step");
         PlayerMovement walker = new PlayerMovement(collision, 4);
         walker.setPosition(1023, 2244, 0);
-        assertTrue(walker.tryMove(Constants.Direction.EAST), "Open ground across a region boundary must be walkable");
+        assertTrue(walker.tryMove(Direction.EAST), "Open ground across a region boundary must be walkable");
         assertEquals(walker.getX(), 1024);
 
         ObjectEntry door = objects.get(findObject(objects, 376, 1071, 2188));

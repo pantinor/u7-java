@@ -116,8 +116,8 @@ final class GoToDialog extends Dialog {
         coordinates.add(new Label("Y", labelStyle)).padLeft(20);
         coordinates.add(yField).width(120).height(36);
         controls.add(coordinates).colspan(2).left().row();
-        controls.add(new Label("X: 0-" + (Constants.MAP_TILE_WIDTH - 1)
-                + "     Y: 0-" + (Constants.MAP_TILE_HEIGHT - 1), labelStyle)).colspan(2).left().row();
+        controls.add(new Label("X: 0-" + (GameData.MAP_TILE_WIDTH - 1)
+                + "     Y: 0-" + (GameData.MAP_TILE_HEIGHT - 1), labelStyle)).colspan(2).left().row();
         controls.add(new Label("Moongates", labelStyle)).left();
         controls.add(new Label("Cheat destinations", labelStyle)).left().row();
         moonList = controls.add(destinationList(skin, radioStyle, choices, GoToDestination.Group.MOONGATE)).growY().minHeight(80).top();
@@ -249,7 +249,7 @@ final class GoToDialog extends Dialog {
 
     private void updateMapTarget() {
         try {
-            map.target(parseCoordinate(xField.getText(), "X", Constants.MAP_TILE_WIDTH), parseCoordinate(yField.getText(), "Y", Constants.MAP_TILE_HEIGHT));
+            map.target(parseCoordinate(xField.getText(), "X", GameData.MAP_TILE_WIDTH), parseCoordinate(yField.getText(), "Y", GameData.MAP_TILE_HEIGHT));
         } catch (IllegalArgumentException invalid) {
             map.target(-1, -1);
         }
@@ -280,13 +280,13 @@ final class GoToDialog extends Dialog {
         final int x;
         final int y;
         try {
-            x = parseCoordinate(xField.getText(), "X", Constants.MAP_TILE_WIDTH);
+            x = parseCoordinate(xField.getText(), "X", GameData.MAP_TILE_WIDTH);
         } catch (IllegalArgumentException invalid) {
             invalid(xField, invalid.getMessage());
             return;
         }
         try {
-            y = parseCoordinate(yField.getText(), "Y", Constants.MAP_TILE_HEIGHT);
+            y = parseCoordinate(yField.getText(), "Y", GameData.MAP_TILE_HEIGHT);
         } catch (IllegalArgumentException invalid) {
             invalid(yField, invalid.getMessage());
             return;
@@ -472,7 +472,7 @@ final class GoToDialog extends Dialog {
         void target(int x, int y) {
             targetX = x;
             targetY = y;
-            target.setVisible(x >= 0 && x < Constants.MAP_TILE_WIDTH && y >= 0 && y < Constants.MAP_TILE_HEIGHT);
+            target.setVisible(x >= 0 && x < GameData.MAP_TILE_WIDTH && y >= 0 && y < GameData.MAP_TILE_HEIGHT);
             invalidate();
         }
 

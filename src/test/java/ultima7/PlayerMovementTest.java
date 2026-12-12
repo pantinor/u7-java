@@ -2,7 +2,6 @@ package ultima7;
 
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import org.testng.annotations.*;
-import ultima7.Constants.Direction;
 import ultima7.GameData.Frame;
 import ultima7.GameData.ShapeRecord;
 import ultima7.GameData.ObjectEntry;

@@ -1,7 +1,6 @@
 package ultima7;
 
 import ultima7.GameData.Chunk;
-import ultima7.Constants.Direction;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
 
@@ -18,13 +17,13 @@ final class ActorMotion {
     }
 
     static int x(ObjectEntry a) {
-        return a.currentChunk == null ? a.tx : (a.currentChunk.sx * Constants.CHUNKS_PER_REGION
-                + a.currentChunk.cx) * Constants.TILES_PER_CHUNK + a.tx;
+        return a.currentChunk == null ? a.tx : (a.currentChunk.sx * GameData.CHUNKS_PER_REGION
+                + a.currentChunk.cx) * GameData.TILES_PER_CHUNK + a.tx;
     }
 
     static int y(ObjectEntry a) {
-        return a.currentChunk == null ? a.ty : (a.currentChunk.sy * Constants.CHUNKS_PER_REGION
-                + a.currentChunk.cy) * Constants.TILES_PER_CHUNK + a.ty;
+        return a.currentChunk == null ? a.ty : (a.currentChunk.sy * GameData.CHUNKS_PER_REGION
+                + a.currentChunk.cy) * GameData.TILES_PER_CHUNK + a.ty;
     }
 
     static Direction direction(int dx, int dy) {
@@ -64,7 +63,7 @@ final class ActorMotion {
 
     boolean move(int x, int y, int lift) {
         Chunk next = world.chunkAt(x / 16, y / 16);
-        if (x < 0 || y < 0 || x >= Constants.MAP_TILE_WIDTH || y >= Constants.MAP_TILE_HEIGHT || next == null) {
+        if (x < 0 || y < 0 || x >= GameData.MAP_TILE_WIDTH || y >= GameData.MAP_TILE_HEIGHT || next == null) {
             return false;
         }
         if (actor.currentChunk != next) {

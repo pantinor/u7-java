@@ -166,7 +166,7 @@ public final class NpcLoader {
             if (!npc.used || npc.dead) {
                 continue;
             }
-            if (npc.x < 0 || npc.y < 0 || npc.x >= Constants.MAP_TILE_WIDTH || npc.y >= Constants.MAP_TILE_HEIGHT) {
+            if (npc.x < 0 || npc.y < 0 || npc.x >= GameData.MAP_TILE_WIDTH || npc.y >= GameData.MAP_TILE_HEIGHT) {
                 throw new IllegalArgumentException("NPC " + npc.id + " is outside Britannia");
             }
             Region region = world[npc.y / 256][npc.x / 256];

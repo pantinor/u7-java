@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.Map;
-import ultima7.Constants.Direction;
 import ultima7.GameData.Frame;
 import ultima7.GameData.Palette;
 import ultima7.GameData.ShapeRecord;

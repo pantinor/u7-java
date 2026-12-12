@@ -72,9 +72,9 @@ final class AreaPeek implements Disposable {
 
     Rectangle worldBounds(int tileX, int tileY, int lift) {
         float extent = imageSize / normalScale * ZOOM_OUT;
-        float offset = lift * Constants.TILE_DIM / 2f;
-        return new Rectangle((tileX + 0.5f) * Constants.TILE_DIM - offset - extent / 2,
-                (tileY + 0.5f) * Constants.TILE_DIM - offset - extent / 2, extent, extent);
+        float offset = lift * GameData.TILE_DIM / 2f;
+        return new Rectangle((tileX + 0.5f) * GameData.TILE_DIM - offset - extent / 2,
+                (tileY + 0.5f) * GameData.TILE_DIM - offset - extent / 2, extent, extent);
     }
 
     Rectangle popupBounds(float width, float height) {
@@ -124,7 +124,7 @@ final class AreaPeek implements Disposable {
         float scale = normalScale / ZOOM_OUT;
         camera.setToOrtho(false, imageSize, imageSize);
         camera.position.set((world.x + world.width / 2) * scale,
-                (Constants.MAP_TILE_HEIGHT * Constants.TILE_DIM - world.y - world.height / 2) * scale, 0);
+                (GameData.MAP_TILE_HEIGHT * GameData.TILE_DIM - world.y - world.height / 2) * scale, 0);
         camera.update();
         buffer.begin();
         try {

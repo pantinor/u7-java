@@ -75,7 +75,7 @@ public class MoongatesTest {
         world.chunk(519, 491);
         Moongates gates = new Moongates(world.regions, world.collision, new byte[0]);
         PlayerMovement walker = world.walker(10, 11, 0);
-        walker.press(Constants.Direction.SOUTH);
+        walker.press(Direction.SOUTH);
         assertTrue(walker.step());
         assertEquals(gates.step(walker).name, "Jhelom");
         assertEquals(walker.getX(), 261);
@@ -119,7 +119,7 @@ public class MoongatesTest {
         Moongates gates = new Moongates(world.regions, world.collision, new byte[0]);
         PlayerMovement walker = world.walker(10, 11, 0);
         gates.arrived(10, 11, 0);
-        assertTrue(walker.tryMove(Constants.Direction.SOUTH));
+        assertTrue(walker.tryMove(Direction.SOUTH));
         assertNotNull(gates.step(walker));
         walker.setPosition(10, 12, 0);
         gates.arrived(10, 12, 0);

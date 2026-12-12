@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.PriorityQueue;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
-import ultima7.Constants.Direction;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
 import static ultima7.ActorMotion.x;
