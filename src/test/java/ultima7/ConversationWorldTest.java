@@ -2,7 +2,7 @@ package ultima7;
 
 import java.util.List;
 import org.testng.annotations.Test;
-import ultima7.Constants.ObjectEntry;
+import ultima7.GameData.ObjectEntry;
 import static org.testng.Assert.*;
 
 public class ConversationWorldTest {
@@ -36,7 +36,7 @@ public class ConversationWorldTest {
     @Test public void npcFlagsUseIdentityAndPartyMembershipChangesPersist() {
         CollisionTestWorld data = new CollisionTestWorld(); ObjectEntry avatar = person(data,0,1,1);
         ObjectEntry first = person(data,1,2,2), second = person(data,2,2,2);
-        ConversationWorld w = new ConversationWorld(data.regions);
+        ConversationWorld w = new ConversationWorld(data.regions, data.records);
         w.intrinsic(0x89,new Object[]{-1,28},first);
         assertEquals(w.intrinsic(0x88,new Object[]{-1,28},first),1);
         assertEquals(w.intrinsic(0x88,new Object[]{-2,28},second),0,"Coincident NPCs are distinct actors");
@@ -54,7 +54,7 @@ public class ConversationWorldTest {
         CollisionTestWorld data=new CollisionTestWorld();ObjectEntry avatar=person(data,0,1,1);
         data.shape(955,false,false,1,1,1).readyType=20;data.records.get(955).weight=1;
         Inventory inventory=new Inventory(data.records,avatar);
-        ConversationWorld world=new ConversationWorld(data.regions,inventory);
+        ConversationWorld world=new ConversationWorld(data.regions, inventory);
         ObjectEntry amulet=inventory.create(955,0,1);assertTrue(inventory.transfer(amulet,avatar));
         assertEquals(world.intrinsic(0x67,new Object[0],avatar),0);
         assertNull(inventory.ready(amulet,Equipment.Slot.NECK));

@@ -12,15 +12,18 @@ import javax.imageio.ImageIO;
 import com.badlogic.gdx.math.Rectangle;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
-import ultima7.Constants.Frame;
-import ultima7.Constants.Record;
-import ultima7.Constants.Chunk;
-import ultima7.Constants.Region;
-import ultima7.Constants.Shape;
-import ultima7.Constants.ObjectEntry;
+import ultima7.GameData.Frame;
+import ultima7.GameData.ShapeRecord;
+import ultima7.GameData.Chunk;
+import ultima7.GameData.Region;
+import ultima7.GameData.Shape;
+import ultima7.GameData.ObjectEntry;
 import static org.testng.Assert.*;
 
 public class OriginalGameDataTest {
+    private final GameData game = new GameData();
+    private final ObjectRendering rendering = new ObjectRendering(game.records);
+
 
     @Test
     public void originalMoongatesMatchUsecodeDestinationsAndHaveWalkableArrivals() throws Exception {
@@ -28,24 +31,22 @@ public class OriginalGameDataTest {
         if (directory == null) throw new SkipException("Set -Dultima7.staticDir to original game data");
         Path root = Path.of(directory).toAbsolutePath();
         GdxNativesLoader.load();
-        List<Record> saved = new ArrayList<>(Constants.RECORDS);
         try {
-            Constants.RECORDS.clear();
             byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));
-            List<byte[]> shapes = Constants.readFlex(read(root.resolve("SHAPES.VGA")));
+            List<byte[]> shapes = GameDataLoader.readFlex(read(root.resolve("SHAPES.VGA")));
             for (int i = 0; i < shapes.size(); i++) {
                 byte[] bytes = shapes.get(i) == null ? new byte[0] : shapes.get(i);
-                Record record = new Record(i, 0, bytes.length, bytes);
+                ShapeRecord record = new ShapeRecord(i, 0, bytes.length, bytes);
                 record.setShapeInfo(tfa);
                 record.decodeFrames();
                 for (Frame frame : record.frames) frame.bi.dispose();
-                Constants.RECORDS.add(record);
+                game.records.add(record);
             }
             Region[][] world = new Region[12][12];
             for (int id : new int[]{14, 19, 64, 74, 80, 82, 95, 111, 112, 116, 119, 133}) {
                 world[id / 12][id % 12] = loadRegion(root, id);
             }
-            WorldCollision collision = new WorldCollision(world, Constants.RECORDS);
+            WorldCollision collision = new WorldCollision(world, game.records);
             byte[] flags = new byte[1024];
             flags[Moongates.SPIRITUALITY_ACTIVE] = 1;
             Moongates gates = new Moongates(world, collision, flags);
@@ -54,20 +55,20 @@ public class OriginalGameDataTest {
             // Decode the three literal arrays from the installed BG function, rather than
             // validating our destination table against a second copy of our own constants.
             ByteBuffer code = originalFunction(root, 0x823);
-            int textSize = Constants.read2(code);
+            int textSize = GameDataLoader.read2(code);
             code.position(code.position() + textSize + 4); // text, argument count, local count
-            int externs = Constants.read2(code);
+            int externs = GameDataLoader.read2(code);
             code.position(code.position() + externs * 2);
             int[][] coordinates = new int[3][9];
             for (int axis = 0; axis < 3; axis++) {
                 for (int index = 8; index >= 0; index--) {
                     assertEquals(code.get() & 255, 0x1f); // pushi
-                    coordinates[axis][index] = Constants.read2(code);
+                    coordinates[axis][index] = GameDataLoader.read2(code);
                 }
                 assertEquals(code.get() & 255, 0x1e); // array construction
-                assertEquals(Constants.read2(code), 9);
+                assertEquals(GameDataLoader.read2(code), 9);
                 assertEquals(code.get() & 255, 0x12); // store local
-                Constants.read2(code);
+                GameDataLoader.read2(code);
             }
             for (ObjectEntry gate : gates.getGates()) {
                 int x = gate.currentChunk.sx * 256 + gate.currentChunk.cx * 16 + gate.tx;
@@ -83,7 +84,7 @@ public class OriginalGameDataTest {
                         "Original arrival must be walkable: " + destination.name);
                 PlayerMovement walker = new PlayerMovement(collision, 4);
                 boolean entered = false;
-                Record shape = Constants.RECORDS.get(gate.shapeIndex);
+                ShapeRecord shape = game.records.get(gate.shapeIndex);
                 for (int dx = 0; dx < shape.get3dXtiles(gate.frameIndex) && !entered; dx++) {
                     for (Constants.Direction direction : new Constants.Direction[]{Constants.Direction.NORTH, Constants.Direction.SOUTH}) {
                         int fromY = y - direction.dy;
@@ -109,15 +110,14 @@ public class OriginalGameDataTest {
                         x, y, gate.tz, destination.name, destination.x, destination.y, destination.lift);
             }
         } finally {
-            Constants.RECORDS.clear();
-            Constants.RECORDS.addAll(saved);
+            game.dispose();
         }
     }
 
-    private static ByteBuffer originalFunction(Path root, int wanted) throws Exception {
+    private ByteBuffer originalFunction(Path root, int wanted) throws Exception {
         ByteBuffer usecode = read(root.resolve("USECODE"));
         while (usecode.remaining() >= 4) {
-            int id = Constants.read2(usecode), size = Constants.read2(usecode);
+            int id = GameDataLoader.read2(usecode), size = GameDataLoader.read2(usecode);
             if (id == wanted) return usecode.slice().order(ByteOrder.LITTLE_ENDIAN);
             usecode.position(usecode.position() + size);
         }
@@ -132,7 +132,7 @@ public class OriginalGameDataTest {
         }
         Path root = Path.of(directory).toAbsolutePath();
         GdxNativesLoader.load();
-        List<byte[]> shapes = Constants.readFlex(read(root.resolve("SHAPES.VGA")));
+        List<byte[]> shapes = GameDataLoader.readFlex(read(root.resolve("SHAPES.VGA")));
         byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));
         int frameCount = 0;
         int signedExtentCount = 0;
@@ -141,7 +141,7 @@ public class OriginalGameDataTest {
             if (bytes == null) {
                 bytes = new byte[0];
             }
-            Record record = new Record(i, 0, bytes.length, bytes);
+            ShapeRecord record = new ShapeRecord(i, 0, bytes.length, bytes);
             record.setShapeInfo(tfa);
             record.decodeFrames();
             for (Frame frame : record.frames) {
@@ -157,13 +157,13 @@ public class OriginalGameDataTest {
             }
         }
         int paletteCount = 0;
-        for (byte[] bytes : Constants.readFlex(read(root.resolve("PALETTES.FLX")))) {
+        for (byte[] bytes : GameDataLoader.readFlex(read(root.resolve("PALETTES.FLX")))) {
             if (bytes != null) {
-                new Constants.Palette(paletteCount++, bytes);
+                new GameData.Palette(paletteCount++, bytes);
             }
         }
         int transformCount = 0;
-        for (byte[] bytes : Constants.readFlex(read(root.resolve("XFORM.TBL")))) {
+        for (byte[] bytes : GameDataLoader.readFlex(read(root.resolve("XFORM.TBL")))) {
             if (bytes != null) {
                 assertEquals(bytes.length, 256);
                 transformCount++;
@@ -174,7 +174,7 @@ public class OriginalGameDataTest {
                 shapes.size(), frameCount, signedExtentCount, paletteCount, transformCount);
     }
 
-    private static ByteBuffer read(Path file) throws Exception {
+    private ByteBuffer read(Path file) throws Exception {
         return ByteBuffer.wrap(Files.readAllBytes(file)).order(ByteOrder.LITTLE_ENDIAN);
     }
 
@@ -186,20 +186,18 @@ public class OriginalGameDataTest {
         }
         Path root = Path.of(directory).toAbsolutePath();
         GdxNativesLoader.load();
-        List<Record> saved = new ArrayList<>(Constants.RECORDS);
         try {
-            Constants.RECORDS.clear();
             byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));
-            List<byte[]> shapes = Constants.readFlex(read(root.resolve("SHAPES.VGA")));
+            List<byte[]> shapes = GameDataLoader.readFlex(read(root.resolve("SHAPES.VGA")));
             for (int i = 0; i < shapes.size(); i++) {
                 byte[] bytes = shapes.get(i) == null ? new byte[0] : shapes.get(i);
-                Record record = new Record(i, 0, bytes.length, bytes);
+                ShapeRecord record = new ShapeRecord(i, 0, bytes.length, bytes);
                 record.setShapeInfo(tfa);
                 record.decodeFrames();
                 for (Frame frame : record.frames) {
                     frame.bi.dispose();
                 }
-                Constants.RECORDS.add(record);
+                game.records.add(record);
             }
             List<Region> regions = java.util.Arrays.asList(loadRegion(root, 100), loadRegion(root, 4));
             Region[][] world = new Region[12][12];
@@ -212,19 +210,19 @@ public class OriginalGameDataTest {
                     }
                 }
             }
-            WorldCollision collision = new WorldCollision(world, Constants.RECORDS);
+            WorldCollision collision = new WorldCollision(world, game.records);
             WorldVisibility visibility = new WorldVisibility(collision);
-            Constants.Palette palette = new Constants.Palette(0, Constants.readFlex(read(root.resolve("PALETTES.FLX"))).get(0));
-            List<Constants.Xform> transforms = readTransforms(root);
+            GameData.Palette palette = new GameData.Palette(0, GameDataLoader.readFlex(read(root.resolve("PALETTES.FLX"))).get(0));
+            List<GameData.Xform> transforms = readTransforms(root);
             Rectangle room = new Rectangle(1044 * 8, 2175 * 8, 50 * 8, 48 * 8);
-            List<ObjectEntry> exterior = ObjectRendering.orderObjects(objects, 0, room);
-            assertTrue(exterior.stream().anyMatch(e -> e.tz >= 5 && Constants.RECORDS.get(e.shapeIndex).isBuilding()));
+            List<ObjectEntry> exterior = rendering.orderObjects(objects, 0, room);
+            assertTrue(exterior.stream().anyMatch(e -> e.tz >= 5 && game.records.get(e.shapeIndex).isBuilding()));
             ImageIO.write(renderScene(regions, exterior, palette, room, transforms, true), "png",
                     Path.of("target", "roof-exterior.png").toFile());
             visibility.update(1066, 2182, 0);
             assertEquals(visibility.getCutoffLift(), 5);
             assertEquals(visibility.getDungeonLift(), 0);
-            List<ObjectEntry> interior = ObjectRendering.orderObjects(objects, 0, room, visibility.getCutoffLift());
+            List<ObjectEntry> interior = rendering.orderObjects(objects, 0, room, visibility.getCutoffLift());
             assertTrue(interior.size() < exterior.size());
             assertTrue(interior.stream().allMatch(e -> e.tz < 5));
             ImageIO.write(renderScene(regions, interior, palette, room, transforms, true), "png",
@@ -235,7 +233,7 @@ public class OriginalGameDataTest {
                 if (!Shapes.isDungeonCeiling(object.shapeIndex) || object.tz != 5) {
                     continue;
                 }
-                Record cap = Constants.RECORDS.get(object.shapeIndex);
+                ShapeRecord cap = game.records.get(object.shapeIndex);
                 int ax = object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx;
                 int ay = object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty;
                 for (int y = ay - cap.get3dYtiles(object.frameIndex) + 1; y <= ay && caveX < 0; y++) {
@@ -257,7 +255,7 @@ public class OriginalGameDataTest {
             assertTrue(caveX >= 0, "Find an actual walkable cave under the original region 04 mountain caps");
             visibility.update(caveX, caveY, 0);
             Rectangle cave = new Rectangle((caveX - 24) * 8, (caveY - 20) * 8, 48 * 8, 40 * 8);
-            List<ObjectEntry> underground = ObjectRendering.orderObjects(objects, 0, cave, visibility.getCutoffLift());
+            List<ObjectEntry> underground = rendering.orderObjects(objects, 0, cave, visibility.getCutoffLift());
             assertTrue(underground.stream().noneMatch(e -> Shapes.isDungeonCeiling(e.shapeIndex) && e.tz >= 5));
             BufferedImage image = renderScene(regions, underground, palette, cave, transforms, true);
             java.awt.Graphics2D graphics = image.createGraphics();
@@ -276,8 +274,7 @@ public class OriginalGameDataTest {
             System.out.printf("Original visibility: Trinsic %d exterior / %d interior objects; cave at %d,%d with %d black spans%n",
                     exterior.size(), interior.size(), caveX, caveY, mask.size());
         } finally {
-            Constants.RECORDS.clear();
-            Constants.RECORDS.addAll(saved);
+            game.dispose();
         }
     }
 
@@ -289,20 +286,18 @@ public class OriginalGameDataTest {
         }
         Path root = Path.of(directory).toAbsolutePath();
         GdxNativesLoader.load();
-        List<Record> saved = new ArrayList<>(Constants.RECORDS);
         try {
-            Constants.RECORDS.clear();
-            List<byte[]> shapes = Constants.readFlex(read(root.resolve("SHAPES.VGA")));
+            List<byte[]> shapes = GameDataLoader.readFlex(read(root.resolve("SHAPES.VGA")));
             byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));
             for (int i = 0; i < shapes.size(); i++) {
                 byte[] bytes = shapes.get(i) == null ? new byte[0] : shapes.get(i);
-                Record record = new Record(i, 0, bytes.length, bytes);
+                ShapeRecord record = new ShapeRecord(i, 0, bytes.length, bytes);
                 record.setShapeInfo(tfa);
                 record.decodeFrames();
                 for (Frame frame : record.frames) {
                     frame.bi.dispose(); // Preview uses the indexed pixels directly, without a GPU.
                 }
-                Constants.RECORDS.add(record);
+                game.records.add(record);
             }
             List<Region> regions = java.util.Arrays.asList(loadRegion(root, 99), loadRegion(root, 100), loadRegion(root, 111));
             List<ObjectEntry> objects = new ArrayList<>();
@@ -319,10 +314,10 @@ public class OriginalGameDataTest {
             for (Region region : regions) {
                 world[region.id / 12][region.id % 12] = region;
             }
-            WorldVisibility visibility = new WorldVisibility(new WorldCollision(world, Constants.RECORDS));
+            WorldVisibility visibility = new WorldVisibility(new WorldCollision(world, game.records));
             visibility.update(1066, 2182, 0); // View the murder room from beneath its original roof.
             assertEquals(visibility.getCutoffLift(), 5);
-            List<ObjectEntry> ordered = ObjectRendering.orderObjects(objects, 0, view, visibility.getCutoffLift());
+            List<ObjectEntry> ordered = rendering.orderObjects(objects, 0, view, visibility.getCutoffLift());
             System.out.printf("Trinsic: %d visible objects ordered in %.2f ms%n", ordered.size(), (System.nanoTime() - start) / 1e6);
             for (int i = 0; i < ordered.size(); i++) {
                 ObjectEntry object = ordered.get(i);
@@ -344,13 +339,13 @@ public class OriginalGameDataTest {
             int backWall = findObject(ordered, 355, 1068, 2180);
             assertTrue(redFigure >= 0 && backWall >= 0, "Expected red body and back wall");
             assertTrue(backWall < redFigure, "Red figure must remain visible in front of the north wall");
-            Constants.Palette palette = new Constants.Palette(0, Constants.readFlex(read(root.resolve("PALETTES.FLX"))).get(0));
-            List<Constants.Xform> transforms = readTransforms(root);
+            GameData.Palette palette = new GameData.Palette(0, GameDataLoader.readFlex(read(root.resolve("PALETTES.FLX"))).get(0));
+            List<GameData.Xform> transforms = readTransforms(root);
             BufferedImage preview = renderScene(regions, ordered, palette, view, transforms, true);
             Path output = Path.of("target", "trinsic-order.png");
             ImageIO.write(preview, "png", output.toFile());
             ObjectEntry figure = ordered.get(redFigure);
-            Frame figureFrame = ObjectRendering.frameFor(figure, 0);
+            Frame figureFrame = rendering.frameFor(figure, 0);
             int figureX = (1066 + 1) * 8 - 1 - figureFrame.xleft - (int) view.x;
             int figureY = (2182 + 1) * 8 - 1 - figureFrame.yabove - (int) view.y;
             int visibleHeadPixels = 0;
@@ -371,7 +366,7 @@ public class OriginalGameDataTest {
             verifyWalkingAndDoors(regions, objects);
             verifyWalkingCursorPixels(root, palette);
             verifyPortcullises(regions, objects, palette, transforms);
-            List<NpcLoader.Npc> npcs = NpcLoader.loadInitial(root.resolve("INITGAME.DAT"), Constants.RECORDS);
+            List<NpcLoader.Npc> npcs = NpcLoader.loadInitial(root.resolve("INITGAME.DAT"), game.records);
             assertEquals(npcs.size(), 356);
             assertEquals(npcs.stream().filter(n -> n.used && !n.dead).count(), 291L);
             NpcLoader.Npc iolo = npcs.get(1);
@@ -379,9 +374,9 @@ public class OriginalGameDataTest {
             assertEquals(iolo.x, 1069);
             assertEquals(iolo.y, 2212);
             assertEquals(iolo.frame, 16);
-            int placed = NpcLoader.populate(world, Constants.RECORDS, npcs);
+            int placed = NpcLoader.populate(world, game.records, npcs);
             assertTrue(placed > 0);
-            assertEquals(NpcLoader.populate(world, Constants.RECORDS, npcs), placed);
+            assertEquals(NpcLoader.populate(world, game.records, npcs), placed);
             List<ObjectEntry> actors = new ArrayList<>();
             for (Region region : regions) for (Chunk[] row : region.chunks) for (Chunk chunk : row)
                 for (ObjectEntry object : chunk.objects) if (object.npc != null) actors.add(object);
@@ -390,16 +385,16 @@ public class OriginalGameDataTest {
             assertEquals(avatar.frameIndex, 32);
             assertEquals(avatar.npc.x, 1079);
             assertEquals(avatar.npc.y, 2214);
-            Frame reflected = ObjectRendering.frameFor(avatar, 0);
-            assertSame(ObjectRendering.frameFor(avatar, 100), reflected, "Saved pose must not cycle through actions");
-            Frame original = Constants.RECORDS.get(721).frames[0];
+            Frame reflected = rendering.frameFor(avatar, 0);
+            assertSame(rendering.frameFor(avatar, 100), reflected, "Saved pose must not cycle through actions");
+            Frame original = game.records.get(721).frames[0];
             assertEquals(reflected.width, original.height);
             assertEquals(reflected.height, original.width);
             for (int y = 0; y < original.height; y++) for (int x = 0; x < original.width; x++)
                 assertEquals(reflected.pixels.get(x * reflected.width + y), original.pixels.get(y * original.width + x));
             List<ObjectEntry> populated = new ArrayList<>(objects);
             populated.addAll(actors);
-            List<ObjectEntry> withNpcs = ObjectRendering.orderObjects(populated, 0, view, visibility.getCutoffLift());
+            List<ObjectEntry> withNpcs = rendering.orderObjects(populated, 0, view, visibility.getCutoffLift());
             assertTrue(withNpcs.stream().anyMatch(e -> e.npc != null && e.npc.id == 1));
             ImageIO.write(renderScene(regions, withNpcs, palette, view, transforms, true), "png",
                     Path.of("target", "npc-trinsic.png").toFile());
@@ -409,27 +404,26 @@ public class OriginalGameDataTest {
             assertTrue(ordered.stream().noneMatch(e -> e.shapeIndex == Shapes.EGG), "Editor-only eggs must not be drawn");
             assertFalse(ordered.isEmpty());
         } finally {
-            Constants.RECORDS.clear();
-            Constants.RECORDS.addAll(saved);
+            game.dispose();
         }
     }
 
-    private static Region loadRegion(Path root, int regionId) throws Exception {
+    private Region loadRegion(Path root, int regionId) throws Exception {
     Region region = new Region(regionId);
     ByteBuffer map = read(root.resolve("U7MAP"));
     ByteBuffer chunks = read(root.resolve("U7CHUNKS"));
     for (int cy = 0; cy < 16; cy++) {
         for (int cx = 0; cx < 16; cx++) {
-            int id = Constants.read2(map, regionId * 512 + (cy * 16 + cx) * 2);
+            int id = GameDataLoader.read2(map, regionId * 512 + (cy * 16 + cx) * 2);
             Shape[][] tiles = new Shape[16][16];
             Chunk chunk = new Chunk(regionId % 12, regionId / 12, cx, cy, id, tiles);
             region.chunks[cy][cx] = chunk;
             for (int ty = 0; ty < 16; ty++) {
                 for (int tx = 0; tx < 16; tx++) {
-                    int packed = Constants.read2(chunks, id * 512 + (ty * 16 + tx) * 2);
+                    int packed = GameDataLoader.read2(chunks, id * 512 + (ty * 16 + tx) * 2);
                     Shape shape = new Shape(packed & 1023, (packed >> 10) & 31);
                     tiles[ty][tx] = shape;
-                    Record record = Constants.RECORDS.get(shape.shapeIndex);
+                    ShapeRecord record = game.records.get(shape.shapeIndex);
                     if (!record.isRawChunkBits()) {
                         ObjectEntry object = new ObjectEntry();
                         object.shapeIndex = shape.shapeIndex;
@@ -448,14 +442,14 @@ public class OriginalGameDataTest {
     if (!Files.exists(savedObjects)) {
         throw new SkipException("Scene check requires region save data");
     }
-    Constants.readIRegObjects(region, read(savedObjects));
-    List<byte[]> fixed = Constants.readFlex(read(root.resolve(String.format("U7IFIX%02X", regionId))));
+    GameDataLoader.readIRegObjects(game.records, region, read(savedObjects));
+    List<byte[]> fixed = GameDataLoader.readFlex(read(root.resolve(String.format("U7IFIX%02X", regionId))));
     for (int i = 0; i < fixed.size(); i++) {
         if (fixed.get(i) == null) {
             continue;
         }
-        Constants.ObjectEntries entries = new Constants.ObjectEntries(i, 0, fixed.get(i).length, fixed.get(i), true);
-        entries.set();
+        GameData.ObjectEntries entries = new GameData.ObjectEntries(i, 0, fixed.get(i).length, fixed.get(i), true);
+        entries.decode(game.records);
         Chunk chunk = region.chunks[i / 16][i % 16];
         for (ObjectEntry object : entries.entries) {
             object.currentChunk = chunk;
@@ -465,13 +459,13 @@ public class OriginalGameDataTest {
         return region;
     }
 
-    private static List<Constants.Xform> readTransforms(Path root) throws Exception {
-        List<Constants.Xform> transforms = new ArrayList<>();
-        List<byte[]> entries = Constants.readFlex(read(root.resolve("XFORM.TBL")));
+    private List<GameData.Xform> readTransforms(Path root) throws Exception {
+        List<GameData.Xform> transforms = new ArrayList<>();
+        List<byte[]> entries = GameDataLoader.readFlex(read(root.resolve("XFORM.TBL")));
         for (int i = 0; i < entries.size(); i++) {
-            Constants.Xform transform = null;
+            GameData.Xform transform = null;
             if (entries.get(i) != null) {
-                transform = new Constants.Xform(i);
+                transform = new GameData.Xform(i);
                 System.arraycopy(entries.get(i), 0, transform.outputIndices, 0, 256);
             }
             transforms.add(transform);
@@ -479,8 +473,8 @@ public class OriginalGameDataTest {
         return transforms;
     }
 
-    private static BufferedImage renderScene(List<Region> regions, List<ObjectEntry> ordered, Constants.Palette palette,
-            Rectangle view, List<Constants.Xform> transforms, boolean useTranslucency) {
+    private BufferedImage renderScene(List<Region> regions, List<ObjectEntry> ordered, GameData.Palette palette,
+            Rectangle view, List<GameData.Xform> transforms, boolean useTranslucency) {
         IndexedSurface surface = new IndexedSurface((int) view.width, (int) view.height, transforms);
         surface.reset((int) view.x, (int) view.y);
         for (Region region : regions) {
@@ -489,10 +483,10 @@ public class OriginalGameDataTest {
                 for (int y = 0; y < 16; y++) {
                     for (int x = 0; x < 16; x++) {
                         Shape tile = chunk.shapes[y][x];
-                        Record record = Constants.RECORDS.get(tile.shapeIndex);
+                        ShapeRecord record = game.records.get(tile.shapeIndex);
                         if (!record.isRawChunkBits()) {
                             tile = chunk.shapes[y][x == 0 ? 1 : x - 1];
-                            record = Constants.RECORDS.get(tile.shapeIndex);
+                            record = game.records.get(tile.shapeIndex);
                         }
                         if (record.isRawChunkBits()) {
                             surface.draw(record.frames[tile.frameIndex],
@@ -504,12 +498,12 @@ public class OriginalGameDataTest {
         }
         }
         for (ObjectEntry object : ordered) {
-            Frame frame = ObjectRendering.frameFor(object, 0);
+            Frame frame = rendering.frameFor(object, 0);
             int x = object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx;
             int y = object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty;
             surface.draw(frame, (x + 1) * 8 - 1 - 4 * object.tz - frame.xleft,
                     (y + 1) * 8 - 1 - 4 * object.tz - frame.yabove,
-                    useTranslucency && Constants.RECORDS.get(object.shapeIndex).isTranslucent());
+                    useTranslucency && game.records.get(object.shapeIndex).isTranslucent());
         }
         BufferedImage image = new BufferedImage(surface.width, surface.height, BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < surface.height; y++) {
@@ -521,17 +515,17 @@ public class OriginalGameDataTest {
         return image;
     }
 
-    private static void verifyStainedGlass(List<Region> regions, List<ObjectEntry> objects, Constants.Palette palette,
-            List<Constants.Xform> transforms) throws Exception {
+    private void verifyStainedGlass(List<Region> regions, List<ObjectEntry> objects, GameData.Palette palette,
+            List<GameData.Xform> transforms) throws Exception {
         Rectangle view = new Rectangle(1014 * 8, 2207 * 8, 48 * 8, 44 * 8);
-        List<ObjectEntry> ordered = ObjectRendering.orderObjects(objects, 0, view);
+        List<ObjectEntry> ordered = rendering.orderObjects(objects, 0, view);
         int windowCount = 0;
         java.util.Set<Integer> specialColors = new java.util.HashSet<>();
         for (ObjectEntry object : ordered) {
             if ((object.shapeIndex == 438 || object.shapeIndex == 732) && object.frameIndex == 4) {
-                Record record = Constants.RECORDS.get(object.shapeIndex);
+                ShapeRecord record = game.records.get(object.shapeIndex);
                 assertTrue(record.isTranslucent());
-                Frame frame = ObjectRendering.frameFor(object, 0);
+                Frame frame = rendering.frameFor(object, 0);
                 assertTrue(frame.hasTranslucentPixels());
                 for (int i = 0; i < frame.pixels.capacity(); i++) {
                     int color = frame.pixels.get(i) & 255;
@@ -561,10 +555,10 @@ public class OriginalGameDataTest {
                 windowCount, specialColors, changed);
     }
 
-    private static void verifyBoundaryTree(List<Region> regions, List<ObjectEntry> objects, Constants.Palette palette,
-            List<Constants.Xform> transforms) throws Exception {
+    private void verifyBoundaryTree(List<Region> regions, List<ObjectEntry> objects, GameData.Palette palette,
+            List<GameData.Xform> transforms) throws Exception {
         Rectangle view = new Rectangle(1008 * 8, 2245 * 8, 36 * 8, 32 * 8);
-        List<ObjectEntry> ordered = ObjectRendering.orderObjects(objects, 0, view);
+        List<ObjectEntry> ordered = rendering.orderObjects(objects, 0, view);
         BufferedImage preview = renderScene(regions, ordered, palette, view, transforms, true);
         ImageIO.write(preview, "png", Path.of("target", "tree-wall-boundary.png").toFile());
         int tree = findObject(ordered, 453, 1023, 2263);
@@ -573,7 +567,7 @@ public class OriginalGameDataTest {
         assertTrue(tree < wall, "East chunk's wall must cover the overlapping tree edge");
     }
 
-    private static int findObject(List<ObjectEntry> objects, int shape, int x, int y) {
+    private int findObject(List<ObjectEntry> objects, int shape, int x, int y) {
         for (int i = 0; i < objects.size(); i++) {
             ObjectEntry object = objects.get(i);
             int ox = object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx;
@@ -585,12 +579,12 @@ public class OriginalGameDataTest {
         return -1;
     }
 
-    private static void verifyWalkingAndDoors(List<Region> regions, List<ObjectEntry> objects) {
+    private void verifyWalkingAndDoors(List<Region> regions, List<ObjectEntry> objects) {
         Region[][] map = new Region[12][12];
         for (Region region : regions) {
             map[region.id / 12][region.id % 12] = region;
         }
-        WorldCollision collision = new WorldCollision(map, Constants.RECORDS);
+        WorldCollision collision = new WorldCollision(map, game.records);
         assertEquals(collision.findWalkingLift(1060, 2209, 0, 4), -1, "Tree trunk must block walking");
         assertEquals(collision.findWalkingLift(1063, 2180, 0, 4), -1, "Solid wall must block walking");
         assertEquals(collision.findWalkingLift(1059, 2182, 0, 4), 1, "A low bed allows a one-lift step");
@@ -624,9 +618,9 @@ public class OriginalGameDataTest {
         }
     }
 
-    private static void verifyWalkingCursorPixels(Path root, Constants.Palette palette) throws Exception {
+    private void verifyWalkingCursorPixels(Path root, GameData.Palette palette) throws Exception {
         byte[] bytes = Files.readAllBytes(root.resolve("POINTERS.SHP"));
-        Record pointers = new Record(0, 0, bytes.length, bytes);
+        ShapeRecord pointers = new ShapeRecord(0, 0, bytes.length, bytes);
         pointers.decodeFrames();
         try {
             for (int index : new int[]{0, 8, 9, 10, 11, 12, 13, 14, 15}) {
@@ -655,13 +649,13 @@ public class OriginalGameDataTest {
         }
     }
 
-    private static void verifyPortcullises(List<Region> regions, List<ObjectEntry> objects, Constants.Palette palette,
-            List<Constants.Xform> transforms) throws Exception {
+    private void verifyPortcullises(List<Region> regions, List<ObjectEntry> objects, GameData.Palette palette,
+            List<GameData.Xform> transforms) throws Exception {
         Region[][] map = new Region[12][12];
         for (Region region : regions) {
             map[region.id / 12][region.id % 12] = region;
         }
-        WorldCollision collision = new WorldCollision(map, Constants.RECORDS);
+        WorldCollision collision = new WorldCollision(map, game.records);
         int[][] gates = {
             {949, 1096, 2213, 271, 1102, 2217, 1}, // East gate.
             {950, 1013, 2104, 272, 1017, 2097, 3}, // North gate.
@@ -672,7 +666,7 @@ public class OriginalGameDataTest {
             ObjectEntry gate = objects.get(findObject(objects, data[3], data[4], data[5]));
             assertEquals(winch.quality, data[6]);
             assertEquals(gate.quality, winch.quality);
-            Record info = Constants.RECORDS.get(gate.shapeIndex);
+            ShapeRecord info = game.records.get(gate.shapeIndex);
             int passageX = data[4] - info.get3dXtiles(gate.frameIndex) / 2;
             int passageY = data[5] - info.get3dYtiles(gate.frameIndex) / 2;
             int actorX = data[1] + 1;
@@ -683,14 +677,14 @@ public class OriginalGameDataTest {
             Rectangle view = new Rectangle((data[1] - 8) * 8, (data[2] - 7) * 8, 26 * 8, 24 * 8);
             PortcullisInteraction controls = new PortcullisInteraction(collision);
             try {
-                List<ObjectEntry> drawn = ObjectRendering.orderObjects(objects, 0, view);
-                Frame frame = ObjectRendering.frameFor(winch, 0);
+                List<ObjectEntry> drawn = rendering.orderObjects(objects, 0, view);
+                Frame frame = rendering.frameFor(winch, 0);
                 int left = (data[1] + 1) * 8 - 1 - frame.xleft;
                 int top = (data[2] + 1) * 8 - 1 - frame.yabove;
                 boolean pickable = false;
                 for (int y = 0; y < frame.height && !pickable; y++) {
                     for (int x = 0; x < frame.width && !pickable; x++) {
-                        pickable = ObjectRendering.pickObject(drawn, left + x + 0.5f, top + y + 0.5f, 0) == winch;
+                        pickable = rendering.pickObject(drawn, left + x + 0.5f, top + y + 0.5f, 0) == winch;
                     }
                 }
                 assertTrue(pickable, "Original winch must have visible selectable pixels");
@@ -707,7 +701,7 @@ public class OriginalGameDataTest {
                 assertEquals(collision.findWalkingLift(passageX, passageY, 0, 4), 0,
                         "Original Trinsic portcullis must clear the walking passage");
                 if (data[6] == 1) {
-                    drawn = ObjectRendering.orderObjects(objects, 0, view);
+                    drawn = rendering.orderObjects(objects, 0, view);
                     ImageIO.write(renderScene(regions, drawn, palette, view, transforms, true), "png",
                             Path.of("target", "portcullis-after.png").toFile());
                 }

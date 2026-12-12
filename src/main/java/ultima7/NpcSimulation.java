@@ -9,9 +9,9 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Random;
 import java.util.function.BooleanSupplier;
-import ultima7.Constants.Chunk;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.Chunk;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 
 final class NpcSimulation extends Action {
 
@@ -494,7 +494,7 @@ final class NpcSimulation extends Action {
         }
         if (s.station != null) {
             int x = ActorMotion.x(s.station), y = ActorMotion.y(s.station);
-            Record r = world.record(s.station.shapeIndex);
+            ShapeRecord r = world.record(s.station.shapeIndex);
             int left = x - r.get3dXtiles(s.station.frameIndex), top = y - r.get3dYtiles(s.station.frameIndex);
             int standX = Math.max(left, Math.min(x + 1, ActorMotion.x(s.actor)));
             int standY = Math.max(top, Math.min(y + 1, ActorMotion.y(s.actor)));

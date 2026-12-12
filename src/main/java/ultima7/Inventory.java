@@ -5,30 +5,30 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 
 final class Inventory {
 
-    private final List<Record> records;
+    final List<ShapeRecord> records;
     final ObjectEntry avatar;
 
-    Inventory(List<Record> records, ObjectEntry avatar) {
+    Inventory(List<ShapeRecord> records, ObjectEntry avatar) {
         this.records = records;
         this.avatar = avatar;
     }
 
-    Record record(ObjectEntry item) {
+    ShapeRecord record(ObjectEntry item) {
         return item != null && item.shapeIndex >= 0 && item.shapeIndex < records.size() ? records.get(item.shapeIndex) : null;
     }
 
     int quantity(ObjectEntry item) {
-        Record shape = record(item);
+        ShapeRecord shape = record(item);
         return item == null ? 0 : shape != null && shape.getShapeClass() == Shapes.quantity ? Math.max(1, item.quality & 127) : 1;
     }
 
     int weight(ObjectEntry item) {
-        Record shape = record(item);
+        ShapeRecord shape = record(item);
         int weight = shape == null || item.npc != null ? 0 : shape.weight * quantity(item);
         if (item.shapeIndex == 644 || item.shapeIndex == 842) {
             weight = Math.max(1, weight / 10);
@@ -44,13 +44,13 @@ final class Inventory {
     }
 
     boolean movable(ObjectEntry item) {
-        Record shape = record(item);
+        ShapeRecord shape = record(item);
         return item != null && !item.fixed && item.npc == null && item.egg == null && shape != null
                 && shape.weight > 0 && !shape.isNpc() && shape.getShapeClass() != Shapes.hatchable;
     }
 
     boolean container(ObjectEntry item) {
-        Record info = record(item);
+        ShapeRecord info = record(item);
         return item != null && item.npc == null && info != null && info.getShapeClass() == Shapes.container;
     }
 
@@ -87,7 +87,7 @@ final class Inventory {
                 || item.owner == null && (item.currentChunk == null || !containsIdentity(item.currentChunk.objects, item))) {
             return "That item is no longer available.";
         }
-        Record info = record(destination);
+        ShapeRecord info = record(destination);
         if (destination != avatar && info.volume > 0 && item.owner != destination) {
             long used = record(item).volume;
             for (ObjectEntry child : destination.contents) {
@@ -163,7 +163,7 @@ final class Inventory {
     }
 
     boolean setQuantity(ObjectEntry item, int quantity) {
-        Record shape = record(item);
+        ShapeRecord shape = record(item);
         if (shape == null || shape.getShapeClass() != Shapes.quantity || quantity < 0 || quantity > 127) {
             return false;
         }
@@ -198,7 +198,7 @@ final class Inventory {
     }
 
     boolean matches(ObjectEntry item, int shape, int quality, int frame) {
-        Record info = record(item);
+        ShapeRecord info = record(item);
         return (shape < 0 || item.shapeIndex == shape) && (frame < 0 || item.frameIndex == frame)
                 && (quality < 0 || info != null && info.getShapeClass() == Shapes.quantity || item.quality == quality);
     }
@@ -299,7 +299,7 @@ final class Inventory {
                 case USECODE:
                     continue;
                 default:
-                    Record info = record(item);
+                    ShapeRecord info = record(item);
                     if (info != null) {
                         total += Math.max(0, info.armor);
                     }
@@ -312,7 +312,7 @@ final class Inventory {
         if (!carried(item)) {
             return "This item is no longer carried.";
         }
-        Record info = record(item);
+        ShapeRecord info = record(item);
         if (!Equipment.slots(item, info).contains(slot)) {
             return "This item cannot be readied there.";
         }
@@ -351,7 +351,7 @@ final class Inventory {
         if (destinationLift < 0) {
             return "There is no room to drop that here.";
         }
-        Constants.Chunk chunk = collision.chunkAt(x / 16, y / 16);
+        GameData.Chunk chunk = collision.chunkAt(x / 16, y / 16);
         detach(item);
         item.tx = x % 16;
         item.ty = y % 16;

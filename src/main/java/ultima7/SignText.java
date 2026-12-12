@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import ultima7.Constants.ObjectEntry;
+import ultima7.GameData.ObjectEntry;
 
 final class SignText {
 

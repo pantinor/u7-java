@@ -2,9 +2,9 @@ package ultima7;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
-import ultima7.Constants.Chunk;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.Chunk;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 
 /**
  * Direct winch activation for the original city gates, without guard/password
@@ -56,7 +56,7 @@ public final class PortcullisInteraction {
         if (winch == null || !isWinch(winch.shapeIndex)) {
             return Result.NOT_A_WINCH;
         }
-        Record winchInfo = world.record(winch.shapeIndex);
+        ShapeRecord winchInfo = world.record(winch.shapeIndex);
         int wx = tileX(winch);
         int wy = tileY(winch);
         if (Math.abs(winch.tz - lift) > 1 || distance(x, y, wx, wy, winchInfo, winch.frameIndex) > 2) {
@@ -127,7 +127,7 @@ public final class PortcullisInteraction {
                     break;
                 }
                 motion.gate.tz += Integer.signum(motion.targetLift - motion.gate.tz);
-                Record winchInfo = world.record(motion.winch.shapeIndex);
+                ShapeRecord winchInfo = world.record(motion.winch.shapeIndex);
                 setFrame(motion.winch, (++motion.phase) % winchInfo.frames.length);
             }
             if (motion.gate.tz == motion.targetLift) {
@@ -138,7 +138,7 @@ public final class PortcullisInteraction {
     }
 
     private boolean canLower(ObjectEntry gate, int x, int y, int lift, int height) {
-        Record info = world.record(gate.shapeIndex);
+        ShapeRecord info = world.record(gate.shapeIndex);
         int gx = tileX(gate);
         int gy = tileY(gate);
         for (int ty = gy - info.get3dYtiles(gate.frameIndex) + 1; ty <= gy; ty++) {
@@ -161,12 +161,12 @@ public final class PortcullisInteraction {
     }
 
     private void setFrame(ObjectEntry object, int index) {
-        Record info = world.record(object.shapeIndex);
+        ShapeRecord info = world.record(object.shapeIndex);
         object.frameIndex = index;
         object.frame = info.frames[index];
     }
 
-    private static int distance(int x, int y, int anchorX, int anchorY, Record info, int frame) {
+    private static int distance(int x, int y, int anchorX, int anchorY, ShapeRecord info, int frame) {
         int dx = Math.max(0, Math.max(anchorX - info.get3dXtiles(frame) + 1 - x, x - anchorX));
         int dy = Math.max(0, Math.max(anchorY - info.get3dYtiles(frame) + 1 - y, y - anchorY));
         return Math.max(dx, dy);

@@ -3,9 +3,9 @@ package ultima7;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import ultima7.Constants.Chunk;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Region;
+import ultima7.GameData.Chunk;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.Region;
 
 /**
  * Black Gate travel rules. Gate identity comes from its IREG usecode egg, not
@@ -98,7 +98,7 @@ public final class Moongates {
     }
 
     boolean contains(ObjectEntry gate, int x, int y, int lift) {
-        Constants.Record shape = collision.record(gate.shapeIndex);
+        GameData.ShapeRecord shape = collision.record(gate.shapeIndex);
         int gx = gate.currentChunk.sx * 256 + gate.currentChunk.cx * 16 + gate.tx;
         int gy = gate.currentChunk.sy * 256 + gate.currentChunk.cy * 16 + gate.ty;
         return lift == gate.tz && x <= gx && x > gx - shape.get3dXtiles(gate.frameIndex)

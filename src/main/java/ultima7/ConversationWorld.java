@@ -6,7 +6,9 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import ultima7.Constants.ObjectEntry;
+import ultima7.GameData.ObjectEntry;
+import static ultima7.ActorMotion.x;
+import static ultima7.ActorMotion.y;
 import static ultima7.Usecode.*;
 
 final class ConversationWorld implements Usecode.World {
@@ -25,19 +27,23 @@ final class ConversationWorld implements Usecode.World {
     private ObjectEntry lastCreated;
     private NpcSimulation simulation;
 
-    ConversationWorld(Constants.Region[][] regions) {
-        this(regions, null);
+    ConversationWorld(GameData.Region[][] regions, List<GameData.ShapeRecord> records) {
+        this(regions, records, null);
     }
 
-    ConversationWorld(Constants.Region[][] regions, Inventory inventory) {
-        for (Constants.Region[] row : regions) {
+    ConversationWorld(GameData.Region[][] regions, Inventory inventory) {
+        this(regions, inventory.records, inventory);
+    }
+
+    private ConversationWorld(GameData.Region[][] regions, List<GameData.ShapeRecord> records, Inventory inventory) {
+        for (GameData.Region[] row : regions) {
             if (row != null) {
-                for (Constants.Region region : row) {
+                for (GameData.Region region : row) {
                     if (region == null) {
                         continue;
                     }
-                    for (Constants.Chunk[] chunks : region.chunks) {
-                        for (Constants.Chunk chunk : chunks) {
+                    for (GameData.Chunk[] chunks : region.chunks) {
+                        for (GameData.Chunk chunk : chunks) {
                             if (chunk == null) {
                                 continue;
                             }
@@ -49,7 +55,7 @@ final class ConversationWorld implements Usecode.World {
                                         for (ObjectEntry item : object.contents) {
                                             item.owner = object;
                                         }
-                                        Equipment.initialize(object, Constants.RECORDS);
+                                        Equipment.initialize(object, records);
                                     }
                                     actors.put(object.npc.id, object);
                                     long value = object.npc.met ? 1L << 28 : 0;
@@ -71,7 +77,7 @@ final class ConversationWorld implements Usecode.World {
             }
         }
         avatar = actors.get(0);
-        this.inventory = inventory == null ? new Inventory(Constants.RECORDS, avatar) : inventory;
+        this.inventory = inventory == null ? new Inventory(records, avatar) : inventory;
     }
 
     ObjectEntry actor(Object ref) {
@@ -370,14 +376,6 @@ final class ConversationWorld implements Usecode.World {
             }
         }
         return result;
-    }
-
-    static int x(ObjectEntry o) {
-        return o.currentChunk == null ? o.tx : o.currentChunk.sx * 256 + o.currentChunk.cx * 16 + o.tx;
-    }
-
-    static int y(ObjectEntry o) {
-        return o.currentChunk == null ? o.ty : o.currentChunk.sy * 256 + o.currentChunk.cy * 16 + o.ty;
     }
 
     private static List<Object> position(ObjectEntry o) {

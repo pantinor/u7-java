@@ -90,7 +90,7 @@ public class UsecodeTest {
         assertTrue(Usecode.truth(Arrays.asList(0)), "Nonempty arrays are true even if their first element is zero");
         assertTrue(Usecode.truth(""), "Usecode string values are true");
         assertFalse(Usecode.truth(java.util.Collections.emptyList()));
-        Constants.ObjectEntry first = new Constants.ObjectEntry(), second = new Constants.ObjectEntry();
+        GameData.ObjectEntry first = new GameData.ObjectEntry(), second = new GameData.ObjectEntry();
         assertFalse(Usecode.equal(first, second), "Actor references compare identity, not coordinates");
         assertTrue(Usecode.equal(first, Arrays.asList(first)));
     }

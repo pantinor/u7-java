@@ -16,21 +16,21 @@ import java.util.List;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Collections;
-import ultima7.Constants.Chunk;
-import ultima7.Constants.Frame;
+import ultima7.GameData.Chunk;
+import ultima7.GameData.Frame;
 import static ultima7.Constants.MAP_TILE_HEIGHT;
 import static ultima7.Constants.MAP_TILE_WIDTH;
-import ultima7.Constants.ObjectEntry;
-import static ultima7.Constants.RECORDS;
-import ultima7.Constants.Record;
-import ultima7.Constants.Region;
-import ultima7.Constants.Shape;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
+import ultima7.GameData.Region;
+import ultima7.GameData.Shape;
 import static ultima7.Constants.TILE_DIM;
 
 public class U7MapRenderer implements MapRenderer, Disposable {
 
     private float stateTime = 0;
-    private final Region[][] map;
+    private final GameData game;
+    private final ObjectRendering objects;
     private final float unitScale;
     private final float dim;
     private final Batch batch;
@@ -39,7 +39,6 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     private final WorldVisibility visibility;
     private boolean hasObserver;
     private int observerX, observerY, observerLift;
-    private Texture blackTexture;
     private IndexedSurface indexedSurface;
     private List<ObjectEntry> drawnObjects = Collections.emptyList();
     private ObjectEntry draggedObject;
@@ -62,19 +61,20 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         }
     }
 
-    public U7MapRenderer(Region[][] map, float unitScale) {
-        this(map, unitScale, new SpriteBatch());
+    public U7MapRenderer(GameData game, float unitScale) {
+        this(game, unitScale, new SpriteBatch());
     }
 
-    U7MapRenderer(Region[][] map, float unitScale, Batch batch) {
-        this.map = map;
+    U7MapRenderer(GameData game, float unitScale, Batch batch) {
+        this.game = game;
+        this.objects = new ObjectRendering(game.records);
         this.unitScale = unitScale;
         this.dim = TILE_DIM * unitScale;
         this.viewBounds = new Rectangle();
         this.batch = batch;
-        this.visibility = new WorldVisibility(new WorldCollision(map, RECORDS));
+        this.visibility = new WorldVisibility(new WorldCollision(game.regions, game.records));
         int reach = TILE_DIM;
-        for (Record record : RECORDS) {
+        for (ShapeRecord record : game.records) {
             if (record != null && record.frames != null) {
                 for (Frame frame : record.frames) {
                     reach = Math.max(reach, Math.max(Math.max(Math.abs(frame.xleft), Math.abs(frame.xright)),
@@ -116,7 +116,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
             int surfaceWidth = (int) Math.ceil(worldView.width) + 2;
             int surfaceHeight = (int) Math.ceil(worldView.height) + 2;
             if (indexedSurface == null || indexedSurface.width != surfaceWidth || indexedSurface.height != surfaceHeight) {
-                indexedSurface = new IndexedSurface(surfaceWidth, surfaceHeight, Constants.xforms);
+                indexedSurface = new IndexedSurface(surfaceWidth, surfaceHeight, game.xforms);
             }
             indexedSurface.reset((int) Math.floor(worldView.x), (int) Math.floor(worldView.y));
 
@@ -148,15 +148,15 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                     int cx = (col - sx * 256) - (scx * 16);
                     int cy = (row - sy * 256) - (scy * 16);
 
-                    Region region = map[11 - sy][sx];
+                    Region region = game.regions[11 - sy][sx];
                     Chunk chunk = region.chunks[15 - scy][scx];
                     Shape shape = chunk.shapes[15 - cy][cx];
-                    Record rec = RECORDS.get(shape.shapeIndex);
+                    ShapeRecord rec = game.records.get(shape.shapeIndex);
 
                     if (!rec.isRawChunkBits() || rec.frames.length == 0) {
                         // Preserve the terrain fill beneath RLE sprites, using the adjacent tile.
                         Shape nearby = chunk.shapes[15 - cy][cx == 0 ? cx + 1 : cx - 1];
-                        Record ground = RECORDS.get(nearby.shapeIndex);
+                        ShapeRecord ground = game.records.get(nearby.shapeIndex);
                         if (ground.isRawChunkBits() && ground.frames.length > 0) {
                             indexedSurface.draw(ground.frames[nearby.frameIndex], col * TILE_DIM,
                                     (MAP_TILE_HEIGHT - row - 1) * TILE_DIM, false);
@@ -183,13 +183,13 @@ public class U7MapRenderer implements MapRenderer, Disposable {
             int lastChunkY = Math.min(191, (int) Math.floor((worldView.y + worldView.height) / 128) + spriteMargin);
             for (int cy = firstChunkY; cy <= lastChunkY; cy++) {
                 for (int cx = firstChunkX; cx <= lastChunkX; cx++) {
-                    Region region = map[cy / 16][cx / 16];
+                    Region region = game.regions[cy / 16][cx / 16];
                     if (region != null && region.chunks[cy % 16][cx % 16] != null) {
                         candidates.addAll(region.chunks[cy % 16][cx % 16].objects);
                     }
                 }
             }
-            drawnObjects = ObjectRendering.orderObjects(candidates, stateTime, worldView, visibility.getCutoffLift());
+            drawnObjects = objects.orderObjects(candidates, stateTime, worldView, visibility.getCutoffLift());
             drawnObjects.removeIf(object -> object == draggedObject || object.owner != null);
             for (ObjectEntry object : drawnObjects) {
                 drawObject(object);
@@ -204,7 +204,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
 
     private void drawObject(ObjectEntry e) {
 
-        Record rec = RECORDS.get(e.shapeIndex);
+        ShapeRecord rec = game.records.get(e.shapeIndex);
 
         if (Shapes.isEditorMarker(e.shapeIndex)) {
             return;
@@ -216,7 +216,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
 
         Chunk chunk = e.currentChunk;
 
-        Frame frame = ObjectRendering.frameFor(e, stateTime);
+        Frame frame = objects.frameFor(e, stateTime);
         TextureRegion tr = frame.texture;
 
         // Exult anchors the hotspot at the bottom-right pixel of the object's tile.
@@ -235,7 +235,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
             // A frame can be used by several windows with different backgrounds.
             // Flush queued draws before changing its resolved texture.
             batch.flush();
-            indexedSurface.copySpriteColors(frame, worldX, worldY, Constants.palettes.get(Constants.PALETTE_DAY),
+            indexedSurface.copySpriteColors(frame, worldX, worldY, game.dayPalette(),
                     resolved.pixels.getPixels());
             resolved.region.getTexture().draw(resolved.pixels, 0, 0);
             tr = resolved.region;
@@ -247,7 +247,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     public ObjectEntry pickObject(float worldX, float worldY) {
         drawnObjects.removeIf(object -> object == draggedObject || object.owner != null);
         return visibility.isMasked(worldX, worldY) ? null
-                : ObjectRendering.pickObject(drawnObjects, worldX, worldY, stateTime);
+                : objects.pickObject(drawnObjects, worldX, worldY, stateTime);
     }
 
     public void setObserver(int tileX, int tileY, int lift) {
@@ -258,14 +258,16 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     }
 
     private void drawDungeonMask(Rectangle worldView) {
-        for (Rectangle span : visibility.maskedSpans(worldView)) {
-            if (blackTexture == null) {
-                blackTexture = Constants.getTexture(com.badlogic.gdx.graphics.Color.BLACK, 1, 1);
-            }
-            batch.draw(blackTexture, span.x * unitScale,
+        List<Rectangle> spans = visibility.maskedSpans(worldView);
+        if (spans.isEmpty()) return;
+        float previousColor = batch.getPackedColor();
+        batch.setColor(0, 0, 0, 1);
+        for (Rectangle span : spans) {
+            batch.draw(game.whitePixel(), span.x * unitScale,
                     (MAP_TILE_HEIGHT * TILE_DIM - span.y - span.height) * unitScale,
                     span.width * unitScale, span.height * unitScale);
         }
+        batch.setPackedColor(previousColor);
     }
 
     @Override
@@ -284,9 +286,6 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     @Override
     public void dispose() {
         batch.dispose();
-        if (blackTexture != null) {
-            blackTexture.dispose();
-        }
         for (ResolvedSprite sprite : resolvedSprites.values()) {
             sprite.region.getTexture().dispose();
             sprite.pixels.dispose();

@@ -4,8 +4,8 @@ import com.badlogic.gdx.math.Rectangle;
 import java.util.List;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 import static org.testng.Assert.*;
 
 public class WorldVisibilityTest {
@@ -168,8 +168,8 @@ public class WorldVisibilityTest {
         assertEquals(visibility.getDungeonLift(), 0);
     }
 
-    private Record cap(int id, int xsize, int ysize) {
-        Record record = world.shape(id, true, false, xsize, ysize, 1);
+    private ShapeRecord cap(int id, int xsize, int ysize) {
+        ShapeRecord record = world.shape(id, true, false, xsize, ysize, 1);
         record.tfa[1] = Shapes.building;
         return record;
     }

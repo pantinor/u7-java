@@ -9,10 +9,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import ultima7.Constants.Chunk;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
-import ultima7.Constants.Region;
+import ultima7.GameData.Chunk;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
+import ultima7.GameData.Region;
 
 public final class NpcLoader {
 
@@ -21,8 +21,8 @@ public final class NpcLoader {
     private NpcLoader() {
     }
 
-    public static List<Npc> loadInitial(Path initgame, List<Record> records) throws IOException {
-        for (byte[] member : Constants.readFlex(ByteBuffer.wrap(Files.readAllBytes(initgame)).order(ByteOrder.LITTLE_ENDIAN))) {
+    public static List<Npc> loadInitial(Path initgame, List<ShapeRecord> records) throws IOException {
+        for (byte[] member : GameDataLoader.readFlex(ByteBuffer.wrap(Files.readAllBytes(initgame)).order(ByteOrder.LITTLE_ENDIAN))) {
             if (member == null || member.length < 13) {
                 continue;
             }
@@ -33,7 +33,7 @@ public final class NpcLoader {
         throw new IOException("INITGAME.DAT has no NPC.DAT member");
     }
 
-    static List<Npc> read(ByteBuffer input, List<Record> records) {
+    static List<Npc> read(ByteBuffer input, List<ShapeRecord> records) {
         ByteBuffer data = input.slice().order(ByteOrder.LITTLE_ENDIAN);
         require(data, 4);
         int count = word(data, 0) + word(data, 2);
@@ -83,7 +83,7 @@ public final class NpcLoader {
         return Collections.unmodifiableList(npcs);
     }
 
-    static List<ObjectEntry> readInventory(ByteBuffer data, List<Record> records, int depth) {
+    static List<ObjectEntry> readInventory(ByteBuffer data, List<ShapeRecord> records, int depth) {
         if (depth > 64) {
             throw new IllegalArgumentException("NPC inventory nesting exceeds 64 containers");
         }
@@ -151,7 +151,7 @@ public final class NpcLoader {
      * Place each active actor once in the same chunk lists as scenery and
      * objects.
      */
-    public static int populate(Region[][] world, List<Record> records, List<Npc> npcs) {
+    public static int populate(Region[][] world, List<ShapeRecord> records, List<Npc> npcs) {
         for (Region[] row : world) {
             if (row == null) {
                 continue;
@@ -185,7 +185,7 @@ public final class NpcLoader {
             if (chunk == null) {
                 continue;
             }
-            Record shape = records.get(npc.shape);
+            ShapeRecord shape = records.get(npc.shape);
             if (shape.frames.length == 0) {
                 throw new IllegalArgumentException("NPC " + npc.id + " has an empty shape");
             }

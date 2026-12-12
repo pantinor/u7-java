@@ -8,9 +8,9 @@ import java.util.List;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
-import ultima7.Constants.Frame;
-import ultima7.Constants.Palette;
-import ultima7.Constants.Xform;
+import ultima7.GameData.Frame;
+import ultima7.GameData.Palette;
+import ultima7.GameData.Xform;
 import static org.testng.Assert.*;
 
 public class IndexedSurfaceTest {

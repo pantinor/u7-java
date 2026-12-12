@@ -3,23 +3,23 @@ package ultima7;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import ultima7.Constants.Chunk;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
-import ultima7.Constants.Region;
-import ultima7.Constants.Shape;
+import ultima7.GameData.Chunk;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
+import ultima7.GameData.Region;
+import ultima7.GameData.Shape;
 
 final class CollisionTestWorld {
     final Region[][] regions = new Region[12][12];
-    final List<Record> records = new ArrayList<>();
+    final List<ShapeRecord> records = new ArrayList<>();
     final WorldCollision collision = new WorldCollision(regions, records);
 
     CollisionTestWorld() {
         shape(0, false, false, 1, 1, 0);
     }
 
-    Record shape(int id, boolean solid, boolean water, int xs, int ys, int zs) {
-        Record record = new Record(id, 0, 0, new byte[0]);
+    ShapeRecord shape(int id, boolean solid, boolean water, int xs, int ys, int zs) {
+        ShapeRecord record = new ShapeRecord(id, 0, 0, new byte[0]);
         record.tfa[0] = (solid ? 8 : 0) | (water ? 16 : 0) | (zs << 5);
         record.dims = new int[]{xs, ys, zs};
         while (records.size() <= id) {
@@ -61,7 +61,7 @@ final class CollisionTestWorld {
         object.tz = lift;
         object.currentChunk = chunk(x, y);
         object.currentChunk.objects.add(object);
-        Record info = records.get(shape);
+        ShapeRecord info = records.get(shape);
         for (int ty = Math.max(0, y - info.dims[1] + 1); ty <= y; ty++) {
             for (int tx = Math.max(0, x - info.dims[0] + 1); tx <= x; tx++) {
                 chunk(tx, ty);

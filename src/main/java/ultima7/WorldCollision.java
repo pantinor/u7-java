@@ -2,19 +2,19 @@ package ultima7;
 
 import java.util.BitSet;
 import java.util.List;
-import ultima7.Constants.Chunk;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
-import ultima7.Constants.Region;
-import ultima7.Constants.Shape;
+import ultima7.GameData.Chunk;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
+import ultima7.GameData.Region;
+import ultima7.GameData.Shape;
 
 public final class WorldCollision {
 
     public static final int MAX_LIFT = 255;
     private final Region[][] regions;
-    private final List<Record> records;
+    private final List<ShapeRecord> records;
 
-    public WorldCollision(Region[][] regions, List<Record> records) {
+    public WorldCollision(Region[][] regions, List<ShapeRecord> records) {
         this.regions = regions;
         this.records = records;
     }
@@ -37,7 +37,7 @@ public final class WorldCollision {
             return -1;
         }
         Shape tile = chunk.shapes[y % 16][x % 16];
-        Record terrain = tile == null ? null : record(tile.shapeIndex);
+        ShapeRecord terrain = tile == null ? null : record(tile.shapeIndex);
         if (terrain == null) {
             return -1;
         }
@@ -95,7 +95,7 @@ public final class WorldCollision {
                     if (object == ignore || object == secondIgnore) {
                         continue;
                     }
-                    Record shape = record(object.shapeIndex);
+                    ShapeRecord shape = record(object.shapeIndex);
                     if (shape == null || !shape.isSolid() || shape.get3dHeight() == 0) {
                         continue;
                     }
@@ -117,7 +117,7 @@ public final class WorldCollision {
     }
 
     int findItemDropLift(ObjectEntry item, int x, int y, int preferredLift) {
-        Record info = item == null ? null : record(item.shapeIndex);
+        ShapeRecord info = item == null ? null : record(item.shapeIndex);
         if (info == null || preferredLift < 0 || preferredLift > MAX_LIFT) {
             return -1;
         }
@@ -134,7 +134,7 @@ public final class WorldCollision {
                         break;
                     }
                     Shape ground = chunk.shapes[ty % 16][tx % 16];
-                    Record terrain = ground == null ? null : record(ground.shapeIndex);
+                    ShapeRecord terrain = ground == null ? null : record(ground.shapeIndex);
                     if (terrain == null || lift == 0 && (terrain.isWater() || terrain.isSolid())) {
                         valid = false;
                         break;
@@ -158,16 +158,11 @@ public final class WorldCollision {
         return obstacle < 0 || obstacle >= lift + height;
     }
 
-    Record record(int shape) {
+    ShapeRecord record(int shape) {
         return shape >= 0 && shape < records.size() ? records.get(shape) : null;
     }
 
     Chunk chunkAt(int cx, int cy) {
-        if (cx < 0 || cy < 0 || cy / 16 >= regions.length || regions[cy / 16] == null
-                || cx / 16 >= regions[cy / 16].length) {
-            return null;
-        }
-        Region region = regions[cy / 16][cx / 16];
-        return region == null ? null : region.chunks[cy % 16][cx % 16];
+        return GameData.chunkAt(regions, cx, cy);
     }
 }

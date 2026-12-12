@@ -7,16 +7,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
-import ultima7.Constants.ObjectEntry;
+import ultima7.GameData.ObjectEntry;
 import static org.testng.Assert.*;
 
 public class ReadingTest {
     @Test public void originalMarkersWrappingAndPageLimitsArePreserved() {
-        List<String> pages = ReadingPages.paginate("one two three~four*five~~six", 7, 2, String::length);
+        List<String> pages = ReadingView.paginate("one two three~four*five~~six", 7, 2, String::length);
         assertEquals(pages, Arrays.asList("one two\nthree", "four", "five\n", "six"));
         for (String page : pages) for (String line : page.split("\n")) assertTrue(line.length() <= 7);
-        assertEquals(ReadingPages.paginate("abcdefghijk", 4, 2, String::length), Arrays.asList("abcd\nefgh", "ijk"));
-        assertEquals(ReadingPages.paginate("last*", 10, 2, String::length), Arrays.asList("last"));
+        assertEquals(ReadingView.paginate("abcdefghijk", 4, 2, String::length), Arrays.asList("abcd\nefgh", "ijk"));
+        assertEquals(ReadingView.paginate("last*", 10, 2, String::length), Arrays.asList("last"));
     }
 
     @Test public void bookModeCollectsHelperTextAndUsesItemQualityInsteadOfDialogue() {
@@ -42,14 +42,14 @@ public class ReadingTest {
         Path root = Path.of(directory);
         Usecode code = new Usecode(root.resolve("USECODE"));
         byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));
-        List<Constants.Record> records = new ArrayList<>();
+        List<GameData.ShapeRecord> records = new ArrayList<>();
         for (int i = 0; i < tfa.length / 3; i++) {
-            Constants.Record info = new Constants.Record(i,0,0,new byte[0]); info.setShapeInfo(tfa); records.add(info);
+            GameData.ShapeRecord info = new GameData.ShapeRecord(i,0,0,new byte[0]); info.setShapeInfo(tfa); records.add(info);
         }
         CollisionTestWorld data = new CollisionTestWorld(); ObjectEntry avatar = new ObjectEntry();
         avatar.npc = new NpcLoader.Npc(0,"Avatar",1,1,0,721,0,true,false,0,31); avatar.npc.properties[0] = 18;
         data.chunk(0,0).objects.add(avatar);
-        ConversationWorld world = new ConversationWorld(data.regions,new Inventory(records,avatar));
+        ConversationWorld world = new ConversationWorld(data.regions, new Inventory(records,avatar));
         byte[] flags = Files.readAllBytes(root.resolveSibling("GAMEDAT").resolve("FLAGINIT"));
         int maps = 0;
         for (int shape : new int[]{642,797}) {

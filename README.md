@@ -183,7 +183,7 @@ map masked in black while inside a cave. Cutaways do not change collision or
 remove objects from the world.
 
 The loader reads game data from an external Ultima VII installation at
-`D:/ultima/ULTIMA7/STATIC` and `D:/ultima/ULTIMA7/GAMEDAT`. Adjust `STATICDIR` and
-`GAMEDATDIR` in `Constants.java` if your installation is elsewhere. Game data is
+`D:/ultima/ULTIMA7/STATIC` and `D:/ultima/ULTIMA7/GAMEDAT`. To use another installation, set the JVM properties
+`-Dultima7.staticDir=...` and `-Dultima7.gameDatDir=...`. Game data is
 not included in the project or JAR. The `GAMEDAT` files provide the initial
 placed-object snapshot used by this viewer.

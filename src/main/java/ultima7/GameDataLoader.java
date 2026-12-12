@@ -1,0 +1,413 @@
+package ultima7;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.List;
+import static ultima7.Constants.*;
+import ultima7.GameData.*;
+
+final class GameDataLoader {
+
+    private final GameData game;
+
+    private GameDataLoader(Path staticDir, Path gameDatDir) {
+        game = new GameData(staticDir, gameDatDir);
+    }
+
+    static GameData load(Path staticDir, Path gameDatDir) throws IOException {
+        return new GameDataLoader(staticDir, gameDatDir).load();
+    }
+
+    private GameData load() throws IOException {
+        try {
+            loadTransforms();
+            loadPalettes();
+            loadShapes();
+            loadRegions();
+            loadObjects();
+            loadNpcs();
+            return game;
+        } catch (IOException | RuntimeException | Error failure) {
+            game.dispose();
+            throw failure;
+        }
+    }
+
+    private void loadTransforms() throws IOException {
+        ByteBuffer xbb = readFile(game.staticDir.resolve("XFORM.TBL"));
+
+        /*
+        XFORM.TBL:    flex file with shape transform tables
+          These are matrix used to transform the color of pixels that are seen
+          through semi-transparent effect (glass, cloud, blood...)
+          table     = 256 new_color (one for each possible color index)
+          new_color = byte  (the new color index to use)
+         */
+        List<byte[]> transformEntries = readFlex(xbb);
+        for (int i = 0; i < transformEntries.size(); i++) {
+            byte[] entry = transformEntries.get(i);
+            Xform xform = null;
+            if (entry != null) {
+                if (entry.length != 256) {
+                    throw new IllegalArgumentException("Invalid transform length at index " + i);
+                }
+                xform = new Xform(i);
+                System.arraycopy(entry, 0, xform.outputIndices, 0, 256);
+            }
+            game.xforms.add(xform);
+        }
+    }
+
+    private void loadPalettes() throws IOException {
+        ByteBuffer pbb = readFile(game.staticDir.resolve("PALETTES.FLX"));
+
+        List<byte[]> paletteEntries = readFlex(pbb);
+        for (int i = 0; i < paletteEntries.size(); i++) {
+            byte[] entry = paletteEntries.get(i);
+            game.palettes.add(entry == null ? null : new Palette(i, entry));
+        }
+    }
+
+    private void loadShapes() throws IOException {
+        ByteBuffer sbb = readFile(game.staticDir.resolve("SHAPES.VGA"));
+        byte[] tfa = Files.readAllBytes(game.staticDir.resolve("TFA.DAT"));
+
+        /*
+        SHAPES.VGA:   flex file with $464 shapes
+        $0..$95     the Game Tiles (floor)
+        $96..$3FF   the Game Shapes
+        $400..$40B  extra shapes (sex/skin/dress variants of Avatar)
+        $40C..$463  empty
+         */
+        sbb.position(0x54);
+        int numRecords = read4(sbb);
+
+        /*
+        TFA.DAT:      $400 entries (one for each Game Shape & Tiles)
+        tfa     = $400 triplet
+        triplet = tfa1, tfa2, tfa3
+        tfa1    = byte [b0..1 =?
+                        b2    =animated shape
+                        b3..4 =?
+                        b5..b7=height of shape]
+        tfa2    = byte [b0..b6=?
+                        b7    =is transparent (cannot be selected, cannot place item on it)]
+        tfa3    = byte [b0..b2=X size of the shape - 1  (number of tiles covered)
+                        b3..b5=Y size of the shape - 1  (number of tiles covered)
+                        b6    =is a light source
+                        b7    =contains transparency colors (light,dark,blood)]
+         */
+        sbb.position(0x80);
+        for (int i = 0; i < numRecords; i++) {
+            int offset = read4(sbb);
+            int len = read4(sbb);
+            byte[] entry = new byte[len];
+
+            ShapeRecord rec = new ShapeRecord(i, offset, len, entry);
+            game.records.add(rec);
+
+            rec.setShapeInfo(tfa);
+        }
+
+        for (ShapeRecord rec : game.records) {
+            sbb.position(rec.offset);
+            sbb.get(rec.data);
+            rec.createTextures(game.dayPalette());
+        }
+        loadShapeAttributes();
+    }
+
+    private void loadShapeAttributes() throws IOException {
+        byte[] weights = Files.readAllBytes(game.staticDir.resolve("WGTVOL.DAT"));
+        byte[] occludes = Files.readAllBytes(game.staticDir.resolve("OCCLUDE.DAT"));
+        for (ShapeRecord rec : game.records) {
+            if (rec.num * 2 + 1 < weights.length) {
+                rec.weight = weights[rec.num * 2] & 255;
+                rec.volume = weights[rec.num * 2 + 1] & 255;
+            }
+        }
+
+        Equipment.load(game.staticDir, game.records);
+
+        BitSet occludingShapes = BitSet.valueOf(occludes);
+        for (ShapeRecord record : game.records) {
+            record.occludes = occludingShapes.get(record.num);
+        }
+    }
+
+    private void loadRegions() throws IOException {
+        ByteBuffer chunks = readFile(game.staticDir.resolve("U7CHUNKS"));
+        ByteBuffer map = readFile(game.staticDir.resolve("U7MAP"));
+        for (int sy = 0; sy < REGIONS_PER_AXIS; sy++) {
+            for (int sx = 0; sx < REGIONS_PER_AXIS; sx++) {
+                Region region = new Region(sy * REGIONS_PER_AXIS + sx);
+                game.regions[sy][sx] = region;
+                for (int cy = 0; cy < CHUNKS_PER_REGION; cy++) {
+                    for (int cx = 0; cx < CHUNKS_PER_REGION; cx++) {
+                        Shape[][] tiles = new Shape[TILES_PER_CHUNK][TILES_PER_CHUNK];
+                        Chunk chunk = new Chunk(sx, sy, cx, cy, read2(map), tiles);
+                        region.chunks[cy][cx] = chunk;
+                        readTiles(chunks, chunk);
+                    }
+                }
+            }
+        }
+    }
+
+    private void readTiles(ByteBuffer chunks, Chunk chunk) {
+        chunks.position(chunk.id * TILES_PER_CHUNK * TILES_PER_CHUNK * 2);
+        for (int y = 0; y < TILES_PER_CHUNK; y++) {
+            for (int x = 0; x < TILES_PER_CHUNK; x++) {
+                int tile = read2(chunks);
+                Shape shape = new Shape(tile & 0x3ff, (tile >> 10) & 0x1f);
+                chunk.shapes[y][x] = shape;
+                ShapeRecord record = game.records.get(shape.shapeIndex);
+                if (record.isRawChunkBits()) continue;
+
+                ObjectEntry object = new ObjectEntry();
+                object.fixed = true;
+                object.tx = x;
+                object.ty = y;
+                object.flat = record.get3dHeight() == 0;
+                object.shapeIndex = shape.shapeIndex;
+                object.frameIndex = shape.frameIndex;
+                object.frame = record.frames[object.frameIndex];
+                object.currentChunk = chunk;
+                chunk.objects.add(object);
+            }
+        }
+    }
+
+    private void loadObjects() throws IOException {
+        for (Region[] row : game.regions) {
+            for (Region region : row) {
+                getIRegObjects(region, "U7IREG");
+                getFixedObjects(region, "U7IFIX");
+            }
+        }
+    }
+
+    private void loadNpcs() throws IOException {
+        game.npcs.addAll(NpcLoader.loadInitial(game.staticDir.resolve("INITGAME.DAT"), game.records));
+        NpcLoader.populate(game.regions, game.records, game.npcs);
+
+    }
+
+    private void getFixedObjects(Region region, String prefix) throws IOException {
+
+        String fname = String.format("%s%02X", prefix, region.id);
+
+        ByteBuffer bb = readFile(game.staticDir.resolve(fname));
+
+        bb.position(0x54);
+        int num = read4(bb);
+
+        if (num < 1) {
+            return;
+        }
+
+        ObjectEntries[] entries = new ObjectEntries[num];
+
+        bb.position(0x80);
+        for (int i = 0; i < num; i++) {
+            int offset = read4(bb);
+            int len = read4(bb);
+            if (len > 0) {
+                byte[] data = new byte[len];
+                ObjectEntries obj = new ObjectEntries(i, offset, len, data, true);
+                entries[i] = obj;
+            }
+        }
+
+        for (ObjectEntries obj : entries) {
+            if (obj == null) {
+                continue;
+            }
+            bb.position(obj.offset);
+            bb.get(obj.data);
+            obj.decode(game.records);
+        }
+
+        for (int cy = 0; cy < CHUNKS_PER_REGION; cy++) {
+            for (int cx = 0; cx < CHUNKS_PER_REGION; cx++) {
+                int idx = cy * CHUNKS_PER_REGION + cx;
+                ObjectEntries obje = entries[idx];
+
+                if (obje == null) {
+                    continue;
+                }
+
+                Chunk chunk = region.chunks[cy][cx];
+
+                for (ObjectEntry obj : obje.entries) {
+                    obj.currentChunk = chunk;
+                    chunk.objects.add(obj);
+                }
+
+            }
+        }
+
+    }
+
+    private static final int IREG_EXTENDED = 254;
+    private static final int IREG_SPECIAL = 255;
+
+    private void getIRegObjects(Region region, String prefix) throws IOException {
+
+        String fname = String.format("%s%02X", prefix, region.id);
+
+        if (Files.notExists(game.gameDatDir.resolve(fname))) {
+            return;
+        }
+
+        readIRegObjects(game.records, region, readFile(game.gameDatDir.resolve(fname)));
+    }
+
+    static void readIRegObjects(List<ShapeRecord> records, Region region, ByteBuffer bb) {
+        while (bb.position() < bb.limit()) {
+
+            int index_id = -1;
+            boolean extended = false;
+
+            int len = bb.get() & 0xff;
+
+            if (len == 2) {
+                index_id = read2(bb); //for containers
+                continue;
+            }
+
+            if (len == IREG_SPECIAL) {
+                //todo
+                continue;
+            }
+
+            if (len == IREG_EXTENDED) {
+                extended = true;
+                len = bb.get() & 0xff;
+            }
+
+            if (len != 6 && len != 10 && len != 12) {
+                continue;
+            }
+
+            if (bb.position() + len > bb.limit()) {
+                break;
+            }
+
+            byte b0 = bb.get();
+            byte b1 = bb.get();
+            byte b2 = bb.get();
+            byte b3 = bb.get();
+
+            int cx = (b0 >> 4) & 0xf;
+            int cy = (b1 >> 4) & 0xf;
+
+            Chunk chunk = region.chunks[cy][cx];
+
+            ObjectEntry e = new ObjectEntry();
+
+            e.tx = b0 & 0xf;
+            e.ty = b1 & 0xf;
+            e.shapeIndex = (b2 & 0xff) + 256 * (b3 & 3);
+            e.frameIndex = (b3 & 0xff) >> 2;
+            e.currentChunk = chunk;
+
+            ShapeRecord rec = records.get(e.shapeIndex);
+
+            if (e.frameIndex < rec.frames.length) {
+                e.frame = rec.frames[e.frameIndex];
+            } else {
+                e.frame = rec.frames[rec.frames.length - 1];
+            }
+
+            if (len == 6) {
+                e.tz = (bb.get() >> 4) & 0xf;
+                e.quality = bb.get() & 0xff;
+            } else if (len == 10) {
+                e.tz = (bb.get() >> 4) & 0xf;
+                e.quality = bb.get() & 0xff;
+                bb.getInt();//todo
+            } else if (len == 12) {
+                int type = read2(bb);
+                int probability = bb.get() & 0xff;
+                int data1 = read2(bb);
+                e.quality = data1 & 0xff;
+                e.tz = (bb.get() >> 4) & 0xf;
+                int data2 = read2(bb);
+                if (rec.getShapeClass() == Shapes.hatchable) {
+                    e.egg = new EggData(type, probability, data1, data2);
+                }
+            }
+
+            chunk.objects.add(e);
+
+            if (len == 12 && e.egg == null && rec.getShapeClass() != Shapes.virtue_stone
+                    && rec.getShapeClass() != Shapes.barge && read2(bb, bb.position() - 8) != 0) {
+                e.contents.addAll(NpcLoader.readInventory(bb, records, 0));
+                for (ObjectEntry item : e.contents) {
+                    item.owner = e;
+                }
+            }
+
+        }
+
+    }
+
+    static int read4(ByteBuffer bb) {
+        int ret = read4(bb, bb.position());
+        bb.getInt();
+        return ret;
+    }
+
+    static int read4(ByteBuffer bb, int idx) {
+        return (bb.get(idx + 0) & 0xff) << 0
+                | (bb.get(idx + 1) & 0xff) << 8
+                | (bb.get(idx + 2) & 0xff) << 16
+                | (bb.get(idx + 3) & 0xff) << 24;
+    }
+
+    static int read2(ByteBuffer bb) {
+        int ret = read2(bb, bb.position());
+        bb.getShort();
+        return ret;
+    }
+
+    static int read2(ByteBuffer bb, int idx) {
+        return (bb.get(idx + 0) & 0xff) << 0
+                | (bb.get(idx + 1) & 0xff) << 8;
+    }
+
+    private static ByteBuffer readFile(Path path) throws IOException {
+        return ByteBuffer.wrap(Files.readAllBytes(path)).order(ByteOrder.LITTLE_ENDIAN);
+    }
+
+    static List<byte[]> readFlex(ByteBuffer archive) {
+        int count = read4(archive, 0x54);
+        if (count < 0 || 0x80L + 8L * count > archive.limit()) {
+            throw new IllegalArgumentException("Invalid FLX record count");
+        }
+        List<byte[]> entries = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            int offset = read4(archive, 0x80 + i * 8);
+            int length = read4(archive, 0x84 + i * 8);
+            if (offset == 0 || length == 0) {
+                entries.add(null); // Preserve archive indices across empty slots.
+                continue;
+            }
+            if (offset < 0 || length < 0 || (long) offset + length > archive.limit()) {
+                throw new IllegalArgumentException("Invalid FLX entry at index " + i);
+            }
+            byte[] entry = new byte[length];
+            archive.position(offset);
+            archive.get(entry);
+            entries.add(entry);
+        }
+        return entries;
+    }
+
+}

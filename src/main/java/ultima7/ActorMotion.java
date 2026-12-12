@@ -1,9 +1,9 @@
 package ultima7;
 
-import ultima7.Constants.Chunk;
+import ultima7.GameData.Chunk;
 import ultima7.Constants.Direction;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 
 final class ActorMotion {
 
@@ -18,11 +18,13 @@ final class ActorMotion {
     }
 
     static int x(ObjectEntry a) {
-        return ConversationWorld.x(a);
+        return a.currentChunk == null ? a.tx : (a.currentChunk.sx * Constants.CHUNKS_PER_REGION
+                + a.currentChunk.cx) * Constants.TILES_PER_CHUNK + a.tx;
     }
 
     static int y(ObjectEntry a) {
-        return ConversationWorld.y(a);
+        return a.currentChunk == null ? a.ty : (a.currentChunk.sy * Constants.CHUNKS_PER_REGION
+                + a.currentChunk.cy) * Constants.TILES_PER_CHUNK + a.ty;
     }
 
     static Direction direction(int dx, int dy) {
@@ -35,7 +37,7 @@ final class ActorMotion {
     }
 
     boolean frame(int index) {
-        Record r = world.record(actor.shapeIndex);
+        ShapeRecord r = world.record(actor.shapeIndex);
         if (r == null || r.frames == null || r.frames.length == 0) {
             return false;
         }
@@ -87,7 +89,7 @@ final class ActorMotion {
     }
 
     private int footprintLift(int x, int y, int lift, int frame, ObjectEntry door) {
-        Record r = world.record(actor.shapeIndex);
+        ShapeRecord r = world.record(actor.shapeIndex);
         if (r == null) {
             return -1;
         }

@@ -3,8 +3,8 @@ package ultima7;
 import java.util.ArrayList;
 import java.util.List;
 import ultima7.Constants.Direction;
-import ultima7.Constants.Chunk;
-import ultima7.Constants.ObjectEntry;
+import ultima7.GameData.Chunk;
+import ultima7.GameData.ObjectEntry;
 
 /**
  * Tile position and held-arrow handling, independent of rendering and camera

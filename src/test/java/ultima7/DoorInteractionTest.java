@@ -2,9 +2,9 @@ package ultima7;
 
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
-import ultima7.Constants.Frame;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.Frame;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 import static org.mockito.Mockito.mock;
 import static org.testng.Assert.*;
 
@@ -121,7 +121,7 @@ public class DoorInteractionTest {
     }
 
     private void doorShape(int shape, int xs, int ys) {
-        Record record = world.shape(shape, true, false, xs, ys, 5);
+        ShapeRecord record = world.shape(shape, true, false, xs, ys, 5);
         record.tfa[1] = 1 << 5;
         record.frames = new Frame[20];
         for (int i = 0; i < record.frames.length; i++) {

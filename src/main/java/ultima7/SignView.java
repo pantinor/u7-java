@@ -20,8 +20,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import ultima7.Constants.Frame;
-import ultima7.Constants.Record;
+import ultima7.GameData.Frame;
+import ultima7.GameData.ShapeRecord;
 
 final class SignView extends Group implements Disposable {
 
@@ -34,15 +34,15 @@ final class SignView extends Group implements Disposable {
     private final Runnable closed;
     private boolean disposed;
 
-    SignView(Path gumps, Skin skin, SignText sign, Runnable closed) throws IOException {
+    SignView(GameData.Palette palette, Path gumps, Skin skin, SignText sign, Runnable closed) throws IOException {
         this.closed = closed;
         area = SignText.area(sign.gump);
-        List<byte[]> entries = Constants.readFlex(ByteBuffer.wrap(Files.readAllBytes(gumps)).order(ByteOrder.LITTLE_ENDIAN));
+        List<byte[]> entries = GameDataLoader.readFlex(ByteBuffer.wrap(Files.readAllBytes(gumps)).order(ByteOrder.LITTLE_ENDIAN));
         if (entries.size() <= sign.gump || entries.get(sign.gump) == null) {
             throw new IOException("Missing sign gump " + sign.gump);
         }
         byte[] bytes = entries.get(sign.gump);
-        Record record = new Record(sign.gump, 0, bytes.length, bytes);
+        ShapeRecord record = new ShapeRecord(sign.gump, 0, bytes.length, bytes);
         record.decodeFrames();
         if (record.frames.length == 0) {
             throw new IOException("Empty sign gump " + sign.gump);
@@ -55,7 +55,7 @@ final class SignView extends Group implements Disposable {
         try {
             for (int y = 0; y < imageHeight; y++) {
                 for (int x = 0; x < imageWidth; x++) {
-                    frame.bi.drawPixel(x, y, Constants.palettes.get(Constants.PALETTE_DAY).rgb(frame.pixels.get(y * imageWidth + x) & 255));
+                    frame.bi.drawPixel(x, y, palette.rgb(frame.pixels.get(y * imageWidth + x) & 255));
                 }
             }
             texture = new Texture(frame.bi);

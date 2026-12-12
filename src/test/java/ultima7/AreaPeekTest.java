@@ -7,7 +7,7 @@ import static org.testng.Assert.*;
 
 public class AreaPeekTest {
     private AreaPeek peek() {
-        return new AreaPeek(new ultima7.Constants.Region[12][12], Ultima7.MAP_VIEWPORT_DIM, 2);
+        return new AreaPeek(new GameData(), Ultima7.MAP_VIEWPORT_DIM, 2);
     }
 
     @Test

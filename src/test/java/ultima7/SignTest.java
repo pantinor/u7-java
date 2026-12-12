@@ -7,7 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
-import ultima7.Constants.ObjectEntry;
+import ultima7.GameData.ObjectEntry;
 import static org.testng.Assert.*;
 
 public class SignTest {
@@ -47,14 +47,14 @@ public class SignTest {
         if (directory == null) throw new SkipException("Set ultima7.staticDir to original game data");
         Path root = Path.of(directory); Usecode code = new Usecode(root.resolve("USECODE"));
         byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));
-        List<Constants.Record> records = new ArrayList<>();
+        List<GameData.ShapeRecord> records = new ArrayList<>();
         for (int i = 0; i < tfa.length / 3; i++) {
-            Constants.Record info = new Constants.Record(i,0,0,new byte[0]); info.setShapeInfo(tfa); records.add(info);
+            GameData.ShapeRecord info = new GameData.ShapeRecord(i,0,0,new byte[0]); info.setShapeInfo(tfa); records.add(info);
         }
         CollisionTestWorld data = new CollisionTestWorld(); ObjectEntry avatar = new ObjectEntry();
         avatar.npc = new NpcLoader.Npc(0,"Avatar",1,1,0,721,0,true,false,0,31); avatar.npc.properties[0] = 18;
         data.chunk(0,0).objects.add(avatar);
-        ConversationWorld world = new ConversationWorld(data.regions,new Inventory(records,avatar));
+        ConversationWorld world = new ConversationWorld(data.regions, new Inventory(records,avatar));
         byte[] flags = Files.readAllBytes(root.resolveSibling("GAMEDAT").resolve("FLAGINIT"));
         for (int shape : new int[]{379,715,820}) {
             int readable = 0;

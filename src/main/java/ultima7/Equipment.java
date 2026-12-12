@@ -7,8 +7,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 
 final class Equipment {
 
@@ -50,13 +50,13 @@ final class Equipment {
         return type == 18 ? 3 : type == 19 ? 4 : type == 20 ? 10 : type == 21 ? 2 : type;
     }
 
-    static void load(Path directory, List<Record> records) throws IOException {
+    static void load(Path directory, List<ShapeRecord> records) throws IOException {
         read(Files.readAllBytes(directory.resolve("READY.DAT")), 9, records, 0);
         read(Files.readAllBytes(directory.resolve("ARMOR.DAT")), 10, records, 1);
         read(Files.readAllBytes(directory.resolve("WEAPONS.DAT")), 21, records, 2);
     }
 
-    static void read(byte[] bytes, int size, List<Record> records, int kind) {
+    static void read(byte[] bytes, int size, List<ShapeRecord> records, int kind) {
         ByteBuffer data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
         if (!data.hasRemaining()) {
             throw new IllegalArgumentException("Empty equipment data");
@@ -74,7 +74,7 @@ final class Equipment {
         for (int n = 0; n < count; n++) {
             int start = data.position(), shape = data.getShort() & 65535;
             if (shape < records.size() && records.get(shape) != null) {
-                Record info = records.get(shape);
+                ShapeRecord info = records.get(shape);
                 if (kind == 0) {
                     int raw = data.get() & 255;
                     info.readyType = fromBlackGate(raw >>> 3);
@@ -89,7 +89,7 @@ final class Equipment {
         }
     }
 
-    static int preferred(ObjectEntry item, Record info) {
+    static int preferred(ObjectEntry item, ShapeRecord info) {
         if (info == null || info.weight <= 0 || info.isNpc() || info.getShapeClass() == Shapes.hatchable) {
             return -1;
         }
@@ -111,7 +111,7 @@ final class Equipment {
         return normalize(info.readyType < 0 ? 3 : info.readyType);
     }
 
-    static List<Slot> slots(ObjectEntry item, Record info) {
+    static List<Slot> slots(ObjectEntry item, ShapeRecord info) {
         List<Slot> result = new ArrayList<>();
         Slot primary = Slot.of(preferred(item, info));
         if (primary == null) {
@@ -134,7 +134,7 @@ final class Equipment {
         return result;
     }
 
-    static int occupied(ObjectEntry item, Record info) {
+    static int occupied(ObjectEntry item, ShapeRecord info) {
         int slot = item.inventorySlot;
         if (slot < 0) {
             return 0;
@@ -157,7 +157,7 @@ final class Equipment {
         return mask;
     }
 
-    static int occupied(ObjectEntry item, Record info, Slot slot) {
+    static int occupied(ObjectEntry item, ShapeRecord info, Slot slot) {
         int previous = item.inventorySlot;
         try {
             item.inventorySlot = slot.id;
@@ -167,7 +167,7 @@ final class Equipment {
         }
     }
 
-    static void initialize(ObjectEntry actor, List<Record> records) {
+    static void initialize(ObjectEntry actor, List<ShapeRecord> records) {
         int occupied = 0;
         for (ObjectEntry item : actor.contents) {
             if (item.inventorySlot >= 0) {
@@ -178,7 +178,7 @@ final class Equipment {
             if (item.inventorySlot >= 0 || item.shapeIndex >= records.size()) {
                 continue;
             }
-            Record info = records.get(item.shapeIndex);
+            ShapeRecord info = records.get(item.shapeIndex);
             // Unlisted loose objects stay carried; original root garments/bags are readied.
             if (info == null || info.readyType < 0 && item.shapeIndex != 801) {
                 continue;

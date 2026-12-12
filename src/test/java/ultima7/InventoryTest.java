@@ -3,8 +3,8 @@ package ultima7;
 import java.util.Arrays;
 import java.util.Collections;
 import org.testng.annotations.Test;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 import static org.testng.Assert.*;
 
 public class InventoryTest {
@@ -15,7 +15,7 @@ public class InventoryTest {
         Fixture() {
             world.shape(1, true, false, 1, 1, 4);
             world.shape(2, false, false, 1, 1, 1).weight = 10;
-            Record coins = world.shape(3, false, false, 1, 1, 1); coins.tfa[1] = Shapes.quantity; coins.weight = 1;
+            ShapeRecord coins = world.shape(3, false, false, 1, 1, 1); coins.tfa[1] = Shapes.quantity; coins.weight = 1;
             avatar = world.object(1, 10, 10, 0);
             avatar.npc = new NpcLoader.Npc(0,"Avatar",10,10,0,1,0,true,false,0,0);
             avatar.npc.properties[0] = 18;

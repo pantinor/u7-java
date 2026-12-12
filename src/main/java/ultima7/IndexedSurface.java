@@ -3,9 +3,9 @@ package ultima7;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.List;
-import ultima7.Constants.Frame;
-import ultima7.Constants.Palette;
-import ultima7.Constants.Xform;
+import ultima7.GameData.Frame;
+import ultima7.GameData.Palette;
+import ultima7.GameData.Xform;
 
 /**
  * Indexed background used to resolve the game's destination-dependent

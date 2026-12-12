@@ -1,8 +1,8 @@
 package ultima7;
 
 import org.testng.annotations.Test;
-import ultima7.Constants.EggData;
-import ultima7.Constants.ObjectEntry;
+import ultima7.GameData.EggData;
+import ultima7.GameData.ObjectEntry;
 import static org.testng.Assert.*;
 
 public class MoongatesTest {

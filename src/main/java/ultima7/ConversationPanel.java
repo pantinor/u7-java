@@ -21,9 +21,9 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
-import ultima7.Constants.Frame;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
+import ultima7.GameData.Frame;
 
 final class ConversationPanel extends Table implements Disposable {
 
@@ -40,6 +40,7 @@ final class ConversationPanel extends Table implements Disposable {
     private final ScrollPane transcript, topics;
     private final Label state;
     private final TextButton close;
+    private final GameData.Palette palette;
     private final Image portrait = new Image();
     private final List<byte[]> faces;
     private final Map<Integer, Texture> portraits = new HashMap<>();
@@ -49,13 +50,14 @@ final class ConversationPanel extends Table implements Disposable {
     private ObjectEntry target;
     private boolean scrollToLatest;
 
-    ConversationPanel(Skin skin, Stage stage, Path staticDir, byte[] flags, ConversationWorld world) throws IOException {
+    ConversationPanel(GameData.Palette palette, Skin skin, Stage stage, Path staticDir, byte[] flags, ConversationWorld world) throws IOException {
         this.skin = skin;
         this.stage = stage;
         this.flags = flags;
         this.world = world;
         code = new Usecode(staticDir.resolve("USECODE"));
-        faces = Constants.readFlex(ByteBuffer.wrap(Files.readAllBytes(staticDir.resolve("FACES.VGA"))).order(ByteOrder.LITTLE_ENDIAN));
+        this.palette = palette;
+        faces = GameDataLoader.readFlex(ByteBuffer.wrap(Files.readAllBytes(staticDir.resolve("FACES.VGA"))).order(ByteOrder.LITTLE_ENDIAN));
         setName("conversation-panel");
         pad(18);
         top();
@@ -318,7 +320,7 @@ final class ConversationPanel extends Table implements Disposable {
         Texture texture = portraits.get(key);
         if (texture == null) {
             byte[] data = faces.get(shape);
-            Record face = new Record(shape, 0, data.length, data);
+            ShapeRecord face = new ShapeRecord(shape, 0, data.length, data);
             face.decodeFrames();
             try {
                 if (frame < 0 || frame >= face.frames.length) {
@@ -327,7 +329,7 @@ final class ConversationPanel extends Table implements Disposable {
                 Frame image = face.frames[frame];
                 for (int y = 0; y < image.height; y++) {
                     for (int x = 0; x < image.width; x++) {
-                        image.bi.drawPixel(x, y, Constants.palettes.get(Constants.PALETTE_DAY).rgb(image.pixels.get(y * image.width + x) & 255));
+                        image.bi.drawPixel(x, y, palette.rgb(image.pixels.get(y * image.width + x) & 255));
                     }
                 }
                 texture = new Texture(image.bi);

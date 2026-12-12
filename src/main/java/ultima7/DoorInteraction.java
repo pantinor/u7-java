@@ -1,8 +1,8 @@
 package ultima7;
 
-import ultima7.Constants.Chunk;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.Chunk;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 
 public final class DoorInteraction {
 
@@ -49,14 +49,14 @@ public final class DoorInteraction {
                     continue;
                 }
                 for (ObjectEntry object : chunk.objects) {
-                    Record info = world.record(object.shapeIndex);
+                    ShapeRecord info = world.record(object.shapeIndex);
                     if (info == null || !info.isDoor() || Math.abs(object.tz - lift) > 1) {
                         continue;
                     }
                     int anchorX = cx * 16 + object.tx;
                     int anchorY = cy * 16 + object.ty;
                     int distance = distanceToFootprint(x, y, anchorX, anchorY, info, object.frameIndex);
-                    Record paired = world.record(pairedShape(object.shapeIndex));
+                    ShapeRecord paired = world.record(pairedShape(object.shapeIndex));
                     if (paired != null) {
                         // Keep the same doorway reachable after its panel swings away.
                         distance = Math.min(distance, distanceToFootprint(x, y, anchorX, anchorY, paired, object.frameIndex));
@@ -85,7 +85,7 @@ public final class DoorInteraction {
             return Result.MAGIC_LOCKED;
         }
         int targetShape = pairedShape(door.shapeIndex);
-        Record target = world.record(targetShape);
+        ShapeRecord target = world.record(targetShape);
         int targetFrame = door.frameIndex ^ 1;
         if (target == null || target.frames == null || targetFrame >= target.frames.length) {
             return Result.UNSUPPORTED;
@@ -110,7 +110,7 @@ public final class DoorInteraction {
         return state == 0 ? Result.OPENED : Result.CLOSED;
     }
 
-    private static int distanceToFootprint(int x, int y, int anchorX, int anchorY, Record shape, int frame) {
+    private static int distanceToFootprint(int x, int y, int anchorX, int anchorY, ShapeRecord shape, int frame) {
         int dx = Math.max(Math.max(anchorX - shape.get3dXtiles(frame) + 1 - x, x - anchorX), 0);
         int dy = Math.max(Math.max(anchorY - shape.get3dYtiles(frame) + 1 - y, y - anchorY), 0);
         return Math.max(dx, dy);

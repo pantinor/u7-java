@@ -7,13 +7,18 @@ import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
-import ultima7.Constants.Frame;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
-import static ultima7.Constants.RECORDS;
+import ultima7.GameData.Frame;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 import static ultima7.Constants.TILE_DIM;
 
-public class ObjectRendering {
+final class ObjectRendering {
+    private final List<ShapeRecord> records;
+
+    ObjectRendering(List<ShapeRecord> records) {
+        this.records = records;
+    }
+
 
     /**
      * Order overlapping sprites using their world footprints and lift. The
@@ -22,18 +27,18 @@ public class ObjectRendering {
      * not image pixels. view is in unscaled world pixels with Y increasing
      * southward.
      */
-    static List<ObjectEntry> orderObjects(List<ObjectEntry> objects, float stateTime, Rectangle view) {
+    List<ObjectEntry> orderObjects(List<ObjectEntry> objects, float stateTime, Rectangle view) {
         return orderObjects(objects, stateTime, view, WorldVisibility.NO_CUTOFF);
     }
 
-    static List<ObjectEntry> orderObjects(List<ObjectEntry> objects, float stateTime, Rectangle view, int cutoffLift) {
+    List<ObjectEntry> orderObjects(List<ObjectEntry> objects, float stateTime, Rectangle view, int cutoffLift) {
         List<OrderingInfo> infos = new ArrayList<>();
         Set<ObjectEntry> unique = Collections.newSetFromMap(new IdentityHashMap<>());
         for (ObjectEntry object : objects) {
             if (!unique.add(object) || Shapes.isEditorMarker(object.shapeIndex) || object.tz >= cutoffLift) {
                 continue;
             }
-            Record record = RECORDS.get(object.shapeIndex);
+            ShapeRecord record = records.get(object.shapeIndex);
             if (record.frames.length == 0) {
                 continue;
             }
@@ -93,8 +98,8 @@ public class ObjectRendering {
         result.add(object);
     }
 
-    static Frame frameFor(ObjectEntry object, float stateTime) {
-        Record record = RECORDS.get(object.shapeIndex);
+    Frame frameFor(ObjectEntry object, float stateTime) {
+        ShapeRecord record = records.get(object.shapeIndex);
         int index = record.anim == null || object.npc != null ? object.frameIndex
                 : record.anim.getKeyFrameIndex(stateTime);
         return record.frame(index);
@@ -104,10 +109,10 @@ public class ObjectRendering {
      * Pick the foremost nontransparent, selectable sprite pixel in world
      * coordinates.
      */
-    static ObjectEntry pickObject(List<ObjectEntry> drawn, float worldX, float worldY, float stateTime) {
+    ObjectEntry pickObject(List<ObjectEntry> drawn, float worldX, float worldY, float stateTime) {
         for (int i = drawn.size() - 1; i >= 0; i--) {
             ObjectEntry object = drawn.get(i);
-            Record record = RECORDS.get(object.shapeIndex);
+            ShapeRecord record = records.get(object.shapeIndex);
             if (Shapes.isEditorMarker(object.shapeIndex) || record.isNotSelectable() || record.frames.length == 0) {
                 continue;
             }
@@ -123,16 +128,16 @@ public class ObjectRendering {
         return null;
     }
 
-    private static class OrderingInfo {
+    private final class OrderingInfo {
 
         final ObjectEntry object;
-        final Record record;
+        final ShapeRecord record;
         final Rectangle area;
         final int tx, ty, xmin, ymin, zmin, zmax, zsize;
 
         OrderingInfo(ObjectEntry object, float stateTime) {
             this.object = object;
-            record = RECORDS.get(object.shapeIndex);
+            record = records.get(object.shapeIndex);
             tx = object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx;
             ty = object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty;
             xmin = tx - record.get3dXtiles(object.frameIndex) + 1;

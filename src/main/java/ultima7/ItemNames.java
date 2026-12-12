@@ -8,19 +8,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 
 final class ItemNames {
 
     private final List<byte[]> text;
-    private final List<Record> records;
+    private final List<ShapeRecord> records;
 
-    ItemNames(Path file, List<Record> records) throws IOException {
-        this(Constants.readFlex(ByteBuffer.wrap(Files.readAllBytes(file)).order(ByteOrder.LITTLE_ENDIAN)), records);
+    ItemNames(Path file, List<ShapeRecord> records) throws IOException {
+        this(GameDataLoader.readFlex(ByteBuffer.wrap(Files.readAllBytes(file)).order(ByteOrder.LITTLE_ENDIAN)), records);
     }
 
-    ItemNames(List<byte[]> text, List<Record> records) {
+    ItemNames(List<byte[]> text, List<ShapeRecord> records) {
         this.text = text;
         this.records = records;
     }

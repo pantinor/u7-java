@@ -8,16 +8,16 @@ import java.util.Collections;
 import java.util.List;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeClass;
-import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
-import ultima7.Constants.Chunk;
-import ultima7.Constants.Frame;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.Chunk;
+import ultima7.GameData.Frame;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 import static org.testng.Assert.*;
 
 public class ObjectRenderingTest {
-    private List<Record> savedRecords;
+    private final List<ShapeRecord> records = new ArrayList<>();
+    private final ObjectRendering rendering = new ObjectRendering(records);
     private final List<Frame> frames = new ArrayList<>();
 
     @BeforeClass
@@ -25,16 +25,9 @@ public class ObjectRenderingTest {
         GdxNativesLoader.load();
     }
 
-    @BeforeMethod
-    public void saveRecords() {
-        savedRecords = new ArrayList<>(Constants.RECORDS);
-        Constants.RECORDS.clear();
-    }
-
     @AfterMethod
-    public void restoreRecords() {
-        Constants.RECORDS.clear();
-        Constants.RECORDS.addAll(savedRecords);
+    public void disposeFrames() {
+        records.clear();
         for (Frame frame : frames) {
             frame.bi.dispose();
         }
@@ -112,7 +105,7 @@ public class ObjectRenderingTest {
         ObjectEntry back = object(1, 10, 10, 0);
         ObjectEntry middle = object(1, 10, 11, 0);
         ObjectEntry front = object(1, 10, 12, 0);
-        List<ObjectEntry> order = ObjectRendering.orderObjects(Arrays.asList(front, back, middle, back), 0, null);
+        List<ObjectEntry> order = rendering.orderObjects(Arrays.asList(front, back, middle, back), 0, null);
         assertEquals(order.size(), 3);
         assertSame(order.get(0), back);
         assertSame(order.get(1), middle);
@@ -125,7 +118,7 @@ public class ObjectRenderingTest {
         ObjectEntry a = object(1, 10, 10, 0);
         ObjectEntry b = object(1, 26, 10, 0);
         assertTrue(a.equals(b)); // Legacy ObjectEntry.equals ignores its owning chunk.
-        assertEquals(ObjectRendering.orderObjects(Arrays.asList(a, b), 0, null).size(), 2);
+        assertEquals(rendering.orderObjects(Arrays.asList(a, b), 0, null).size(), 2);
     }
 
     @Test
@@ -133,8 +126,8 @@ public class ObjectRenderingTest {
         shape(1, 1, 1, 7);
         ObjectEntry tree = object(1, 16, 16, 0);
         Rectangle canopy = new Rectangle(100, 80, 8, 8);
-        assertEquals(ObjectRendering.orderObjects(Collections.singletonList(tree), 0, canopy).size(), 1);
-        assertTrue(ObjectRendering.orderObjects(Collections.singletonList(tree), 0, new Rectangle(0, 0, 8, 8)).isEmpty());
+        assertEquals(rendering.orderObjects(Collections.singletonList(tree), 0, canopy).size(), 1);
+        assertTrue(rendering.orderObjects(Collections.singletonList(tree), 0, new Rectangle(0, 0, 8, 8)).isEmpty());
     }
 
     @Test
@@ -142,7 +135,7 @@ public class ObjectRenderingTest {
         shape(Shapes.EGG, 1, 1, 1);
         shape(Shapes.TRAP, 1, 1, 0);
         shape(157, 1, 1, 5);
-        Constants.RECORDS.get(157).tfa[1] = Shapes.hatchable;
+        records.get(157).tfa[1] = Shapes.hatchable;
         ObjectEntry music = object(Shapes.EGG, 10, 10, 0);
         music.frameIndex = 2;
         ObjectEntry usecode = object(Shapes.EGG, 11, 10, 0);
@@ -150,7 +143,7 @@ public class ObjectRenderingTest {
         ObjectEntry launcher = object(Shapes.TRAP, 10, 11, 0);
         launcher.frameIndex = 2;
         ObjectEntry portal = object(157, 12, 10, 0);
-        List<ObjectEntry> order = ObjectRendering.orderObjects(Arrays.asList(music, usecode, launcher, portal), 0, null);
+        List<ObjectEntry> order = rendering.orderObjects(Arrays.asList(music, usecode, launcher, portal), 0, null);
         assertEquals(order.size(), 1);
         assertSame(order.get(0), portal);
     }
@@ -160,10 +153,10 @@ public class ObjectRenderingTest {
         List<ObjectEntry> gates = new ArrayList<>();
         for (int shape : new int[]{305, 776, 777}) {
             shape(shape, 1, 1, 5);
-            Constants.RECORDS.get(shape).tfa[1] = Shapes.hatchable;
+            records.get(shape).tfa[1] = Shapes.hatchable;
             gates.add(object(shape, 10 + gates.size(), 10, 0));
         }
-        assertEquals(ObjectRendering.orderObjects(gates, 0, null).size(), 3);
+        assertEquals(rendering.orderObjects(gates, 0, null).size(), 3);
     }
 
     @Test
@@ -175,17 +168,17 @@ public class ObjectRenderingTest {
         int pixel = 30 * back.frame.width + 20;
         back.frame.pixels.put(pixel, (byte) 7);
         List<ObjectEntry> drawn = Arrays.asList(back, front);
-        assertSame(ObjectRendering.pickObject(drawn, 59.5f, 53.5f, 0), back);
+        assertSame(rendering.pickObject(drawn, 59.5f, 53.5f, 0), back);
         front.frame.pixels.put(pixel, (byte) 0); // Black is opaque, too.
-        assertSame(ObjectRendering.pickObject(drawn, 59.5f, 53.5f, 0), front);
-        Constants.RECORDS.get(2).tfa[1] = 0x80;
-        assertSame(ObjectRendering.pickObject(drawn, 59.5f, 53.5f, 0), back);
-        assertNull(ObjectRendering.pickObject(drawn, 0, 0, 0));
+        assertSame(rendering.pickObject(drawn, 59.5f, 53.5f, 0), front);
+        records.get(2).tfa[1] = 0x80;
+        assertSame(rendering.pickObject(drawn, 59.5f, 53.5f, 0), back);
+        assertNull(rendering.pickObject(drawn, 0, 0, 0));
     }
 
     private void assertOrdered(ObjectEntry back, ObjectEntry front) {
         for (List<ObjectEntry> input : Arrays.asList(Arrays.asList(back, front), Arrays.asList(front, back))) {
-            List<ObjectEntry> order = ObjectRendering.orderObjects(input, 0, null);
+            List<ObjectEntry> order = rendering.orderObjects(input, 0, null);
             assertEquals(order.size(), 2);
             assertSame(order.get(0), back);
             assertSame(order.get(1), front);
@@ -202,26 +195,26 @@ public class ObjectRenderingTest {
         ObjectEntry upstairsItem = object(1, 10, 10, 6);
         roof.frame.pixels.put(0, (byte) 7);
         List<ObjectEntry> objects = Arrays.asList(roof, mountainFace, upstairsItem);
-        assertEquals(ObjectRendering.orderObjects(objects, 0, null).size(), 3, "Outside shows roofs and mountains");
-        List<ObjectEntry> cutaway = ObjectRendering.orderObjects(objects, 0, null, 5);
+        assertEquals(rendering.orderObjects(objects, 0, null).size(), 3, "Outside shows roofs and mountains");
+        List<ObjectEntry> cutaway = rendering.orderObjects(objects, 0, null, 5);
         assertEquals(cutaway.size(), 1);
         assertSame(cutaway.get(0), mountainFace, "Use base lift, not object height, for cutaways");
         int roofX = (10 + 1) * 8 - 1 - 5 * 4 - roof.frame.xleft;
         int roofY = (10 + 1) * 8 - 1 - 5 * 4 - roof.frame.yabove;
-        assertSame(ObjectRendering.pickObject(ObjectRendering.orderObjects(objects, 0, null), roofX, roofY, 0), roof);
-        assertNull(ObjectRendering.pickObject(cutaway, roofX, roofY, 0), "Hidden roofs must not intercept clicks");
+        assertSame(rendering.pickObject(rendering.orderObjects(objects, 0, null), roofX, roofY, 0), roof);
+        assertNull(rendering.pickObject(cutaway, roofX, roofY, 0), "Hidden roofs must not intercept clicks");
     }
 
     private void shape(int number, int xsize, int ysize, int zsize) {
-        Record record = new Record(number, 0, 0, new byte[0]);
+        ShapeRecord record = new ShapeRecord(number, 0, 0, new byte[0]);
         record.dims = new int[]{xsize, ysize, zsize};
         Frame frame = new Frame(0, 16, 48, 64, 8);
         frames.add(frame);
         record.frames = new Frame[]{frame};
-        while (Constants.RECORDS.size() <= number) {
-            Constants.RECORDS.add(null);
+        while (records.size() <= number) {
+            records.add(null);
         }
-        Constants.RECORDS.set(number, record);
+        records.set(number, record);
     }
 
     private ObjectEntry object(int shape, int x, int y, int z) {
@@ -231,7 +224,7 @@ public class ObjectRenderingTest {
         object.ty = y % 16;
         object.tz = z;
         object.currentChunk = new Chunk(x / 256, y / 256, x / 16 % 16, y / 16 % 16, 0, null);
-        object.frame = Constants.RECORDS.get(shape).frames[0];
+        object.frame = records.get(shape).frames[0];
         return object;
     }
 }

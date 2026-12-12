@@ -2,8 +2,8 @@ package ultima7;
 
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
-import ultima7.Constants.Frame;
-import ultima7.Constants.ObjectEntry;
+import ultima7.GameData.Frame;
+import ultima7.GameData.ObjectEntry;
 import static org.testng.Assert.*;
 
 public class PortcullisInteractionTest {

@@ -11,9 +11,9 @@ import java.util.Arrays;
 import java.util.List;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
-import ultima7.Constants.Frame;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.Frame;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 import static org.testng.Assert.*;
 
 public class NpcLoaderTest {
@@ -84,7 +84,7 @@ public class NpcLoaderTest {
 
     @Test public void unusedAndDeadSlotsKeepTheirIdsButDoNotAppearInTheWorld() {
         CollisionTestWorld world = new CollisionTestWorld();
-        Record person = world.shape(1, true, false, 1, 1, 4);
+        ShapeRecord person = world.shape(1, true, false, 1, 1, 4);
         person.frames = new Frame[]{new Frame(0, 1, 1)};
         try {
             ByteBuffer data = ByteBuffer.allocate(4 + 4 * 117).order(ByteOrder.LITTLE_ENDIAN);
@@ -109,7 +109,7 @@ public class NpcLoaderTest {
     }
 
     @Test public void reflectedPoseTransposesPixelsAndHotspotWithoutChangingTheSource() {
-        Record shape = new Record(1, 0, 0, new byte[0]);
+        ShapeRecord shape = new ShapeRecord(1, 0, 0, new byte[0]);
         Frame original = new Frame(0, -1, 3, 1, 0); // 3x2, with signed extents.
         shape.frames = new Frame[]{original};
         original.pixels.put(new byte[]{1, 2, 3, 4, 5, 6});
@@ -128,21 +128,19 @@ public class NpcLoaderTest {
     }
 
     @Test public void charactersKeepTheirSavedPoseEvenWhenTheShapeHasAnAnimation() {
-        List<Record> saved = new java.util.ArrayList<>(Constants.RECORDS);
         Frame first = new Frame(0, 1, 1), second = new Frame(1, 1, 1);
         try {
-            Record record = new Record(0, 0, 0, new byte[0]);
+            ShapeRecord record = new ShapeRecord(0, 0, 0, new byte[0]);
             record.frames = new Frame[]{first, second};
             record.anim = new Animation<>(1, new Array<>(new TextureRegion[]{new TextureRegion(), new TextureRegion()}), Animation.PlayMode.LOOP);
-            Constants.RECORDS.clear(); Constants.RECORDS.add(record);
+            ObjectRendering rendering = new ObjectRendering(java.util.Collections.singletonList(record));
             ObjectEntry actor = new ObjectEntry(); actor.frameIndex = 1;
             actor.npc = new NpcLoader.Npc(7, "Actor", 0, 0, 0, 0, 1, true, false, 0, 0);
-            assertSame(ObjectRendering.frameFor(actor, 0), second);
-            assertSame(ObjectRendering.frameFor(actor, 10), second);
+            assertSame(rendering.frameFor(actor, 0), second);
+            assertSame(rendering.frameFor(actor, 10), second);
             actor.npc = null;
-            assertSame(ObjectRendering.frameFor(actor, 0), first, "Ordinary scenery still animates");
+            assertSame(rendering.frameFor(actor, 0), first, "Ordinary scenery still animates");
         } finally {
-            Constants.RECORDS.clear(); Constants.RECORDS.addAll(saved);
             first.bi.dispose(); second.bi.dispose();
         }
     }

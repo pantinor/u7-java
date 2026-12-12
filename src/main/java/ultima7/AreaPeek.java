@@ -12,14 +12,13 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.Disposable;
-import ultima7.Constants.Region;
 
 final class AreaPeek implements Disposable {
 
     static final int KEY = Keys.P;
     static final int ZOOM_OUT = 4;
     private static final float REFRESH_SECONDS = 0.25f;
-    private final Region[][] map;
+    private final GameData game;
     private final int imageSize;
     private final float normalScale;
     private final OrthographicCamera camera = new OrthographicCamera();
@@ -27,14 +26,13 @@ final class AreaPeek implements Disposable {
     private U7MapRenderer renderer;
     private FrameBuffer buffer;
     private TextureRegion image;
-    private Texture pixel;
     private boolean visible;
     private boolean refresh;
     private float elapsed;
     private int lastX, lastY, lastLift;
 
-    AreaPeek(Region[][] map, int imageSize, float normalScale) {
-        this.map = map;
+    AreaPeek(GameData game, int imageSize, float normalScale) {
+        this.game = game;
         this.imageSize = imageSize;
         this.normalScale = normalScale;
     }
@@ -93,8 +91,7 @@ final class AreaPeek implements Disposable {
             buffer.getColorBufferTexture().setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
             image = new TextureRegion(buffer.getColorBufferTexture());
             image.flip(false, true);
-            pixel = Constants.getTexture(Color.WHITE, 1, 1);
-            renderer = new U7MapRenderer(map, normalScale / ZOOM_OUT);
+            renderer = new U7MapRenderer(game, normalScale / ZOOM_OUT);
         }
         elapsed += delta;
         if (refresh || elapsed >= REFRESH_SECONDS || lastX != x || lastY != y || lastLift != lift) {
@@ -143,7 +140,7 @@ final class AreaPeek implements Disposable {
 
     private void solid(Batch batch, float x, float y, float width, float height, float r, float g, float b, float a) {
         batch.setColor(r, g, b, a);
-        batch.draw(pixel, x, y, width, height);
+        batch.draw(game.whitePixel(), x, y, width, height);
     }
 
     @Override
@@ -154,9 +151,6 @@ final class AreaPeek implements Disposable {
         }
         if (buffer != null) {
             buffer.dispose();
-        }
-        if (pixel != null) {
-            pixel.dispose();
         }
     }
 }

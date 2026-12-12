@@ -634,7 +634,7 @@ final class Usecode {
                     return args[0] instanceof List ? ((List<?>) args[0]).size() : 0;
                 case 0x55: {
                     Object item = first(args[0]);
-                    scrollMode = item instanceof Constants.ObjectEntry && ((Constants.ObjectEntry) item).shapeIndex == 797;
+                    scrollMode = item instanceof GameData.ObjectEntry && ((GameData.ObjectEntry) item).shapeIndex == 797;
                     bookMode = true;
                     return 0;
                 }
@@ -714,7 +714,7 @@ final class Usecode {
         }
         a = first(a);
         b = first(b);
-        if (a instanceof Constants.ObjectEntry || b instanceof Constants.ObjectEntry) {
+        if (a instanceof GameData.ObjectEntry || b instanceof GameData.ObjectEntry) {
             return a == b;
         }
         return Objects.equals(a, b);

@@ -1,5 +1,6 @@
 package ultima7;
 
+import java.nio.file.Path;
 import com.badlogic.gdx.Files;
 import com.badlogic.gdx.Game;
 import com.badlogic.gdx.Gdx;
@@ -33,6 +34,8 @@ public class Ultima7 extends Game {
 
     }
 
+    private GameData game;
+
     @Override
     public void create() {
 
@@ -43,8 +46,8 @@ public class Ultima7 extends Game {
         SKIN = ASSETS.get("skin/uiskin.json", Skin.class);
 
         try {
-            Constants.init();
-            setScreen(new GameScreen());
+            game = GameDataLoader.load(Path.of(Constants.STATICDIR), Path.of(Constants.GAMEDATDIR));
+            setScreen(new GameScreen(game));
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -57,6 +60,7 @@ public class Ultima7 extends Game {
         if (getScreen() != null) {
             getScreen().dispose();
         }
+        if (game != null) game.dispose();
         ASSETS.dispose();
         SKIN = null;
     }

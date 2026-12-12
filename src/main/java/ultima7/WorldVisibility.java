@@ -5,9 +5,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import ultima7.Constants.Chunk;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.Chunk;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 
 /**
  * Player-relative cutaways and Black Gate dungeon blackness. Never changes
@@ -109,7 +109,7 @@ public final class WorldVisibility {
                     continue;
                 }
                 for (ObjectEntry object : owner.objects) {
-                    Record shape = world.record(object.shapeIndex);
+                    ShapeRecord shape = world.record(object.shapeIndex);
                     if (!Shapes.isDungeonCeiling(object.shapeIndex) || shape == null || !shape.isBuilding()
                             || object.tz <= 0) {
                         continue;

@@ -7,12 +7,10 @@ import com.badlogic.gdx.InputMultiplexer;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.Vector2;
-import java.nio.file.Paths;
 import java.nio.file.Files;
 import java.io.IOException;
 import com.badlogic.gdx.scenes.scene2d.Stage;
@@ -26,7 +24,7 @@ import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import ultima7.Constants.Direction;
-import ultima7.Constants.ObjectEntry;
+import ultima7.GameData.ObjectEntry;
 import static ultima7.Constants.MAP_TILE_HEIGHT;
 import static ultima7.Constants.TILE_DIM;
 import static ultima7.Ultima7.MAP_VIEWPORT_DIM;
@@ -35,7 +33,7 @@ public class GameScreen extends BaseScreen {
 
     private final U7MapRenderer renderer;
     private final Batch batch;
-    private final GameFrame frame = new GameFrame();
+    private final GameFrame frame;
     private final Label locationLabel = new Label("", Ultima7.SKIN, "hud");
     private final Label characterName = new Label("", Ultima7.SKIN, "hud");
     private final ConversationPanel conversation;
@@ -63,7 +61,6 @@ public class GameScreen extends BaseScreen {
 
     private final float unitScale = 2.0f;
 
-    Texture debugGridTexture = Constants.getTexture(Color.YELLOW, 1, 1);
 
     private static final int MAP_SCREEN_X = 32;
     private static final int MAP_SCREEN_Y = 80;
@@ -75,7 +72,8 @@ public class GameScreen extends BaseScreen {
     private final DoorInteraction doors;
     private final PortcullisInteraction portcullises;
     private final Moongates moongates;
-    private final AreaPeek peek = new AreaPeek(Constants.REGIONS, MAP_VIEWPORT_DIM, unitScale);
+    private final GameData game;
+    private final AreaPeek peek;
     private final Vector2 mouseUi = new Vector2();
     private final Vector2 mouseWorld = new Vector2();
     private ObjectEntry lastClickedWinch;
@@ -89,56 +87,48 @@ public class GameScreen extends BaseScreen {
     private String status = "";
     private float statusUntil;
 
-    public GameScreen() {
-        collision = new WorldCollision(Constants.REGIONS, Constants.RECORDS);
+    public GameScreen(GameData game) {
+        this.game = game;
+        frame = new GameFrame(game.whitePixel());
+        peek = new AreaPeek(game, MAP_VIEWPORT_DIM, unitScale);
+        collision = new WorldCollision(game.regions, game.records);
         avatar = findAvatar();
-        inventory = new Inventory(Constants.RECORDS, avatar);
-        int avatarHeight = Constants.RECORDS.get(avatar.shapeIndex).get3dHeight();
+        inventory = new Inventory(game.records, avatar);
+        int avatarHeight = game.records.get(avatar.shapeIndex).get3dHeight();
         movement = new PlayerMovement(collision, Math.max(1, avatarHeight), avatar);
         doors = new DoorInteraction(collision);
         portcullises = new PortcullisInteraction(collision);
+        byte[] flags;
         try {
-            itemNames = new ItemNames(Paths.get(Constants.STATICDIR, "TEXT.FLX"), Constants.RECORDS);
-            moongates = new Moongates(Constants.REGIONS, collision,
-                    Files.readAllBytes(Paths.get(Constants.GAMEDATDIR, "FLAGINIT")));
-            movementCursor = new MovementCursor(Paths.get(Constants.STATICDIR, "POINTERS.SHP"),
-                    Constants.palettes.get(Constants.PALETTE_DAY));
+            flags = Files.readAllBytes(game.gameDatDir.resolve("FLAGINIT"));
+            itemNames = new ItemNames(game.staticDir.resolve("TEXT.FLX"), game.records);
+            moongates = new Moongates(game.regions, collision, flags);
+            movementCursor = new MovementCursor(game.staticDir.resolve("POINTERS.SHP"),
+                    game.dayPalette());
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load walking cursors or moongate state", exception);
         }
         batch = new SpriteBatch();
 
         stage = new Stage(viewport);
-        locationLabel.setName("location-status");
-        locationLabel.setAlignment(Align.left);
-        locationLabel.setTouchable(Touchable.disabled);
-        stage.addActor(locationLabel);
-        conversationWorld = new ConversationWorld(Constants.REGIONS, inventory);
+        initializeLocationLabel();
+        conversationWorld = new ConversationWorld(game.regions, inventory);
         try {
             npcSimulation = new NpcSimulation(collision,
-                    NpcSchedules.load(Paths.get(Constants.STATICDIR, "SCHEDULE.DAT")), conversationWorld);
+                    NpcSchedules.load(game.staticDir.resolve("SCHEDULE.DAT")), conversationWorld);
         } catch (IOException | IllegalArgumentException exception) {
             throw new IllegalStateException("Unable to load original NPC schedules", exception);
         }
         try {
-            conversation = new ConversationPanel(Ultima7.SKIN, stage, Paths.get(Constants.STATICDIR),
-                    Files.readAllBytes(Paths.get(Constants.GAMEDATDIR, "FLAGINIT")), conversationWorld);
+            conversation = new ConversationPanel(game.dayPalette(), Ultima7.SKIN, stage, game.staticDir,
+                    flags, conversationWorld);
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load original conversations", exception);
         }
         stage.addActor(conversation);
         npcSimulation.pauseWhen(this::worldPaused);
         stage.addAction(npcSimulation);
-        characterName.setName("character-hover-name");
-        characterName.setTouchable(Touchable.disabled);
-        Label.LabelStyle hoverStyle = new Label.LabelStyle(characterName.getStyle());
-        hoverStyle.background = Ultima7.SKIN.newDrawable("default-round", new Color(0xfcf5bdff));
-        characterName.setStyle(hoverStyle);
-        characterName.setVisible(false);
-        stage.addActor(characterName);
-        dragPreview.setTouchable(Touchable.disabled);
-        dragPreview.setVisible(false);
-        stage.addActor(dragPreview);
+        initializeHoverAndDrag();
 
         camera = new OrthographicCamera(Ultima7.MAP_VIEWPORT_DIM, Ultima7.MAP_VIEWPORT_DIM);
 
@@ -146,7 +136,7 @@ public class GameScreen extends BaseScreen {
 
         mapStage = new Stage(mapViewPort);
 
-        renderer = new U7MapRenderer(Constants.REGIONS, unitScale);
+        renderer = new U7MapRenderer(game, unitScale);
 
         SequenceAction seq2 = Actions.action(SequenceAction.class);
         seq2.addAction(Actions.delay(PlayerMovement.STEP_SECONDS));
@@ -157,14 +147,34 @@ public class GameScreen extends BaseScreen {
 
     }
 
-    private static ObjectEntry findAvatar() {
-        for (Constants.Region[] row : Constants.REGIONS) {
-            for (Constants.Region region : row) {
+    private void initializeLocationLabel() {
+        locationLabel.setName("location-status");
+        locationLabel.setAlignment(Align.left);
+        locationLabel.setTouchable(Touchable.disabled);
+        stage.addActor(locationLabel);
+    }
+
+    private void initializeHoverAndDrag() {
+        characterName.setName("character-hover-name");
+        characterName.setTouchable(Touchable.disabled);
+        Label.LabelStyle hoverStyle = new Label.LabelStyle(characterName.getStyle());
+        hoverStyle.background = Ultima7.SKIN.newDrawable("default-round", new Color(0xfcf5bdff));
+        characterName.setStyle(hoverStyle);
+        characterName.setVisible(false);
+        stage.addActor(characterName);
+        dragPreview.setTouchable(Touchable.disabled);
+        dragPreview.setVisible(false);
+        stage.addActor(dragPreview);
+    }
+
+    private ObjectEntry findAvatar() {
+        for (GameData.Region[] row : game.regions) {
+            for (GameData.Region region : row) {
                 if (region == null) {
                     continue;
                 }
-                for (Constants.Chunk[] chunks : region.chunks) {
-                    for (Constants.Chunk chunk : chunks) {
+                for (GameData.Chunk[] chunks : region.chunks) {
+                    for (GameData.Chunk chunk : chunks) {
                         if (chunk == null) {
                             continue;
                         }
@@ -480,7 +490,7 @@ public class GameScreen extends BaseScreen {
         movementCursor.reset();
         useKeyHeld = false;
         lastClickedWinch = null;
-        goTo = new GoToDialog(Ultima7.SKIN, movement.getX(), movement.getY(), (x, y, lift) -> {
+        goTo = new GoToDialog(game, Ultima7.SKIN, movement.getX(), movement.getY(), (x, y, lift) -> {
             movement.clearInput();
             movement.setPosition(x, y, lift);
             moongates.arrived(x, y, lift);
@@ -517,7 +527,7 @@ public class GameScreen extends BaseScreen {
         lastClickedWinch = null;
         characterName.setVisible(false);
         try {
-            inventoryDialog = new InventoryDialog(Ultima7.SKIN, inventory, itemNames, new InventoryDialog.WorldActions() {
+            inventoryDialog = new InventoryDialog(game, Ultima7.SKIN, inventory, itemNames, new InventoryDialog.WorldActions() {
                 @Override
                 public String dropNear(ObjectEntry item) {
                     return dropInventoryNear(item);
@@ -530,7 +540,7 @@ public class GameScreen extends BaseScreen {
 
                 @Override
                 public void preview(ObjectEntry item, float x, float y) {
-                    Constants.Frame sprite = Constants.RECORDS.get(item.shapeIndex).frame(item.frameIndex);
+                    GameData.Frame sprite = game.records.get(item.shapeIndex).frame(item.frameIndex);
                     if (sprite == null || sprite.texture == null) {
                         return;
                     }
@@ -620,8 +630,8 @@ public class GameScreen extends BaseScreen {
         movement.clearInput();
         movementCursor.reset();
         try {
-            clothMap = new ClothMapView(Paths.get(Constants.STATICDIR, "SPRITES.VGA"), Ultima7.SKIN,
-                    Constants.palettes.get(Constants.PALETTE_DAY), movement.getX(), movement.getY(),
+            clothMap = new ClothMapView(game.staticDir.resolve("SPRITES.VGA"), Ultima7.SKIN,
+                    game.dayPalette(), movement.getX(), movement.getY(),
                     conversationWorld.hasPartyItem(650) && !renderer.isObserverInside());
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load the original cloth map", exception);
@@ -643,7 +653,7 @@ public class GameScreen extends BaseScreen {
             return true;
         }
         return container != null && container.currentChunk != null
-                && Math.max(Math.abs(ConversationWorld.x(container) - movement.getX()), Math.abs(ConversationWorld.y(container) - movement.getY())) <= 3
+                && Math.max(Math.abs(ActorMotion.x(container) - movement.getX()), Math.abs(ActorMotion.y(container) - movement.getY())) <= 3
                 && Math.abs(container.tz - movement.getLift()) <= 5;
     }
 
@@ -676,12 +686,12 @@ public class GameScreen extends BaseScreen {
     private void showReadingSession() {
         try {
             if (readingSession.waiting() == Usecode.Wait.SIGN) {
-                sign = new SignView(Paths.get(Constants.STATICDIR, "GUMPS.VGA"), Ultima7.SKIN, readingSession.sign(), this::dismissReading);
+                sign = new SignView(game.dayPalette(), game.staticDir.resolve("GUMPS.VGA"), Ultima7.SKIN, readingSession.sign(), this::dismissReading);
                 sign.fit(viewport.getWorldWidth(), viewport.getWorldHeight());
                 stage.addActor(sign);
                 return;
             }
-            reading = new ReadingView(Paths.get(Constants.STATICDIR, "GUMPS.VGA"), Ultima7.SKIN,
+            reading = new ReadingView(game.dayPalette(), game.staticDir.resolve("GUMPS.VGA"), Ultima7.SKIN,
                     readingSession.isScroll(), readingSession.bookText(), this::dismissReading);
         } catch (IOException exception) {
             readingSession = null;
@@ -867,7 +877,7 @@ public class GameScreen extends BaseScreen {
         if (dragCandidate != null && pointer == dragPointer) {
             float dx = mouseUi.x - dragStartX, dy = mouseUi.y - dragStartY;
             if (!dragging && dx * dx + dy * dy > 16) {
-                Constants.Frame sprite = Constants.RECORDS.get(dragCandidate.shapeIndex).frame(dragCandidate.frameIndex);
+                GameData.Frame sprite = game.records.get(dragCandidate.shapeIndex).frame(dragCandidate.frameIndex);
                 if (sprite == null || sprite.texture == null) {
                     cancelDrag();
                     return true;
@@ -960,9 +970,7 @@ public class GameScreen extends BaseScreen {
         movement.clearInput();
         movementCursor.dispose();
         renderer.dispose();
-        frame.dispose();
         batch.dispose();
-        debugGridTexture.dispose();
         mapStage.dispose();
         stage.dispose();
     }

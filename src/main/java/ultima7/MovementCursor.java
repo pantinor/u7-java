@@ -9,9 +9,9 @@ import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.Map;
 import ultima7.Constants.Direction;
-import ultima7.Constants.Frame;
-import ultima7.Constants.Palette;
-import ultima7.Constants.Record;
+import ultima7.GameData.Frame;
+import ultima7.GameData.Palette;
+import ultima7.GameData.ShapeRecord;
 
 /**
  * Original Ultima VII hand and eight short walking arrows from POINTERS.SHP.
@@ -24,7 +24,7 @@ final class MovementCursor implements com.badlogic.gdx.utils.Disposable {
 
     MovementCursor(Path file, Palette palette) throws IOException {
         byte[] bytes = Files.readAllBytes(file);
-        Record pointers = new Record(0, 0, bytes.length, bytes);
+        ShapeRecord pointers = new ShapeRecord(0, 0, bytes.length, bytes);
         pointers.decodeFrames();
         try {
             hand = create(pointers.frames[0], palette);

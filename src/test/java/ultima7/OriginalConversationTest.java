@@ -5,8 +5,8 @@ import java.nio.file.Path;
 import java.util.List;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 import static org.testng.Assert.*;
 
 public class OriginalConversationTest {
@@ -17,11 +17,11 @@ public class OriginalConversationTest {
         if (directory == null) throw new SkipException("Set ultima7.staticDir to test original Usecode");
         Path root = Path.of(directory);
         Usecode usecode = new Usecode(root.resolve("USECODE"));
-        List<Record> records = new java.util.ArrayList<>();
+        List<ShapeRecord> records = new java.util.ArrayList<>();
         byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));
         byte[] weights = Files.readAllBytes(root.resolve("WGTVOL.DAT"));
         for (int i = 0; i < tfa.length / 3; i++) {
-            Record record = new Record(i, 0, 0, new byte[0]); record.setShapeInfo(tfa); records.add(record);
+            ShapeRecord record = new ShapeRecord(i, 0, 0, new byte[0]); record.setShapeInfo(tfa); records.add(record);
             if (i * 2 < weights.length) record.weight = weights[i * 2] & 255;
         }
         List<NpcLoader.Npc> npcs = NpcLoader.loadInitial(root.resolve("INITGAME.DAT"), records);

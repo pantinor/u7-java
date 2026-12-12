@@ -12,9 +12,9 @@ import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import ultima7.Constants.Frame;
-import ultima7.Constants.Palette;
-import ultima7.Constants.Record;
+import ultima7.GameData.Frame;
+import ultima7.GameData.Palette;
+import ultima7.GameData.ShapeRecord;
 
 final class ClothMapView extends Group implements com.badlogic.gdx.utils.Disposable {
 
@@ -25,12 +25,12 @@ final class ClothMapView extends Group implements com.badlogic.gdx.utils.Disposa
     final int markerX, markerY;
 
     ClothMapView(Path sprites, Skin skin, Palette palette, int tileX, int tileY, boolean showLocation) throws IOException {
-        List<byte[]> entries = Constants.readFlex(ByteBuffer.wrap(Files.readAllBytes(sprites)).order(ByteOrder.LITTLE_ENDIAN));
+        List<byte[]> entries = GameDataLoader.readFlex(ByteBuffer.wrap(Files.readAllBytes(sprites)).order(ByteOrder.LITTLE_ENDIAN));
         if (entries.size() <= 22 || entries.get(22) == null) {
             throw new IOException("SPRITES.VGA has no cloth map");
         }
         byte[] data = entries.get(22);
-        Record map = new Record(22, 0, data.length, data);
+        ShapeRecord map = new ShapeRecord(22, 0, data.length, data);
         map.decodeFrames();
         if (map.frames.length == 0) {
             throw new IOException("The cloth map has no frames");

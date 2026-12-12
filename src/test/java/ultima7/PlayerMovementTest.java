@@ -3,14 +3,14 @@ package ultima7;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import org.testng.annotations.*;
 import ultima7.Constants.Direction;
-import ultima7.Constants.Frame;
-import ultima7.Constants.Record;
-import ultima7.Constants.ObjectEntry;
+import ultima7.GameData.Frame;
+import ultima7.GameData.ShapeRecord;
+import ultima7.GameData.ObjectEntry;
 import static org.testng.Assert.*;
 
 public class PlayerMovementTest {
     private CollisionTestWorld world;
-    private Record shape;
+    private ShapeRecord shape;
     private ObjectEntry avatar;
     private PlayerMovement movement;
 

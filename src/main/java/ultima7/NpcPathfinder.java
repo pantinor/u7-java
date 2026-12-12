@@ -7,10 +7,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
-import ultima7.Constants.Chunk;
+import ultima7.GameData.Chunk;
 import ultima7.Constants.Direction;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 
 final class NpcPathfinder {
 
@@ -120,7 +120,7 @@ final class NpcPathfinder {
                     continue;
                 }
                 for (ObjectEntry o : chunk.objects) {
-                    Record r = world.record(o.shapeIndex);
+                    ShapeRecord r = world.record(o.shapeIndex);
                     if (r == null || !r.isDoor() || DoorInteraction.pairedShape(o.shapeIndex) < 0 || o.frameIndex % 4 != 0
                             || Math.abs(lift - o.tz) > 1) {
                         continue;

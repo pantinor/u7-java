@@ -3,8 +3,8 @@ package ultima7;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import org.testng.annotations.Test;
-import ultima7.Constants.ObjectEntry;
-import ultima7.Constants.Record;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
 import static org.testng.Assert.*;
 
 public class EquipmentTest {
@@ -14,7 +14,7 @@ public class EquipmentTest {
         final Inventory inventory;
         Fixture(){
             world.shape(1,true,false,1,1,4);
-            for(int id=2;id<=8;id++){Record record=world.shape(id,false,false,1,1,1);record.weight=1;}
+            for(int id=2;id<=8;id++){ShapeRecord record=world.shape(id,false,false,1,1,1);record.weight=1;}
             world.records.get(2).readyType=9; // Torso.
             world.records.get(3).readyType=3; // Weapon hand.
             world.records.get(4).readyType=18; // Both hands.
@@ -105,7 +105,7 @@ public class EquipmentTest {
     @Test public void protectionTracksReadyingReplacementUnreadyingAndDropping(){
         Fixture f=new Fixture();
         f.world.records.get(2).armor=3;f.world.records.get(6).armor=1;f.world.records.get(5).armor=2;
-        Record better=f.world.shape(9,false,false,1,1,1);better.weight=1;better.readyType=9;better.armor=5;
+        ShapeRecord better=f.world.shape(9,false,false,1,1,1);better.weight=1;better.readyType=9;better.armor=5;
         ObjectEntry armour=f.item(2),helmet=f.item(6),shield=f.item(5),replacement=f.item(9);
         assertEquals(f.inventory.armorProtection(),0,"Carried armor gives no protection");
         assertNull(f.inventory.ready(armour,Equipment.Slot.TORSO));

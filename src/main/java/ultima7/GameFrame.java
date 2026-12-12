@@ -3,10 +3,9 @@ package ultima7;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.math.Rectangle;
 
-final class GameFrame implements Disposable {
+final class GameFrame {
 
     private static final int BORDER = 18;
     private static final int RIGHT_MARGIN = 14;
@@ -15,7 +14,11 @@ final class GameFrame implements Disposable {
     private static final Color OUTER_GOLD = new Color(0xeea000ff);
     private static final Color MIDDLE_GOLD = new Color(0xffd21aff);
     private static final Color INNER_GOLD = new Color(0xffe05aff);
-    private final Texture pixel = Constants.getTexture(Color.WHITE, 1, 1);
+    private final Texture pixel;
+
+    GameFrame(Texture pixel) {
+        this.pixel = pixel;
+    }
 
     static Rectangle panelBounds(float width, float height, int mapX, int mapY, int mapSize) {
         float x = mapX + mapSize + BORDER - 6;
@@ -67,10 +70,5 @@ final class GameFrame implements Disposable {
         }
         batch.setColor(color);
         batch.draw(pixel, x, y, width, height);
-    }
-
-    @Override
-    public void dispose() {
-        pixel.dispose();
     }
 }
