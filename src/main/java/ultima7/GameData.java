@@ -644,6 +644,7 @@ public final class GameData implements Disposable {
         public NpcLoader.Npc npc;
         public boolean fixed;
         public ObjectEntry owner;
+        boolean hidden;
         public int inventorySlot = -1;
         public final List<ObjectEntry> contents = new ArrayList<>();
         public Frame frame;

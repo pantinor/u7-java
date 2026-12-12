@@ -27,7 +27,7 @@ final class NpcSimulation extends Action {
         final Random random;
         int type, ax, ay, az, gx, gy, gz, tolerance, pathIndex, retries, phase, patrol, patrolDirection = 1;
         int followX, followY, followZ;
-        boolean active, travel, walking;
+        boolean active, travel, walking, talked;
         double due;
         NpcSchedules.Entry daily;
         NpcPathfinder search;
@@ -156,6 +156,7 @@ final class NpcSimulation extends Action {
                 enqueue(s, s.path == null ? partyFollowing(s) ? .2 : 1 + s.random.nextDouble() : 0);
             }
         }
+        usecode.updateScripts(seconds, gameMinutes() / 60 % 24);
         return false; // Remain installed as a single persistent Scene2D action.
     }
 
@@ -177,6 +178,7 @@ final class NpcSimulation extends Action {
             return;
         }
         cancel(s);
+        s.talked = false;
         s.type = type;
         s.travel = false;
         s.ax = ActorMotion.x(actor);
@@ -217,6 +219,7 @@ final class NpcSimulation extends Action {
     }
 
     private void applyDaily(State s) {
+        s.talked = false;
         s.type = s.daily.type;
         s.ax = s.daily.x;
         s.ay = s.daily.y;
@@ -284,7 +287,7 @@ final class NpcSimulation extends Action {
     }
 
     private void update(State s) {
-        if (usecode.cannotAct(s.actor, s.type == SLEEP)) {
+        if (usecode.scripted(s.actor) || usecode.cannotAct(s.actor, s.type == SLEEP)) {
             enqueue(s, 1);
             return;
         }
@@ -457,6 +460,10 @@ final class NpcSimulation extends Action {
                     length > 40 ? ActorMotion.y(s.actor) + dy * 40 / length : ActorMotion.y(avatar), avatar.tz, tolerance);
         } else {
             s.motion.face(ActorMotion.x(avatar), ActorMotion.y(avatar));
+            if (s.type == 3 && !s.talked && Math.abs(s.actor.tz - avatar.tz) <= 1) {
+                s.talked = true;
+                usecode.trigger(s.actor, Usecode.DOUBLE_CLICK);
+            }
             enqueue(s, party ? PlayerMovement.STEP_SECONDS : .5);
         }
     }

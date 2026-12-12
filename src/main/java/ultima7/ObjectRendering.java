@@ -28,7 +28,7 @@ final class ObjectRendering {
         List<OrderingInfo> infos = new ArrayList<>();
         Set<ObjectEntry> unique = Collections.newSetFromMap(new IdentityHashMap<>());
         for (ObjectEntry object : objects) {
-            if (!unique.add(object) || Shapes.isEditorMarker(object.shapeIndex) || object.tz >= cutoffLift) {
+            if (!unique.add(object) || object.hidden || Shapes.isEditorMarker(object.shapeIndex) || object.tz >= cutoffLift) {
                 continue;
             }
             ShapeRecord record = records.get(object.shapeIndex);

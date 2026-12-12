@@ -1,0 +1,94 @@
+package ultima7;
+
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Random;
+import ultima7.GameData.Chunk;
+import ultima7.GameData.EggData;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
+import static ultima7.ActorMotion.x;
+import static ultima7.ActorMotion.y;
+
+/** Detect crossings into Black Gate Usecode eggs, including the first world update. */
+final class EggActivation {
+    private static final int USECODE = 5, NIGHT = 0x80, ONCE = 0x100, HATCHED = 0x200, RESET = 0x8000;
+    private final WorldCollision map;
+    private final UsecodeScheduler scripts;
+    private final Map<ObjectEntry, Position> previous = new IdentityHashMap<>();
+    private final Random random = new Random();
+
+    private static final class Position {
+        int x = -100, y = -100, lift = -1;
+    }
+
+    EggActivation(WorldCollision map, UsecodeScheduler scripts) {
+        this.map = map;
+        this.scripts = scripts;
+    }
+
+    void update(ObjectEntry actor, boolean avatar, int hour) {
+        Position old = previous.computeIfAbsent(actor, ignored -> new Position());
+        int tx = x(actor), ty = y(actor);
+        if (old.x == tx && old.y == ty && old.lift == actor.tz) return;
+        // Cached eggs span 64 tiles. The largest ordinary radius is 31 plus an exit ring.
+        for (int cy = Math.max(0, ty - 32) / 16; cy <= (ty + 32) / 16; cy++) {
+            for (int cx = Math.max(0, tx - 32) / 16; cx <= (tx + 32) / 16; cx++) {
+                Chunk chunk = map.chunkAt(cx, cy);
+                if (chunk == null) continue;
+                for (ObjectEntry egg : chunk.objects) {
+                    EggData data = egg.egg;
+                    if (data == null || data.type() != USECODE || data.probability <= 0
+                            || egg.shapeIndex == 776 || egg.shapeIndex == 777) continue; // Moongates owns these.
+                    int word = data.typeWord;
+                    if ((word & HATCHED) != 0 && ((word & RESET) == 0 || (word & ONCE) != 0)) continue;
+                    if ((word & NIGHT) != 0 && hour >= 5 && hour < 21) continue;
+                    if (crossed(egg, actor, avatar, old)) {
+                        egg.egg = new EggData(word | HATCHED, data.probability, data.data1, data.data2);
+                        if (random.nextInt(100) < data.probability) {
+                            scripts.enqueue(egg, data.data2, Usecode.EGG_PROXIMITY);
+                        }
+                    }
+                }
+            }
+        }
+        old.x = tx;
+        old.y = ty;
+        old.lift = actor.tz;
+    }
+
+    private boolean crossed(ObjectEntry egg, ObjectEntry actor, boolean avatar, Position old) {
+        int dx = x(actor) - x(egg), dy = y(actor) - y(egg);
+        int ox = old.x - x(egg), oy = old.y - y(egg);
+        int now = Math.max(Math.abs(dx), Math.abs(dy));
+        int before = Math.max(Math.abs(ox), Math.abs(oy));
+        int radius = (egg.egg.typeWord >>> 10) & 31;
+        int criteria = egg.egg.criteria();
+        switch (criteria) {
+            case 0:
+                return avatar && cached(dx, dy) && !cached(ox, oy);
+            case 1:
+            case 2:
+                return (avatar || criteria == 1) && Math.abs(actor.tz - egg.tz) < 2 && now <= radius
+                        && (before > radius || Math.abs(old.lift - egg.tz) >= 2);
+            case 3:
+                return avatar && before <= radius && now == radius + 1;
+            case 4:
+            case 5:
+                if ((!avatar && criteria == 4) || actor.tz != egg.tz) return false;
+                ShapeRecord shape = map.record(egg.shapeIndex);
+                int w = shape.get3dXtiles(egg.frameIndex), h = shape.get3dYtiles(egg.frameIndex);
+                return onPad(dx, dy, w, h) && (old.lift != egg.tz || !onPad(ox, oy, w, h));
+            default:
+                return false; // Object placement and explicit activation are not walking triggers.
+        }
+    }
+
+    private static boolean cached(int dx, int dy) {
+        return dx >= -32 && dx < 32 && dy >= -32 && dy < 32;
+    }
+
+    private static boolean onPad(int dx, int dy, int w, int h) {
+        return dx <= 0 && dx > -w && dy <= 0 && dy > -h;
+    }
+}

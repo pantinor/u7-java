@@ -68,6 +68,7 @@ public class ConstantsTest {
                         .anyMatch(item -> item.egg != null && item.egg.data2 == 0x401),
                         "New games include the Trinsic opening trigger");
                 assertNotNull(game.dayPalette());
+                checkOpening(game);
                 checkPartyInventory(game);
                 Chunk last = game.regions[11][11].chunks[15][15];
                 ByteBuffer map = ByteBuffer.wrap(java.nio.file.Files.readAllBytes(root.resolve("U7MAP")))
@@ -162,6 +163,49 @@ public class ConstantsTest {
             Gdx.app = app;
             Gdx.input = input;
         }
+    }
+
+    private void checkOpening(GameData game) throws Exception {
+        ConversationWorld world = new ConversationWorld(game.regions, game.records);
+        WorldCollision map = new WorldCollision(game.regions, game.records);
+        NpcSimulation sim = new NpcSimulation(map, NpcSchedules.load(game.staticDir.resolve("SCHEDULE.DAT")), world);
+        ObjectEntry avatar = world.actor(-356), mayor = world.actor(-12);
+        List<String> speech = new java.util.ArrayList<>();
+        ObjectEntry[] speaker = new ObjectEntry[1];
+        Usecode.Session[] pending = new Usecode.Session[1];
+        new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")),
+                game.flags, world, map, (caller, session) -> {
+                    speaker[0] = caller;
+                    pending[0] = session;
+                }, speech::add);
+        sim.pauseWhen(() -> pending[0] != null);
+        assertTrue(avatar.hidden);
+        int start = ActorMotion.x(mayor);
+        boolean approaching = false;
+        for (int n = 0; n < 650; n++) {
+            sim.act(.1f);
+            approaching |= sim.scheduleType(mayor) == 3;
+            Usecode.Session session = pending[0];
+            if (session == null) continue;
+            int time = sim.gameMinutes();
+            for (int i = 0; i < 60; i++) sim.act(.1f);
+            assertEquals(sim.gameMinutes(), time);
+            for (int i = 0; i < 60 && session.waiting() == Usecode.Wait.TEXT; i++) session.advance();
+            if (session.waiting() == Usecode.Wait.CHOICE) break;
+            assertEquals(session.waiting(), Usecode.Wait.DONE, session.error());
+            pending[0] = null;
+        }
+        assertTrue(speech.stream().anyMatch(line -> line.startsWith("Iolo:")), speech.toString());
+        assertTrue(speech.stream().anyMatch(line -> line.startsWith("Petre:")), speech.toString());
+        assertFalse(avatar.hidden);
+        assertEquals(game.flags[0x3b], 1);
+        assertTrue(world.isParty(world.actor(-1)));
+        assertTrue(approaching && ActorMotion.x(mayor) > start);
+        assertEquals(game.flags[76], 1);
+        assertNotNull(pending[0]);
+        assertSame(speaker[0], mayor);
+        assertEquals(pending[0].choices().size(), 2);
+        assertTrue(pending[0].choices().containsAll(List.of("Yes", "No")));
     }
 
     private void checkPartyInventory(GameData game) throws Exception {

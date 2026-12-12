@@ -18,6 +18,8 @@ import java.util.Objects;
 
 final class Usecode {
 
+    static final int NPC_PROXIMITY = 0, DOUBLE_CLICK = 1, INTERNAL = 2, EGG_PROXIMITY = 3;
+
     interface World {
 
         Object intrinsic(int id, Object[] args, Object caller);
@@ -82,7 +84,11 @@ final class Usecode {
     }
 
     Session start(int function, Object caller, byte[] flags, World world) {
-        return new Session(function, caller, flags, world);
+        return start(function, caller, DOUBLE_CLICK, flags, world);
+    }
+
+    Session start(int function, Object caller, int event, byte[] flags, World world) {
+        return new Session(function, caller, event, flags, world);
     }
 
     final class Session {
@@ -109,12 +115,12 @@ final class Usecode {
         private final StringBuilder bookText = new StringBuilder();
         private SignText sign;
 
-        Session(int function, Object caller, byte[] flags, World world) {
+        Session(int function, Object caller, int event, byte[] flags, World world) {
             this.world = world;
             this.flags = flags;
             speaker = caller;
             try {
-                call(function, caller, 1);
+                call(function, caller, event);
                 run();
             } catch (RuntimeException ex) {
                 fail(ex);

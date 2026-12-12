@@ -26,6 +26,28 @@ final class ConversationWorld implements Usecode.World {
     private final Inventory inventory;
     private ObjectEntry lastCreated;
     private NpcSimulation simulation;
+    private UsecodeScheduler scripts;
+
+    void bindScripts(UsecodeScheduler scripts) {
+        this.scripts = scripts;
+    }
+
+    void updateScripts(double seconds, int hour) {
+        if (scripts != null) scripts.update(seconds, hour);
+    }
+
+    boolean scripted(ObjectEntry actor) {
+        return scripts != null && scripts.controls(actor);
+    }
+
+    void trigger(ObjectEntry actor, int event) {
+        if (scripts != null) scripts.enqueue(actor, scripts.functionFor(actor), event);
+    }
+
+    void remove(ObjectEntry object) {
+        Inventory.detach(object);
+        objects.removeIf(entry -> entry == object);
+    }
 
     ConversationWorld(GameData.Region[][] regions, List<GameData.ShapeRecord> records) {
         this(regions, records, null);
@@ -147,8 +169,17 @@ final class ConversationWorld implements Usecode.World {
         switch (id) {
             case 0x00:
                 return integer(args[0]) <= 0 ? 0 : 1 + random.nextInt(integer(args[0]));
+            case 0x01:
+            case 0x02:
+                if (scripts == null) throw new IllegalStateException("No Usecode scheduler");
+                return bool(scripts.schedule(object, list(args[1]), id == 1 ? 1 : integer(args[2])));
+            case 0x5c:
+                if (scripts != null) scripts.halt(object);
+                return 0;
+            case 0x70: // Unused Black Gate intrinsic.
+                return 0;
             case 0x0e: {
-                List<Object> candidates = nearby(object, value, integer(args[2]));
+                List<Object> candidates = nearby(object, value, integer(args[2]), false);
                 final ObjectEntry center = object;
                 candidates.sort(java.util.Comparator.comparingInt(v -> Math.max(Math.abs(x((ObjectEntry) v) - x(center)), Math.abs(y((ObjectEntry) v) - y(center)))));
                 return candidates.isEmpty() ? 0 : candidates.get(0);
@@ -244,7 +275,13 @@ final class ConversationWorld implements Usecode.World {
                 lastCreated = object;
                 return object;
             case 0x26:
-                throw new UnsupportedOperationException("Placing newly created objects on the map is not implemented yet");
+                if (lastCreated == null || scripts == null) return 0;
+                List<Object> tile = list(args[0]);
+                if (tile.size() < 2 || !scripts.place(lastCreated, integer(tile.get(0)), integer(tile.get(1)),
+                        tile.size() > 2 ? integer(tile.get(2)) : 0)) return 0;
+                if (objects.stream().noneMatch(entry -> entry == lastCreated)) objects.add(lastCreated);
+                lastCreated = null;
+                return 1;
             case 0x36:
                 return bool(inventory.transfer(lastCreated, object));
             case 0x27:
@@ -267,7 +304,7 @@ final class ConversationWorld implements Usecode.World {
             case 0x31:
                 return bool(object != null && object.npc != null);
             case 0x35:
-                return nearby(object, value, integer(args[2]));
+                return nearby(object, value, integer(args[2]), args.length > 3 && (integer(args[3]) & 8) != 0);
             case 0x37:
                 return bool(object != null && object.npc != null && object.npc.dead);
             case 0x38:
@@ -284,6 +321,11 @@ final class ConversationWorld implements Usecode.World {
                 if (object != null) {
                     alignments.put(object, value);
                 }
+                return 0;
+            case 0x40:
+                if (scripts != null && object != null) scripts.say(object, string(args[1]));
+                return 0;
+            case 0x59: // Earthquake presentation.
                 return 0;
             case 0x42:
                 return object == null ? 0 : object.tz;
@@ -315,7 +357,7 @@ final class ConversationWorld implements Usecode.World {
                 return object == null ? 0 : object.owner;
             case 0x6f:
                 if (object != null) {
-                    Inventory.detach(object);
+                    remove(object);
                 }
                 return bool(object != null);
             case 0x88:
@@ -333,10 +375,11 @@ final class ConversationWorld implements Usecode.World {
         }
     }
 
-    private void setFlag(ObjectEntry object, int bit, boolean on) {
+    void setFlag(ObjectEntry object, int bit, boolean on) {
         if (bit < 0 || bit > 63) {
             throw new IllegalArgumentException("Invalid item flag");
         }
+        if (bit == 16 && object == avatar) object.hidden = on;
         long old = flags.getOrDefault(object, 0L);
         flags.put(object, on ? old | 1L << bit : old & ~(1L << bit));
         if (simulation != null && bit == 6 && ((old & 1L << bit) != 0) != on) {
@@ -365,10 +408,11 @@ final class ConversationWorld implements Usecode.World {
         return result;
     }
 
-    private List<Object> nearby(ObjectEntry center, int shape, int distance) {
+    private List<Object> nearby(ObjectEntry center, int shape, int distance, boolean actorsOnly) {
         List<Object> result = new ArrayList<>();
         if (center != null) {
-            for (ObjectEntry candidate : objects) {
+            for (ObjectEntry candidate : actorsOnly ? actors.values() : objects) {
+                if (actorsOnly && isDead(candidate)) continue;
                 if (candidate.owner == null && candidate.currentChunk != null && (shape < 0 || candidate.shapeIndex == shape) && candidate != center
                         && Math.abs(x(candidate) - x(center)) <= distance && Math.abs(y(candidate) - y(center)) <= distance) {
                     result.add(candidate);

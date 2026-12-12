@@ -33,9 +33,8 @@ final class ConversationPanel extends Table implements Disposable {
 
     private final Skin skin;
     private final Stage stage;
-    private final Usecode code;
+    private final UsecodeScheduler scripts;
     private final ConversationWorld world;
-    private final byte[] flags;
     private final Table messages = new Table(), controls = new Table();
     private final ScrollPane transcript, topics;
     private final Label state;
@@ -45,17 +44,17 @@ final class ConversationPanel extends Table implements Disposable {
     private final List<byte[]> faces;
     private final Map<Integer, Texture> portraits = new HashMap<>();
     private Usecode.Session session;
+    private boolean automatic;
     private boolean open;
     private TextField number;
     private ObjectEntry target;
     private boolean scrollToLatest;
 
-    ConversationPanel(GameData.Palette palette, Skin skin, Stage stage, Path staticDir, byte[] flags, ConversationWorld world) throws IOException {
+    ConversationPanel(GameData.Palette palette, Skin skin, Stage stage, Path staticDir, UsecodeScheduler scripts, ConversationWorld world) throws IOException {
         this.skin = skin;
         this.stage = stage;
-        this.flags = flags;
+        this.scripts = scripts;
         this.world = world;
-        code = new Usecode(staticDir.resolve("USECODE"));
         this.palette = palette;
         faces = GameDataLoader.readFlex(ByteBuffer.wrap(Files.readAllBytes(staticDir.resolve("FACES.VGA"))).order(ByteOrder.LITTLE_ENDIAN));
         setName("conversation-panel");
@@ -90,29 +89,30 @@ final class ConversationPanel extends Table implements Disposable {
         return open;
     }
 
-    Usecode.Session readItem(ObjectEntry item) {
-        return code.hasFunction(item.shapeIndex) ? code.start(item.shapeIndex, item, flags, world) : null;
-    }
-
     void start(ObjectEntry actor) {
         if (open && target == actor && session != null
                 && session.waiting() != Usecode.Wait.DONE && session.waiting() != Usecode.Wait.ERROR) {
             return;
         }
+        present(actor, scripts.interact(actor), false);
+    }
+
+    boolean pendingText() {
+        return automatic && session != null && session.waiting() == Usecode.Wait.TEXT;
+    }
+
+    void present(ObjectEntry actor, Usecode.Session session, boolean automatic) {
+        this.automatic = automatic;
         target = actor;
         number = null;
         open = true;
-        int function = actor.npc.usecode;
-        // Type-2 actors can use their shape function (e.g. guards).
-        if (function < 0) {
-            function = actor.shapeIndex;
-        }
-        session = code.hasFunction(function) ? code.start(function, actor, flags, world) : null;
+        this.session = session;
         refresh();
     }
 
     void close() {
         open = false;
+        automatic = false;
         session = null;
         target = null;
         number = null;
@@ -159,7 +159,7 @@ final class ConversationPanel extends Table implements Disposable {
         if (!open) {
             return false;
         }
-        if (key == Keys.ESCAPE) {
+        if (key == Keys.ESCAPE && !pendingText()) {
             close();
             return true;
         }
@@ -232,11 +232,15 @@ final class ConversationPanel extends Table implements Disposable {
     }
 
     private void refresh() {
+        if (automatic && session.waiting() == Usecode.Wait.DONE) {
+            close();
+            return;
+        }
         messages.clearChildren();
         controls.clearChildren();
         portrait.setDrawable(null);
         state.setText("");
-        close.setVisible(open);
+        close.setVisible(open && !pendingText());
         if (open && session == null) {
             message("This character has no conversation script.");
         } else if (open) {

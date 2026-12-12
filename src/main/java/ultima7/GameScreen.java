@@ -40,6 +40,7 @@ public class GameScreen extends BaseScreen {
     private final Label locationLabel = new Label("", Ultima7.SKIN, "hud");
     private final Label characterName = new Label("", Ultima7.SKIN, "hud");
     private final ConversationPanel conversation;
+    private final UsecodeScheduler scripts;
     private final ConversationWorld conversationWorld;
     private final NpcSimulation npcSimulation;
     private boolean worldSuspended;
@@ -123,8 +124,10 @@ public class GameScreen extends BaseScreen {
             throw new IllegalStateException("Unable to load original NPC schedules", exception);
         }
         try {
+            scripts = new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")), game.flags,
+                    conversationWorld, collision, this::presentScript, this::log);
             conversation = new ConversationPanel(game.dayPalette(), Ultima7.SKIN, stage, game.staticDir,
-                    game.flags, conversationWorld);
+                    scripts, conversationWorld);
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load original conversations", exception);
         }
@@ -151,6 +154,16 @@ public class GameScreen extends BaseScreen {
 
     }
 
+    private void presentScript(ObjectEntry caller, Usecode.Session session) {
+        movement.clearInput();
+        movementCursor.reset();
+        conversation.present(caller, session, true);
+    }
+
+    private boolean scriptControlsAvatar() {
+        return avatar.hidden || scripts.controls(avatar);
+    }
+
     private void addMapButton(String name, int shape, int left, Runnable action) {
         Button button = new Button(Ultima7.SKIN, "blue");
         button.setName(name);
@@ -161,7 +174,7 @@ public class GameScreen extends BaseScreen {
         button.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
-                if (!worldPaused()) action.run();
+                if (!worldPaused() && !scriptControlsAvatar()) action.run();
             }
         });
         stage.addActor(button);
@@ -242,7 +255,6 @@ public class GameScreen extends BaseScreen {
         cancelDrag();
         dismissInventory();
         inventoryKeyHeld = false;
-        conversation.close();
         dismissGoTo();
         goToKeyHeld = false;
         peek.dismiss();
@@ -324,6 +336,11 @@ public class GameScreen extends BaseScreen {
             log(PortcullisInteraction.Result.BLOCKED.message);
         }
         stage.act(delta);
+        if (movement.getX() != ActorMotion.x(avatar) || movement.getY() != ActorMotion.y(avatar)
+                || movement.getLift() != avatar.tz) {
+            movement.syncFromScript();
+            updateMapPixelCoords();
+        }
         // Keep the Avatar's walking tile at the same map position at any window size.
         camera.position.set(
                 newMapPixelCoords.x + camera.viewportWidth / 2 - POINTER_X,
@@ -410,6 +427,8 @@ public class GameScreen extends BaseScreen {
             }
             return false; // Let the modal stage handle typing, Tab, and field cursor keys.
         }
+        if (conversation.pendingText()) return conversation.keyDown(keycode);
+        if (scriptControlsAvatar() && !conversation.isOpen()) return true;
         if (keycode == Keys.I) {
             if (!inventoryKeyHeld) {
                 inventoryKeyHeld = true;
@@ -685,7 +704,7 @@ public class GameScreen extends BaseScreen {
         movement.clearInput();
         movementCursor.reset();
         characterName.setVisible(false);
-        readingSession = conversation.readItem(item);
+        readingSession = scripts.interact(item);
         // Some item scripts first emit a short message before entering book mode.
         for (int n = 0; readingSession != null && readingSession.waiting() == Usecode.Wait.TEXT && n < 32; n++) {
             readingSession.advance();
@@ -758,7 +777,7 @@ public class GameScreen extends BaseScreen {
     private void updateMouseAim(int screenX, int screenY) {
         mouseUi.set(screenX, screenY);
         viewport.unproject(mouseUi);
-        mouseInMap = goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
+        mouseInMap = !scriptControlsAvatar() && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
                 && mouseUi.y >= MAP_SCREEN_Y && mouseUi.y < MAP_SCREEN_Y + MAP_VIEWPORT_DIM;
         if (mouseInMap) {
             // Aim from the center of the Avatar's bottom-right hotspot pixel (its feet).
@@ -813,6 +832,7 @@ public class GameScreen extends BaseScreen {
             dismissClothMap();
             return true;
         }
+        if (scriptControlsAvatar() && !conversation.isOpen()) return true;
         if (goTo != null || inventoryDialog != null) {
             return false;
         }
@@ -820,6 +840,7 @@ public class GameScreen extends BaseScreen {
             return true;
         }
         updateMouseAim(screenX, screenY);
+        if (conversation.pendingText()) return mouseInMap;
         ObjectEntry clicked = button == Buttons.LEFT && mouseInMap ? objectAt(screenX, screenY) : null;
         if (clicked != null && clicked.npc != null && clicked.npc.id != 0) {
             cancelDrag();
@@ -1004,7 +1025,7 @@ public class GameScreen extends BaseScreen {
 
         @Override
         public void run() {
-            if (!worldPaused() && movement.step()) {
+            if (!worldPaused() && !scriptControlsAvatar() && movement.step()) {
                 updateMapPixelCoords();
                 finishTurn(movement.getX(), movement.getY());
             }

@@ -176,6 +176,14 @@ public final class PlayerMovement {
         actor.frame = collision.record(actor.shapeIndex).frame(actor.frameIndex);
     }
 
+    void syncFromScript() {
+        x = ActorMotion.x(actor);
+        y = ActorMotion.y(actor);
+        lift = actor.tz;
+        facingFrame = actor.frameIndex & 48;
+        walkPose = 0;
+    }
+
     public int getX() {
         return x;
     }

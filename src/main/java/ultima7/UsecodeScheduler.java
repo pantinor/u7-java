@@ -1,0 +1,262 @@
+package ultima7;
+
+import java.util.ArrayDeque;
+import java.util.Comparator;
+import java.util.List;
+import java.util.PriorityQueue;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import ultima7.Constants.Direction;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
+import static ultima7.ActorMotion.x;
+import static ultima7.ActorMotion.y;
+import static ultima7.Usecode.integer;
+
+/** World events and timed Usecode arrays share the simulation's unpaused clock. */
+final class UsecodeScheduler {
+    private static final double TICK = .1;
+    private static final int MAX_EVENTS = 64, MAX_COMMANDS = 256;
+    private final Usecode code;
+    private final byte[] flags;
+    private final ConversationWorld world;
+    private final WorldCollision map;
+    private final EggActivation eggs;
+    private final ObjectEntry avatar;
+    private final List<ObjectEntry> actors;
+    private final ArrayDeque<Event> events = new ArrayDeque<>();
+    private final PriorityQueue<Script> scripts = new PriorityQueue<>(Comparator
+            .comparingDouble((Script s) -> s.due).thenComparingLong(s -> s.order));
+    private long sequence;
+    private double now, nextProximity = 10;
+    private int proximityIndex;
+    private Script running;
+    private final BiConsumer<ObjectEntry, Usecode.Session> present;
+    private final Consumer<String> output;
+
+    private static final class Event {
+        final ObjectEntry caller;
+        final int function, event;
+        Event(ObjectEntry caller, int function, int event) {
+            this.caller = caller;
+            this.function = function;
+            this.event = event;
+        }
+    }
+
+    private final class Script {
+        final ActorMotion motion;
+        final List<Object> commands;
+        final long order = sequence++;
+        int ip;
+        boolean protectedScript, cancelled;
+        double due;
+
+        Script(ObjectEntry target, List<Object> commands, int ticks) {
+            motion = new ActorMotion(map, target);
+            this.commands = new java.util.ArrayList<>(commands);
+            due = now + Math.max(1, ticks) * TICK;
+            protectedScript = integer(commands.get(0)) == 0x23;
+        }
+
+        int next() {
+            return integer(commands.get(ip++));
+        }
+
+        void repeat(int op) {
+            int start = ip - 1;
+            int offset = next(), count = next();
+            if (count > 0) {
+                if (count != 255) commands.set(start + 2, count - 1);
+                ip = Math.max(0, start + offset);
+            } else if (op == 0x0c) {
+                commands.set(start + 2, next());
+            }
+        }
+
+        void run() {
+            ObjectEntry target = motion.actor;
+            due = now + TICK;
+            for (int budget = MAX_COMMANDS; budget > 0 && ip < commands.size(); budget--) {
+                int op = next();
+                switch (op) {
+                    case 0x01: continue; // Continue in the same tick.
+                    case 0x00: case 0x02: case 0x21: break;
+                    case 0x0a: ip = 0; break;
+                    case 0x0b: case 0x0c: repeat(op); continue;
+                    case 0x23: protectedScript = true; continue;
+                    case 0x24: case 0x2b:
+                        boolean near = distance(target) <= next();
+                        if (near == (op == 0x24)) ip -= 2;
+                        break;
+                    case 0x27: case 0x28: case 0x29:
+                        double unit = op == 0x27 ? TICK : NpcSimulation.GAME_MINUTE_SECONDS * (op == 0x29 ? 60 : 1);
+                        due = now + Math.max(1, next()) * unit;
+                        break;
+                    case 0x2c: continue; // Finish-on-removal marker.
+                    case 0x2d:
+                        if (target.npc == null) world.remove(target);
+                        cancelled = true;
+                        return;
+                    case 0x38: case 0x39:
+                        motion.move(x(target), y(target), Math.max(0, Math.min(15, target.tz + (op == 0x38 ? -1 : 1))));
+                        break;
+                    case 0x46: motion.frame(next()); break;
+                    case 0x48:
+                        if (target.egg != null) enqueue(target, target.egg.data2, Usecode.EGG_PROXIMITY);
+                        break;
+                    case 0x4d: case 0x4e: case 0x4f: case 0x50:
+                        int count = map.record(target.shapeIndex).frames.length;
+                        if (count > 0) {
+                            int index = target.frameIndex + (op <= 0x4e ? 1 : -1);
+                            motion.frame(op == 0x4e || op == 0x50 ? Math.floorMod(index, count)
+                                    : Math.max(0, Math.min(count - 1, index)));
+                        }
+                        break;
+                    case 0x52:
+                        say(target, String.valueOf(commands.get(ip++)));
+                        break;
+                    case 0x53:
+                        int dir = next();
+                        step(motion, dir, next());
+                        break;
+                    case 0x54: case 0x56: case 0x58: case 0x5a:
+                        next(); // Music, audio and weather presentation are not implemented.
+                        break;
+                    case 0x55:
+                        enqueue(target, next(), target.egg == null ? Usecode.INTERNAL : Usecode.EGG_PROXIMITY);
+                        break;
+                    case 0x59: motion.frame(PlayerMovement.standingFrame(direction(next()))); break;
+                    case 0x80: enqueue(target, next(), next()); break;
+                    default:
+                        if (op >= 0x30 && op <= 0x37) step(motion, op, 0);
+                        else if (op >= 0x61 && op <= 0x70) motion.frame((target.frameIndex & 48) + op - 0x61);
+                        else throw new IllegalArgumentException(String.format("Unsupported script command %02X", op));
+                }
+                if (ip >= commands.size() || integer(commands.get(ip)) != 1) return;
+            }
+        }
+    }
+
+    UsecodeScheduler(Usecode code, byte[] flags, ConversationWorld world, WorldCollision map,
+            BiConsumer<ObjectEntry, Usecode.Session> present, Consumer<String> output) {
+        this.code = code;
+        this.flags = flags;
+        this.world = world;
+        this.map = map;
+        this.present = present;
+        this.output = output;
+        avatar = world.actor(-356);
+        actors = world.actors();
+        eggs = new EggActivation(map, this);
+        world.bindScripts(this);
+        // Black Gate starts with the Avatar hidden until the arrival sequence reveals them.
+        if (avatar != null && flags.length > 0x3b && flags[0x3b] == 0) world.setFlag(avatar, 16, true);
+    }
+
+    private static Direction direction(int value) {
+        for (Direction d : Direction.values()) if (d.compassIndex == (value & 7)) return d;
+        throw new IllegalStateException();
+    }
+
+    private void step(ActorMotion motion, int dir, int dz) {
+        ObjectEntry target = motion.actor;
+        Direction d = direction(dir);
+        int z = target.tz + dz;
+        if (target.currentChunk == null || z < 0 || z > 15) return;
+        if (dir < 0) motion.move(x(target), y(target), z);
+        else motion.step(x(target) + d.dx, y(target) + d.dy, z);
+    }
+
+    boolean place(ObjectEntry item, int tx, int ty, int lift) {
+        if (item.npc != null || lift < 0 || lift > 15 || tx < 0 || ty < 0 || map.chunkAt(tx / 16, ty / 16) == null) return false;
+        ShapeRecord record = map.record(item.shapeIndex);
+        if (record == null || record.frames == null || record.frames.length == 0) return false;
+        ActorMotion motion = new ActorMotion(map, item);
+        if (!motion.frame(item.frameIndex)) return false;
+        Inventory.detach(item);
+        item.flat = record.get3dHeight() == 0;
+        return motion.move(tx, ty, lift);
+    }
+
+    void say(ObjectEntry target, String text) {
+        String speech = Usecode.cleanText(text);
+        if (!speech.isEmpty()) output.accept(target.npc == null ? speech : ConversationWorld.name(target) + ": " + speech);
+    }
+
+    int functionFor(ObjectEntry caller) {
+        return caller.npc != null && caller.npc.usecode >= 0 ? caller.npc.usecode : caller.shapeIndex;
+    }
+
+    Usecode.Session interact(ObjectEntry caller) {
+        int function = functionFor(caller);
+        return code.hasFunction(function) ? code.start(function, caller, flags, world) : null;
+    }
+
+    void enqueue(ObjectEntry caller, int function, int event) {
+        if (caller != null && code.hasFunction(function)) events.add(new Event(caller, function, event));
+    }
+
+    boolean schedule(ObjectEntry target, List<Object> commands, int ticks) {
+        if (target == null || commands.isEmpty()) return false;
+        Script script = new Script(target, commands, ticks);
+        if (!script.protectedScript) halt(target);
+        scripts.add(script);
+        return true;
+    }
+
+    void halt(ObjectEntry target) {
+        scripts.removeIf(s -> s.motion.actor == target && !s.protectedScript);
+        if (running != null && running.motion.actor == target && !running.protectedScript) running.cancelled = true;
+    }
+
+    boolean controls(ObjectEntry actor) {
+        for (Script script : scripts) if (script.motion.actor == actor && !script.protectedScript) return true;
+        return false;
+    }
+
+    private int distance(ObjectEntry target) {
+        return Math.max(Math.abs(x(target) - x(avatar)), Math.abs(y(target) - y(avatar)));
+    }
+
+    void update(double seconds, int hour) {
+        now = seconds;
+        if (avatar == null || avatar.currentChunk == null) return;
+        eggs.update(avatar, true, hour);
+        for (ObjectEntry actor : actors) {
+            if (actor != avatar && world.isParty(actor) && actor.currentChunk != null) eggs.update(actor, false, hour);
+        }
+        if (now >= nextProximity) {
+            nextProximity = now + 5;
+            for (int n = 0; n < actors.size(); n++) {
+                ObjectEntry actor = actors.get(proximityIndex++ % actors.size());
+                if (actor != avatar && actor.currentChunk != null && distance(actor) <= 8
+                        && !world.cannotAct(actor, false) && !controls(actor)) {
+                    enqueue(actor, functionFor(actor), Usecode.NPC_PROXIMITY);
+                    break;
+                }
+            }
+        }
+        for (int budget = MAX_EVENTS; budget > 0; budget--) {
+            if (!events.isEmpty()) {
+                Event e = events.remove();
+                Usecode.Session session = code.start(e.function, e.caller, e.event, flags, world);
+                if (session.waiting() == Usecode.Wait.ERROR) output.accept(session.error());
+                else if (session.waiting() != Usecode.Wait.DONE) {
+                    present.accept(e.caller, session);
+                    return;
+                }
+            } else if (!scripts.isEmpty() && scripts.peek().due <= now) {
+                running = scripts.remove();
+                try {
+                    running.run();
+                    if (!running.cancelled && running.ip < running.commands.size()) scripts.add(running);
+                } catch (RuntimeException ex) {
+                    output.accept("Script failed: " + ex.getMessage());
+                } finally {
+                    running = null;
+                }
+            } else break;
+        }
+    }
+}
