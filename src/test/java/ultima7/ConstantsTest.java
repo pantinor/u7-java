@@ -161,6 +161,32 @@ public class ConstantsTest {
         }
     }
 
+    @Test public void mapContainerContentsRemainInsideTheirContainer() {
+        List<Record> saved = new java.util.ArrayList<>(Constants.RECORDS);
+        Record bag = record(0, new byte[64]);
+        bag.frames = new Frame[]{new Frame(0, 8, 8)};
+        bag.tfa[1] = Shapes.container;
+        try {
+            Constants.RECORDS.clear(); Constants.RECORDS.add(bag);
+            Region region = new Region(0);
+            region.chunks[0][0] = new Chunk(0,0,0,0,0,null);
+            ByteBuffer data = ByteBuffer.wrap(new byte[]{
+                12,1,2,0,0,1,0,0,0,0,0,0,0, // Nonempty bag on map.
+                6,9,8,0,0,0,7, // Contained item, with container coordinates.
+                1, // End bag.
+                6,3,4,0,0,0,9 // Following map object.
+            }).order(ByteOrder.LITTLE_ENDIAN);
+            Constants.readIRegObjects(region,data);
+            assertEquals(region.chunks[0][0].objects.size(),2);
+            ObjectEntry container = region.chunks[0][0].objects.get(0);
+            assertEquals(container.contents.size(),1);
+            assertSame(container.contents.get(0).owner,container);
+            assertNull(container.contents.get(0).currentChunk);
+            assertEquals(container.contents.get(0).quality,7);
+            assertEquals(region.chunks[0][0].objects.get(1).quality,9);
+        } finally { Constants.RECORDS.clear(); Constants.RECORDS.addAll(saved); dispose(bag); }
+    }
+
     @Test
     public void rawTilesDoNotHaveShapeHeaders() {
         byte[] tiles = new byte[128];

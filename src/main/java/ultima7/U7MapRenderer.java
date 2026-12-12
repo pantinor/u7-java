@@ -42,6 +42,13 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     private Texture blackTexture;
     private IndexedSurface indexedSurface;
     private List<ObjectEntry> drawnObjects = Collections.emptyList();
+    private ObjectEntry draggedObject;
+
+    boolean isObserverInside() { return visibility.getCutoffLift() < 31; }
+
+    void setDraggedObject(ObjectEntry object) {
+        draggedObject = object;
+    }
     private final Map<Frame, ResolvedSprite> resolvedSprites = new IdentityHashMap<>();
 
     private static class ResolvedSprite {
@@ -183,6 +190,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                 }
             }
             drawnObjects = ObjectRendering.orderObjects(candidates, stateTime, worldView, visibility.getCutoffLift());
+            drawnObjects.removeIf(object -> object == draggedObject || object.owner != null);
             for (ObjectEntry object : drawnObjects) {
                 drawObject(object);
             }
@@ -237,6 +245,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     }
 
     public ObjectEntry pickObject(float worldX, float worldY) {
+        drawnObjects.removeIf(object -> object == draggedObject || object.owner != null);
         return visibility.isMasked(worldX, worldY) ? null
                 : ObjectRendering.pickObject(drawnObjects, worldX, worldY, stateTime);
     }

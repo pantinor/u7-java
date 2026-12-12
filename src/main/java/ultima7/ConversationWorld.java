@@ -21,9 +21,14 @@ final class ConversationWorld implements Usecode.World {
     private final long started = System.currentTimeMillis();
     private final List<ObjectEntry> objects = new ArrayList<>();
     private final ObjectEntry avatar;
+    private final Inventory inventory;
     private ObjectEntry lastCreated;
 
     ConversationWorld(Constants.Region[][] regions) {
+        this(regions, null);
+    }
+
+    ConversationWorld(Constants.Region[][] regions, Inventory inventory) {
         for (Constants.Region[] row : regions) {
             if (row != null) {
                 for (Constants.Region region : row) {
@@ -38,6 +43,13 @@ final class ConversationWorld implements Usecode.World {
                             objects.addAll(chunk.objects);
                             for (ObjectEntry object : chunk.objects) {
                                 if (object.npc != null) {
+                                    if (object.contents.isEmpty()) {
+                                        object.contents.addAll(object.npc.inventory);
+                                        for (ObjectEntry item : object.contents) {
+                                            item.owner = object;
+                                        }
+                                        Equipment.initialize(object, Constants.RECORDS);
+                                    }
                                     actors.put(object.npc.id, object);
                                     long value = object.npc.met ? 1L << 28 : 0;
                                     int status = object.npc.status;
@@ -58,6 +70,7 @@ final class ConversationWorld implements Usecode.World {
             }
         }
         avatar = actors.get(0);
+        this.inventory = inventory == null ? new Inventory(Constants.RECORDS, avatar) : inventory;
     }
 
     ObjectEntry actor(Object ref) {
@@ -139,9 +152,9 @@ final class ConversationWorld implements Usecode.World {
                 }
                 return bool(object != null);
             case 0x16:
-                return 10000; // Mock sufficient inventory quantities.
+                return inventory.quantity(object);
             case 0x17:
-                return 1;
+                return bool(inventory.setQuantity(object, value));
             case 0x18:
                 return position(object);
             case 0x19: {
@@ -187,26 +200,30 @@ final class ConversationWorld implements Usecode.World {
             case 0x8d:
                 return party();
             case 0x24:
-                lastCreated = mockItem(integer(args[0]), 0, 0);
+                lastCreated = inventory.create(integer(args[0]), 0, 0);
                 return lastCreated;
             case 0x25:
                 lastCreated = object;
                 return object;
             case 0x26:
+                throw new UnsupportedOperationException("Placing newly created objects on the map is not implemented yet");
             case 0x36:
-                return 1; // Mock item delivery.
+                return bool(inventory.transfer(lastCreated, object));
             case 0x27:
                 return name(object);
             case 0x28:
-                return 10000;
-            case 0x29:
-                return mockItem(value, args.length > 2 ? integer(args[2]) : 0, args.length > 3 ? integer(args[3]) : 0);
+                return inventory.count(inventoryRoots(args[0]), value, integer(args[2]), integer(args[3]));
+            case 0x29: {
+                List<ObjectEntry> found = inventory.find(inventoryRoots(args[0]), value, integer(args[2]), integer(args[3]));
+                return found.isEmpty() ? 0 : found.get(0);
+            }
             case 0x2a:
-                return new ArrayList<>(java.util.Collections.singletonList(mockItem(value, integer(args[2]), integer(args[3]))));
+                return new ArrayList<Object>(inventory.find(inventoryRoots(args[0]), value, integer(args[2]), integer(args[3])));
             case 0x2b:
-                return 1;
+                return bool(inventory.remove(inventoryRoots(-357), integer(args[0]), value, integer(args[2]), integer(args[3])));
             case 0x2c:
-                return new ArrayList<>(java.util.Collections.singletonList(avatar));
+                return inventory.add(avatar, integer(args[0]), value, integer(args[2]), integer(args[3]))
+                        ? new ArrayList<Object>(java.util.Collections.singletonList(avatar)) : new ArrayList<Object>();
             case 0x2f:
                 return bool(object != null && avatar != null && Math.abs(x(object) - x(avatar)) < 40 && Math.abs(y(object) - y(avatar)) < 40);
             case 0x31:
@@ -244,9 +261,11 @@ final class ConversationWorld implements Usecode.World {
                 timers.put(integer(args[0]), (long) gameMinutes() / 60);
                 return 0;
             case 0x67:
+                return bool(readied(avatar, 10, 955, 1));
             case 0x68:
+                return 1;
             case 0x72:
-                return 1; // Inventory/readied checks and mouse availability.
+                return bool(readied(object, Equipment.normalize(Equipment.fromBlackGate(value)), integer(args[2]), integer(args[3])));
             case 0x69:
                 return -1;
             case 0x6d:
@@ -255,9 +274,12 @@ final class ConversationWorld implements Usecode.World {
             case 0x8e:
                 return 0;
             case 0x6e:
-                return avatar; // Mock item ownership.
+                return object == null ? 0 : object.owner;
             case 0x6f:
-                return 1;
+                if (object != null) {
+                    Inventory.detach(object);
+                }
+                return bool(object != null);
             case 0x88:
                 return object == null ? 0 : bool((flags.getOrDefault(object, 0L) & 1L << value) != 0);
             case 0x89:
@@ -304,7 +326,7 @@ final class ConversationWorld implements Usecode.World {
         List<Object> result = new ArrayList<>();
         if (center != null) {
             for (ObjectEntry candidate : objects) {
-                if ((shape < 0 || candidate.shapeIndex == shape) && candidate != center
+                if (candidate.owner == null && candidate.currentChunk != null && (shape < 0 || candidate.shapeIndex == shape) && candidate != center
                         && Math.abs(x(candidate) - x(center)) <= distance && Math.abs(y(candidate) - y(center)) <= distance) {
                     result.add(candidate);
                 }
@@ -325,11 +347,33 @@ final class ConversationWorld implements Usecode.World {
         return o == null ? java.util.Arrays.asList(0, 0, 0) : java.util.Arrays.asList(x(o), y(o), o.tz);
     }
 
-    private static ObjectEntry mockItem(int shape, int quality, int frame) {
-        ObjectEntry item = new ObjectEntry();
-        item.shapeIndex = Math.max(0, shape);
-        item.quality = Math.max(0, quality);
-        item.frameIndex = Math.max(0, frame);
-        return item;
+    private List<ObjectEntry> inventoryRoots(Object ref) {
+        List<ObjectEntry> roots = new ArrayList<>();
+        if (integer(ref) == -357) {
+            for (Object member : party()) {
+                roots.add((ObjectEntry) member);
+            }
+        } else {
+            ObjectEntry container = actor(ref);
+            if (container != null) {
+                roots.add(container);
+            }
+        }
+        return roots;
+    }
+
+    boolean hasPartyItem(int shape) {
+        return inventory.count(inventoryRoots(-357),shape,-359,-359)>0;
+    }
+
+    private boolean readied(ObjectEntry actor, int slot, int shape, int frame) {
+        if (actor != null) {
+            for (ObjectEntry item : actor.contents) {
+                if (item.inventorySlot == slot && item.shapeIndex == shape && (frame < 0 || item.frameIndex == frame)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }

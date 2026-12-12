@@ -73,6 +73,13 @@ public class NpcLoaderTest {
         assertEquals(first.properties[0], 18);
         assertEquals(first.properties[3], 18);
         assertTrue(first.met, "Avatar is always known");
+        assertEquals(first.inventory.size(), 2);
+        ObjectEntry bag = first.inventory.get(0);
+        assertEquals(bag.inventorySlot, 0);
+        assertEquals(bag.contents.size(), 1);
+        assertSame(bag.contents.get(0).owner, bag);
+        assertNull(bag.currentChunk);
+        assertEquals(first.inventory.get(1).inventorySlot, -1, "A readied-slot tag applies only to the next item");
     }
 
     @Test public void unusedAndDeadSlotsKeepTheirIdsButDoNotAppearInTheWorld() {

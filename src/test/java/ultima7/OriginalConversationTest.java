@@ -19,22 +19,26 @@ public class OriginalConversationTest {
         Usecode usecode = new Usecode(root.resolve("USECODE"));
         List<Record> records = new java.util.ArrayList<>();
         byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));
+        byte[] weights = Files.readAllBytes(root.resolve("WGTVOL.DAT"));
         for (int i = 0; i < tfa.length / 3; i++) {
             Record record = new Record(i, 0, 0, new byte[0]); record.setShapeInfo(tfa); records.add(record);
+            if (i * 2 < weights.length) record.weight = weights[i * 2] & 255;
         }
         List<NpcLoader.Npc> npcs = NpcLoader.loadInitial(root.resolve("INITGAME.DAT"), records);
         CollisionTestWorld world = new CollisionTestWorld();
         ObjectEntry target = null;
+        ObjectEntry avatar = null;
         for (NpcLoader.Npc n : npcs) {
             if (!n.used || n.dead) continue;
             ObjectEntry object = new ObjectEntry(); object.npc = n; object.tx = n.x; object.ty = n.y;
             object.tz = n.lift; object.shapeIndex = n.shape; object.frameIndex = n.frame;
             world.chunk(0, 0).objects.add(object);
             if (n.id == npc) target = object;
+            if (n.id == 0) avatar = object;
         }
         assertNotNull(target);
         byte[] flags = Files.readAllBytes(root.resolveSibling("GAMEDAT").resolve("FLAGINIT"));
-        return new Fixture(usecode, new ConversationWorld(world.regions), target, flags);
+        return new Fixture(usecode, new ConversationWorld(world.regions, new Inventory(records,avatar)), target, flags);
     }
 
     @Test public void petreNameJobAndFarewellFollowOriginalScript() throws Exception {

@@ -32,13 +32,47 @@ map interactions pause while talking. The panel uses the existing skin fonts.
 
 The conversation interpreter follows [Exult's Usecode semantics](https://github.com/exult/exult/tree/master/usecode),
 including branching, nested calls, topic stacks, numeric prompts and NPC/global
-flags. Inventory checks and transfers are **mocked as available/successful**;
-no inventory items are actually bought or consumed. Conversation state lasts
+flags. Inventory checks, item transfers and rewards use the actual carried
+items shared with the inventory popup. Conversation state lasts
 for the running session; original game files are never written. Game actions
 outside the implemented intrinsics stop with an explicit message, so this is
 not yet a complete quest, combat or cutscene engine. Dialogue regression tests
 use the installed original data and short reference phrases from the
 [Ultima VII transcript](https://wiki.ultimacodex.com/wiki/Ultima_VII_transcript).
+
+Hover over a map object to see its original `TEXT.FLX` name, including quantity
+and frame-specific names for food, reagents and other items. Drag a movable
+item with the left mouse button onto the Avatar's visible sprite and release
+to pick it up. Releasing elsewhere or pressing **Esc** cancels the drag. Fixed
+scenery and zero-weight objects cannot be picked up; carrying capacity follows
+the original weight data and twice the Avatar's strength in stones.
+
+Press **I** to open the inventory popup; **I**, **Esc** or **Close** closes it.
+It includes the original Black Gate character gump from `GUMPS.VGA`, readied gear,
+backpack contents and newly collected objects. Plain selectable rows are grouped
+as readied or carried; the selected row changes tint. Item details and the Drop
+button appear beneath the gump. Select an item to inspect its quantity, weight,
+protection or weapon damage. A live **Armor** total beneath the gump sums protection
+from readied equipment using Exult's armor slots. Equipment data comes from `READY.DAT`, `ARMOR.DAT` and
+`WEAPONS.DAT`, following Exult's slot numbering and shared-slot rules.
+
+Double-click an item to ready or unready it, or drag it onto a gump slot.
+The cloth map is a usable-item exception: double-click it to view the original
+`SPRITES.VGA` map in a centered overlay. Click or press **Esc**, **Enter** or
+**Space** to return to inventory. As in Exult, a location marker appears only
+when the party carries a sextant and the Avatar is outdoors; its placement uses
+the original Black Gate map projection. The map pauses walking and fits the
+window while preserving its aspect ratio and pixel art.
+
+Readying into an occupied slot returns the previous item to carried inventory;
+two-handed weapons and other items occupying multiple slots displace all
+conflicting equipment. Starting garments and the backpack are readied initially.
+Use **Drop** to place the selected item in a nearby clear space, or drag it out
+onto the map. Placement checks the object's footprint, support and headroom;
+failed or cancelled drops keep the item carried. Containers retain their contents.
+The popup pauses walking and map interactions. Inventory state lasts for the
+running session; save-game persistence and combat/equipment spell effects are
+not implemented yet.
 
 Hold the right mouse button inside the map to walk toward the pointer. The original
 eight-direction walking cursors are loaded from `POINTERS.SHP`. Arrow keys also move

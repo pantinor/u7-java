@@ -1,0 +1,306 @@
+package ultima7;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+import ultima7.Constants.ObjectEntry;
+import ultima7.Constants.Record;
+
+final class Inventory {
+
+    private final List<Record> records;
+    final ObjectEntry avatar;
+
+    Inventory(List<Record> records, ObjectEntry avatar) {
+        this.records = records;
+        this.avatar = avatar;
+    }
+
+    Record record(ObjectEntry item) {
+        return item != null && item.shapeIndex >= 0 && item.shapeIndex < records.size() ? records.get(item.shapeIndex) : null;
+    }
+
+    int quantity(ObjectEntry item) {
+        Record shape = record(item);
+        return item == null ? 0 : shape != null && shape.getShapeClass() == Shapes.quantity ? Math.max(1, item.quality & 127) : 1;
+    }
+
+    int weight(ObjectEntry item) {
+        Record shape = record(item);
+        int weight = shape == null || item.npc != null ? 0 : shape.weight * quantity(item);
+        if (item.shapeIndex == 644 || item.shapeIndex == 842) {
+            weight = Math.max(1, weight / 10);
+        }
+        for (ObjectEntry child : item.contents) {
+            weight += weight(child);
+        }
+        return weight;
+    }
+
+    int capacity(ObjectEntry actor) {
+        return actor != null && actor.npc != null ? actor.npc.properties[0] * 20 : Integer.MAX_VALUE;
+    }
+
+    boolean movable(ObjectEntry item) {
+        Record shape = record(item);
+        return item != null && !item.fixed && item.npc == null && item.egg == null && shape != null
+                && shape.weight > 0 && !shape.isNpc() && shape.getShapeClass() != Shapes.hatchable;
+    }
+
+    String pickup(ObjectEntry item) {
+        if (!movable(item) || item.owner != null || item.currentChunk == null
+                || !containsIdentity(item.currentChunk.objects, item)) {
+            return "That cannot be picked up.";
+        }
+        if (!transfer(item, avatar)) {
+            return "Too heavy to carry.";
+        }
+        return null;
+    }
+
+    boolean transfer(ObjectEntry item, ObjectEntry destination) {
+        if (item == null || destination == null || item == destination) {
+            return false;
+        }
+        for (ObjectEntry owner = destination; owner != null; owner = owner.owner) {
+            if (owner == item) {
+                return false;
+            }
+        }
+        ObjectEntry outer = outermost(destination);
+        if (outer != outermost(item) && (long) weight(outer) + weight(item) > capacity(outer)) {
+            return false;
+        }
+        detach(item);
+        item.owner = destination;
+        item.inventorySlot = -1;
+        destination.contents.add(item);
+        return true;
+    }
+
+    static ObjectEntry outermost(ObjectEntry item) {
+        while (item.owner != null) {
+            item = item.owner;
+        }
+        return item;
+    }
+
+    static void detach(ObjectEntry item) {
+        if (item.owner != null) {
+            item.owner.contents.removeIf(existing -> existing == item);
+        }
+        if (item.currentChunk != null) {
+            item.currentChunk.objects.removeIf(existing -> existing == item);
+        }
+        item.owner = null;
+        item.currentChunk = null;
+        item.inventorySlot = -1;
+    }
+
+    boolean setQuantity(ObjectEntry item, int quantity) {
+        Record shape = record(item);
+        if (shape == null || shape.getShapeClass() != Shapes.quantity || quantity < 0 || quantity > 127) {
+            return false;
+        }
+        if (quantity == 0) {
+            detach(item);
+        } else {
+            item.quality = item.quality & 128 | quantity;
+        }
+        return true;
+    }
+
+    List<ObjectEntry> find(List<ObjectEntry> containers, int shape, int quality, int frame) {
+        List<ObjectEntry> result = new ArrayList<>();
+        Set<ObjectEntry> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (ObjectEntry container : containers) {
+            if (container != null) {
+                collect(container, shape, quality, frame, result, visited);
+            }
+        }
+        return result;
+    }
+
+    private void collect(ObjectEntry container, int shape, int quality, int frame, List<ObjectEntry> result, Set<ObjectEntry> visited) {
+        for (ObjectEntry child : container.contents) {
+            if (visited.add(child)) {
+                if (matches(child, shape, quality, frame)) {
+                    result.add(child);
+                }
+                collect(child, shape, quality, frame, result, visited);
+            }
+        }
+    }
+
+    boolean matches(ObjectEntry item, int shape, int quality, int frame) {
+        Record info = record(item);
+        return (shape < 0 || item.shapeIndex == shape) && (frame < 0 || item.frameIndex == frame)
+                && (quality < 0 || info != null && info.getShapeClass() == Shapes.quantity || item.quality == quality);
+    }
+
+    int count(List<ObjectEntry> roots, int shape, int quality, int frame) {
+        int total = 0;
+        for (ObjectEntry item : find(roots, shape, quality, frame)) {
+            total += quantity(item);
+        }
+        return total;
+    }
+
+    boolean remove(List<ObjectEntry> roots, int quantity, int shape, int quality, int frame) {
+        if (quantity < 0 || count(roots, shape, quality, frame) < quantity) {
+            return false;
+        }
+        for (ObjectEntry item : find(roots, shape, quality, frame)) {
+            int take = Math.min(quantity, quantity(item));
+            if (take == quantity(item)) {
+                detach(item);
+            } else {
+                setQuantity(item, quantity(item) - take);
+            }
+            quantity -= take;
+            if (quantity == 0) {
+                break;
+            }
+        }
+        return true;
+    }
+
+    ObjectEntry create(int shape, int quality, int frame) {
+        if (shape < 0 || shape >= records.size() || records.get(shape) == null) {
+            return null;
+        }
+        ObjectEntry item = new ObjectEntry();
+        item.shapeIndex = shape;
+        item.quality = Math.max(0, quality);
+        item.frameIndex = Math.max(0, frame);
+        return item;
+    }
+
+    boolean add(ObjectEntry destination, int count, int shape, int quality, int frame) {
+        if (destination == null || count < 0 || count > 10000) {
+            return false;
+        }
+        List<ObjectEntry> created = new ArrayList<>();
+        while (count > 0) {
+            ObjectEntry item = create(shape, quality, frame);
+            if (item == null) {
+                return false;
+            }
+            int quantity = record(item).getShapeClass() == Shapes.quantity ? Math.min(127, count) : 1;
+            if (record(item).getShapeClass() == Shapes.quantity) {
+                item.quality = quantity;
+            }
+            created.add(item);
+            count -= quantity;
+        }
+        ObjectEntry outer = outermost(destination);
+        long weight = weight(outer);
+        for (ObjectEntry item : created) {
+            weight += weight(item);
+        }
+        if (weight > capacity(outer)) {
+            return false;
+        }
+        for (ObjectEntry item : created) {
+            item.owner = destination;
+            destination.contents.add(item);
+        }
+        return true;
+    }
+
+    boolean carried(ObjectEntry item) {
+        return item != null && item != avatar && item.owner != null && outermost(item) == avatar;
+    }
+
+    boolean readied(ObjectEntry item) {
+        return item != null && item.owner == avatar && item.inventorySlot >= 0;
+    }
+
+    /** Total protection from the same equipment slots as Exult's get_armor_points. */
+    int armorProtection() {
+        int total = 0;
+        for (ObjectEntry item : avatar.contents) {
+            if (!readied(item)) continue;
+            Equipment.Slot slot = Equipment.Slot.of(item.inventorySlot);
+            if (slot == null) continue;
+            switch (slot) {
+                case BACKPACK:
+                case QUIVER:
+                case BACK_WEAPON:
+                case BACK_SHIELD:
+                case USECODE:
+                    continue;
+                default:
+                    Record info = record(item);
+                    if (info != null) total += Math.max(0, info.armor);
+            }
+        }
+        return total;
+    }
+
+    String ready(ObjectEntry item, Equipment.Slot slot) {
+        if (!carried(item)) {
+            return "This item is no longer carried.";
+        }
+        Record info = record(item);
+        if (!Equipment.slots(item, info).contains(slot)) {
+            return "This item cannot be readied there.";
+        }
+        if (readied(item) && item.inventorySlot == slot.id) {
+            return null;
+        }
+        int mask = Equipment.occupied(item, info, slot);
+        // Validate before changing ownership or clearing any existing slots.
+        for (ObjectEntry old : avatar.contents) {
+            if (old != item && (Equipment.occupied(old, record(old)) & mask) != 0) {
+                old.inventorySlot = -1;
+            }
+        }
+        if (item.owner != avatar) {
+            item.owner.contents.removeIf(existing -> existing == item);
+            avatar.contents.add(item);
+            item.owner = avatar;
+        }
+        item.inventorySlot = slot.id;
+        return null;
+    }
+
+    String unready(ObjectEntry item) {
+        if (!carried(item)) {
+            return "This item is no longer carried.";
+        }
+        item.inventorySlot = -1;
+        return null;
+    }
+
+    String drop(ObjectEntry item, WorldCollision collision, int x, int y, int lift) {
+        if (!carried(item)) {
+            return "This item is no longer carried.";
+        }
+        int destinationLift = collision.findItemDropLift(item, x, y, lift);
+        if (destinationLift < 0) {
+            return "There is no room to drop that here.";
+        }
+        Constants.Chunk chunk = collision.chunkAt(x / 16, y / 16);
+        detach(item);
+        item.tx = x % 16;
+        item.ty = y % 16;
+        item.tz = destinationLift;
+        item.currentChunk = chunk;
+        item.frame = record(item).frames == null ? null : record(item).frame(item.frameIndex);
+        item.flat = record(item).get3dHeight() == 0;
+        chunk.objects.add(item);
+        return null;
+    }
+
+    private static boolean containsIdentity(List<ObjectEntry> items, ObjectEntry item) {
+        for (ObjectEntry existing : items) {
+            if (existing == item) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

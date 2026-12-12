@@ -73,10 +73,8 @@ public final class NpcLoader {
             npcs.add(npc);
             boolean inventory = word(data, start + 4) != 0 && used;
             data.position(start + HEADER_SIZE);
-            // Contents belong to the actor, never to the map. Consume nested bags and spellbooks
-            // so that their bytes cannot be mistaken for the next character's header.
             if (inventory) {
-                skipInventory(data, records, 0);
+                npc.inventory.addAll(readInventory(data, records, 0));
             }
         }
         if (data.hasRemaining()) {
@@ -85,17 +83,20 @@ public final class NpcLoader {
         return Collections.unmodifiableList(npcs);
     }
 
-    private static void skipInventory(ByteBuffer data, List<Record> records, int depth) {
+    static List<ObjectEntry> readInventory(ByteBuffer data, List<Record> records, int depth) {
         if (depth > 64) {
             throw new IllegalArgumentException("NPC inventory nesting exceeds 64 containers");
         }
+        List<ObjectEntry> items = new ArrayList<>();
+        int slot = -1;
         while (data.hasRemaining()) {
             int length = data.get() & 255;
             if (length == 0 || length == 1) {
-                return;
+                return items;
             }
             if (length == 2) {
                 require(data, 2);
+                slot = (short) (word(data, data.position()));
                 data.position(data.position() + 2);
                 continue;
             }
@@ -105,12 +106,24 @@ public final class NpcLoader {
             require(data, length);
             int start = data.position();
             int shape = word(data, start + 2) & 1023;
+            ObjectEntry item = new ObjectEntry();
+            item.shapeIndex = shape;
+            item.frameIndex = (data.get(start + 3) & 255) >>> 2;
+            item.tx = data.get(start) & 255;
+            item.ty = data.get(start + 1) & 255;
+            item.inventorySlot = slot;
+            slot = -1;
+            item.quality = length == 6 || length == 10 ? data.get(start + 5) & 255
+                    : length == 18 ? 0 : data.get(start + 7) & 255;
+            item.tz = (data.get(start + (length == 6 || length == 10 ? 4 : length == 13 ? 10 : 9)) & 255) >>> 4;
+            items.add(item);
             int shapeClass = shape < records.size() ? records.get(shape).getShapeClass() : -1;
             boolean contents = (length == 12 || length == 13) && word(data, start + 4) != 0
                     && shapeClass != Shapes.hatchable && shapeClass != Shapes.virtue_stone && shapeClass != Shapes.barge;
             data.position(start + length);
             if (contents) {
-                skipInventory(data, records, depth + 1);
+                item.contents.addAll(readInventory(data, records, depth + 1));
+                for (ObjectEntry child : item.contents) child.owner = item;
             }
         }
         throw new IllegalArgumentException("Unterminated NPC inventory");
@@ -184,7 +197,10 @@ public final class NpcLoader {
             object.frameIndex = npc.frame;
             object.frame = shape.frame(npc.frame);
             object.npc = npc;
+            object.contents.addAll(npc.inventory);
+            for (ObjectEntry item : object.contents) item.owner = object;
             object.currentChunk = chunk;
+            Equipment.initialize(object, records);
             chunk.objects.add(object);
             placed++;
         }
@@ -199,6 +215,7 @@ public final class NpcLoader {
         int usecode = -1;
         boolean met;
         final int[] properties = new int[12];
+        final List<ObjectEntry> inventory = new ArrayList<>();
 
         Npc(int id, String name, int x, int y, int lift, int shape, int frame,
                 boolean used, boolean dead, int status, int schedule) {

@@ -8,9 +8,6 @@ import ultima7.Constants.Record;
 import ultima7.Constants.Region;
 import ultima7.Constants.Shape;
 
-/**
- * Walking collision rules based on Exult's Chunk_cache::is_blocked.
- */
 public final class WorldCollision {
 
     public static final int MAX_LIFT = 255;
@@ -22,9 +19,6 @@ public final class WorldCollision {
         this.records = records;
     }
 
-    /**
-     * Return the destination lift for a one-tile walker, or -1 when blocked.
-     */
     public int findWalkingLift(int x, int y, int currentLift, int actorHeight) {
         return findWalkingLift(x, y, currentLift, actorHeight, null);
     }
@@ -70,10 +64,6 @@ public final class WorldCollision {
         return lift;
     }
 
-    /**
-     * Lowest occupied lift at or above minLift, or -1. Uses the same volumes as
-     * walking.
-     */
     public int lowestBlockedLift(int x, int y, int minLift) {
         if (x < 0 || y < 0 || x >= Constants.MAP_TILE_WIDTH || y >= Constants.MAP_TILE_HEIGHT
                 || minLift < 0 || minLift > MAX_LIFT || chunkAt(x / 16, y / 16) == null) {
@@ -116,6 +106,43 @@ public final class WorldCollision {
 
     boolean clearOfObjects(int x, int y, int lift, int height, ObjectEntry ignore) {
         return chunkAt(x / 16, y / 16) != null && hasHeadroom(blockedAt(x, y, ignore), lift, height);
+    }
+
+    int findItemDropLift(ObjectEntry item, int x, int y, int preferredLift) {
+        Record info = item == null ? null : record(item.shapeIndex);
+        if (info == null || preferredLift < 0 || preferredLift > MAX_LIFT) {
+            return -1;
+        }
+        int xs = info.get3dXtiles(item.frameIndex), ys = info.get3dYtiles(item.frameIndex);
+        int height = Math.max(1, info.get3dHeight());
+        for (int lift = Math.min(MAX_LIFT - height, preferredLift + 4); lift >= Math.max(0, preferredLift - 4); lift--) {
+            boolean valid = true;
+            for (int ty = y - ys + 1; ty <= y && valid; ty++) {
+                for (int tx = x - xs + 1; tx <= x; tx++) {
+                    Chunk chunk = chunkAt(tx / 16, ty / 16);
+                    if (tx < 0 || ty < 0 || tx >= Constants.MAP_TILE_WIDTH || ty >= Constants.MAP_TILE_HEIGHT
+                            || chunk == null || chunk.shapes == null) {
+                        valid = false;
+                        break;
+                    }
+                    Shape ground = chunk.shapes[ty % 16][tx % 16];
+                    Record terrain = ground == null ? null : record(ground.shapeIndex);
+                    if (terrain == null || lift == 0 && (terrain.isWater() || terrain.isSolid())) {
+                        valid = false;
+                        break;
+                    }
+                    BitSet blocked = blockedAt(tx, ty, item);
+                    if (!hasHeadroom(blocked, lift, height) || lift > 0 && !blocked.get(lift - 1)) {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+            if (valid) {
+                return lift;
+            }
+        }
+        return -1;
     }
 
     private static boolean hasHeadroom(BitSet blocked, int lift, int height) {

@@ -27,6 +27,10 @@ import ultima7.Constants.Frame;
 
 final class ConversationPanel extends Table implements Disposable {
 
+    private static final int TOPIC_BUTTON_HEIGHT = 34;
+    private static final int TOPIC_ROW_GAP = 5;
+    private static final int TOPIC_AREA_HEIGHT = 4 * (TOPIC_BUTTON_HEIGHT + TOPIC_ROW_GAP);
+
     private final Skin skin;
     private final Stage stage;
     private final Usecode code;
@@ -34,7 +38,8 @@ final class ConversationPanel extends Table implements Disposable {
     private final byte[] flags;
     private final Table messages = new Table(), controls = new Table();
     private final ScrollPane transcript, topics;
-    private final Label heading, state;
+    private final Label state;
+    private final TextButton close;
     private final Image portrait = new Image();
     private final List<byte[]> faces;
     private final Map<Integer, Texture> portraits = new HashMap<>();
@@ -54,16 +59,13 @@ final class ConversationPanel extends Table implements Disposable {
         setName("conversation-panel");
         pad(18);
         top();
-        heading = label("Conversation", "title24");
-        heading.setName("conversation-name");
         state = label("", "font14");
         state.setWrap(true);
         Table header = new Table();
         header.add(portrait).size(96, 96).padRight(16);
-        header.add(heading).growX().left();
-        TextButton close = button("Close", this::close);
+        close = button("Close", this::close);
         close.setName("conversation-close");
-        header.add(close).width(72);
+        header.add(close).width(72).expandX().right();
         add(header).growX().padBottom(14);
         row();
         messages.top().defaults().growX().left();
@@ -73,12 +75,12 @@ final class ConversationPanel extends Table implements Disposable {
         transcript.setScrollingDisabled(true, false);
         add(transcript).grow().minHeight(80);
         row();
-        controls.top().defaults().growX().padBottom(5);
+        controls.top().defaults().growX().padBottom(TOPIC_ROW_GAP);
         topics = new ScrollPane(controls, skin);
         topics.setName("conversation-topics");
         topics.setFadeScrollBars(false);
         topics.setScrollingDisabled(true, false);
-        add(topics).growX().height(210).padTop(14);
+        add(topics).growX().height(TOPIC_AREA_HEIGHT).padTop(10);
         refresh();
     }
 
@@ -94,7 +96,6 @@ final class ConversationPanel extends Table implements Disposable {
         target = actor;
         number = null;
         open = true;
-        heading.setText(ConversationWorld.name(actor));
         int function = actor.npc.usecode;
         // Type-2 actors can use their shape function (e.g. guards).
         if (function < 0) {
@@ -124,7 +125,15 @@ final class ConversationPanel extends Table implements Disposable {
         }
         setBounds(bounds.x, bounds.y, bounds.width, bounds.height);
         setVisible(bounds.width > 100 && bounds.height > 150);
-        getCell(topics).height(Math.min(210, Math.max(80, bounds.height * .3f)));
+        float limit = session != null && session.waiting() == Usecode.Wait.NUMBER
+                ? Math.min(210, Math.max(120, bounds.height * .3f))
+                : TOPIC_AREA_HEIGHT;
+        float height = session != null && session.waiting() == Usecode.Wait.CHOICE
+                ? TOPIC_AREA_HEIGHT : Math.min(limit, controls.getPrefHeight());
+        if (getCell(topics).getPrefHeight() != height) {
+            getCell(topics).height(height).padTop(height > 0 ? 10 : 0);
+            invalidateHierarchy();
+        }
     }
 
     @Override
@@ -221,7 +230,7 @@ final class ConversationPanel extends Table implements Disposable {
         controls.clearChildren();
         portrait.setDrawable(null);
         state.setText("");
-        heading.setText(open ? ConversationWorld.name(target) : "Conversation");
+        close.setVisible(open);
         if (open && session == null) {
             message("This character has no conversation script.");
         } else if (open) {
@@ -248,12 +257,13 @@ final class ConversationPanel extends Table implements Disposable {
                 case CHOICE:
                     int index = 0;
                     for (String choice : session.choices()) {
-                        String shortcut = index < 9 ? (++index) + ". " : "";
+                        String shortcut = index < 9 ? (index + 1) + ". " : "";
                         TextButton option = button(shortcut + choice, () -> choose(choice));
                         option.setName("conversation-choice-" + choice);
-                        controls.add(option).growX().minHeight(34);
-                        controls.row();
+                        controls.add(option).growX().uniformX().minWidth(0).minHeight(TOPIC_BUTTON_HEIGHT).spaceRight(index % 2 == 0 ? 6 : 0);
+                        if (++index % 2 == 0) controls.row();
                     }
+                    if (index % 2 != 0) controls.add().growX().uniformX().minWidth(0);
                     break;
                 case NUMBER:
                     Label prompt = label("Amount (" + session.minimum() + "–" + session.maximum() + ")", "medium16");

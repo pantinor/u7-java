@@ -56,6 +56,7 @@ public class Constants {
         ByteBuffer pbb = readFile(STATICDIR + "PALETTES.FLX");
         ByteBuffer xbb = readFile(STATICDIR + "XFORM.TBL");
         byte[] tfa = Files.readAllBytes(Paths.get(STATICDIR + "TFA.DAT"));
+        byte[] weights = Files.readAllBytes(Paths.get(STATICDIR + "WGTVOL.DAT"));
         byte[] occludes = Files.readAllBytes(Paths.get(STATICDIR + "OCCLUDE.DAT"));
 
         /*
@@ -126,8 +127,13 @@ public class Constants {
             sbb.position(rec.offset);
             sbb.get(rec.data);
             rec.set();
-            //System.out.println(rec);
+            if (rec.num * 2 + 1 < weights.length) {
+                rec.weight = weights[rec.num * 2] & 255;
+                rec.volume = weights[rec.num * 2 + 1] & 255;
+            }
         }
+
+        Equipment.load(Paths.get(STATICDIR), RECORDS);
 
         for (int i = 0; i < occludes.length; i++) {
             byte bits = occludes[i];
@@ -176,6 +182,7 @@ public class Constants {
                                 Record r = RECORDS.get(s.shapeIndex);
                                 if (!r.isRawChunkBits()) {
                                     ObjectEntry e = new ObjectEntry();
+                                    e.fixed = true;
                                     e.tx = tilex;
                                     e.ty = tiley;
                                     e.tz = 0;
@@ -205,22 +212,6 @@ public class Constants {
         NPCS.addAll(NpcLoader.loadInitial(Paths.get(STATICDIR, "INITGAME.DAT"), RECORDS));
         NpcLoader.populate(REGIONS, RECORDS, NPCS);
 
-//        for (int yy = 0; yy < 12; yy++) {
-//            for (int xx = 0; xx < 12; xx++) {
-//                Region region = REGIONS[yy][xx];
-//                for (int y = 0; y < 16; y++) {
-//                    for (int x = 0; x < 16; x++) {
-//                        Chunk c = region.chunks[y][x];
-//                        System.out.printf("Region [%d] chunk [%d,%d] objects %d\n ", region.id, y, x, c.objects.size());
-//                        if (!c.objects.isEmpty()) {
-//                            for (ObjectEntry e : c.objects) {
-//                                System.out.println("\t" + e.toString());
-//                            }
-//                        }
-//                    }
-//                }
-//            }
-//        }
     }
 
     public static class Region {
@@ -471,6 +462,10 @@ public class Constants {
     }
 
     public static class Record {
+
+        int readyType = -1, armor = -1, damage = -1;
+        boolean readySpell;
+        int weight, volume;
 
         int num;
         int offset;
@@ -977,7 +972,6 @@ public class Constants {
             if (e.frameIndex < rec.frames.length) {
                 e.frame = rec.frames[e.frameIndex];
             } else {
-                //System.out.printf("IREG Got object entry [%s] with incorrect frame [%d] frames length [%d] len [%d]\n", e, e.frameIndex, rec.frames.length, len);
                 e.frame = rec.frames[rec.frames.length - 1];
             }
 
@@ -995,7 +989,6 @@ public class Constants {
                 e.quality = data1 & 0xff;
                 e.tz = (bb.get() >> 4) & 0xf;
                 int data2 = read2(bb);
-                // Containers also have twelve-byte entries, with different meanings.
                 if (rec.getShapeClass() == Shapes.hatchable) {
                     e.egg = new EggData(type, probability, data1, data2);
                 }
@@ -1003,14 +996,18 @@ public class Constants {
 
             chunk.objects.add(e);
 
+            if (len == 12 && e.egg == null && rec.getShapeClass() != Shapes.virtue_stone
+                    && rec.getShapeClass() != Shapes.barge && read2(bb, bb.position() - 8) != 0) {
+                e.contents.addAll(NpcLoader.readInventory(bb, RECORDS, 0));
+                for (ObjectEntry item : e.contents) {
+                    item.owner = e;
+                }
+            }
+
         }
 
     }
 
-    /**
-     * Original IREG egg fields, including activation criteria, flags and
-     * usecode arguments.
-     */
     public static final class EggData {
 
         public final int typeWord, probability, data1, data2;
@@ -1041,8 +1038,12 @@ public class Constants {
         public int quality;
         public EggData egg;
         public NpcLoader.Npc npc;
+        public boolean fixed;
+        public ObjectEntry owner;
+        public int inventorySlot = -1;
+        public final List<ObjectEntry> contents = new ArrayList<>();
         public Frame frame;
-        public Chunk currentChunk; //current chunk that this object is in
+        public Chunk currentChunk;
         public boolean flat;
 
         public List<ObjectEntry> dependents = new ArrayList<>();
@@ -1123,6 +1124,7 @@ public class Constants {
                     byte b3 = bb.get();
 
                     ObjectEntry e = new ObjectEntry();
+                    e.fixed = true;
                     e.tx = (b0 >> 4) & 0xf;
                     e.ty = b0 & 0xf;
                     e.tz = b1 & 0xf;
