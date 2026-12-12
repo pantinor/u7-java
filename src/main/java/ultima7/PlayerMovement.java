@@ -6,10 +6,6 @@ import ultima7.Constants.Direction;
 import ultima7.GameData.Chunk;
 import ultima7.GameData.ObjectEntry;
 
-/**
- * Tile position and held-arrow handling, independent of rendering and camera
- * coordinates.
- */
 public final class PlayerMovement {
 
     static final float STEP_SECONDS = .1f;
@@ -51,8 +47,9 @@ public final class PlayerMovement {
                 || lift < 0 || lift > WorldCollision.MAX_LIFT) {
             throw new IllegalArgumentException("Position outside the world");
         }
-        if (actor != null && collision.chunkAt(x / 16, y / 16) == null)
+        if (actor != null && collision.chunkAt(x / 16, y / 16) == null) {
             throw new IllegalArgumentException("Avatar destination chunk is not loaded");
+        }
         this.x = x;
         this.y = y;
         this.lift = lift;
@@ -61,7 +58,6 @@ public final class PlayerMovement {
     }
 
     public void press(Direction direction) {
-        // OS key-repeat must not move an older held arrow ahead of a newer one.
         if (!held.contains(direction)) {
             held.add(direction);
         }
@@ -69,7 +65,9 @@ public final class PlayerMovement {
 
     public void release(Direction direction) {
         held.remove(direction);
-        if (held.isEmpty() && !mouseWalking) stand();
+        if (held.isEmpty() && !mouseWalking) {
+            stand();
+        }
     }
 
     public void clearInput() {
@@ -79,18 +77,16 @@ public final class PlayerMovement {
         stand();
     }
 
-    /**
-     * Aim relative to the marker, in original pixels, with screen Y increasing
-     * upward.
-     */
     public void aim(float dx, float dy) {
         pointerDirection = directionTo(dx, dy);
-        if (pointerDirection == null && mouseWalking && held.isEmpty()) stand();
+        if (pointerDirection == null && mouseWalking && held.isEmpty()) {
+            stand();
+        }
     }
 
     public static Direction directionTo(float dx, float dy) {
         if (dx * dx + dy * dy <= 16) {
-            return null; // Stop over the marker instead of oscillating around it.
+            return null;
         }
         int octant = (int) Math.floor(Math.atan2(dy, dx) / (Math.PI / 4) + 0.5);
         Direction[] directions = {Direction.EAST, Direction.NORTH_EAST, Direction.NORTH, Direction.NORTH_WEST,
@@ -100,7 +96,9 @@ public final class PlayerMovement {
 
     public void setMouseWalking(boolean walking) {
         mouseWalking = walking;
-        if (!walking && held.isEmpty()) stand();
+        if (!walking && held.isEmpty()) {
+            stand();
+        }
     }
 
     public boolean isMouseWalking() {
@@ -113,7 +111,9 @@ public final class PlayerMovement {
 
     public boolean step() {
         Direction direction = mouseWalking ? pointerDirection : held.isEmpty() ? null : held.get(held.size() - 1);
-        if (direction != null) return tryMove(direction);
+        if (direction != null) {
+            return tryMove(direction);
+        }
         stand();
         return false;
     }
@@ -125,7 +125,7 @@ public final class PlayerMovement {
                 && (collision.findWalkingLift(nextX, y, lift, height, actor) < 0
                 || collision.findWalkingLift(x, nextY, lift, height, actor) < 0)) {
             stand();
-            return false; // Do not squeeze diagonally between blocked cardinal tiles.
+            return false;
         }
         int nextLift = collision.findWalkingLift(nextX, nextY, lift, height, actor);
         if (nextLift < 0) {
@@ -141,7 +141,6 @@ public final class PlayerMovement {
         return true;
     }
 
-    /** Exult's Game_object::rotate table, indexed by the eight compass directions. */
     static int standingFrame(Direction direction) {
         return DIRECTION_FRAMES[direction.compassIndex];
     }
@@ -158,9 +157,13 @@ public final class PlayerMovement {
     }
 
     private void syncActor() {
-        if (actor == null) return;
+        if (actor == null) {
+            return;
+        }
         Chunk next = collision.chunkAt(x / 16, y / 16);
-        if (next == null) throw new IllegalArgumentException("Avatar destination chunk is not loaded");
+        if (next == null) {
+            throw new IllegalArgumentException("Avatar destination chunk is not loaded");
+        }
         if (next != actor.currentChunk) {
             actor.currentChunk.objects.removeIf(object -> object == actor);
             next.objects.add(actor);

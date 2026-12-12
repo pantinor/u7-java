@@ -13,20 +13,13 @@ import ultima7.GameData.ShapeRecord;
 import static ultima7.Constants.TILE_DIM;
 
 final class ObjectRendering {
+
     private final List<ShapeRecord> records;
 
     ObjectRendering(List<ShapeRecord> records) {
         this.records = records;
     }
 
-
-    /**
-     * Order overlapping sprites using their world footprints and lift. The
-     * volume model follows Exult's objs/ordinfo.h: a tile position is the
-     * southeast corner of the footprint, and height is measured in lift units,
-     * not image pixels. view is in unscaled world pixels with Y increasing
-     * southward.
-     */
     List<ObjectEntry> orderObjects(List<ObjectEntry> objects, float stateTime, Rectangle view) {
         return orderObjects(objects, stateTime, view, WorldVisibility.NO_CUTOFF);
     }
@@ -50,10 +43,6 @@ final class ObjectRendering {
             }
         }
 
-        // Match Exult's paint_map traversal: visit chunks along northeast
-        // diagonals, from west to east on each diagonal. Ambiguous overlaps at a
-        // chunk boundary depend on this starting order (e.g. a tree west of a wall).
-        // Explicit dependencies still take precedence over this traversal.
         infos.sort(Comparator.comparingInt((OrderingInfo info) -> info.tx / 16 + info.ty / 16)
                 .thenComparingInt(info -> info.tx / 16)
                 .thenComparingInt(info -> info.ty).thenComparingInt(info -> info.tx)
@@ -87,8 +76,6 @@ final class ObjectRendering {
     }
 
     private static void appendDependencies(ObjectEntry object, Set<ObjectEntry> visited, List<ObjectEntry> result) {
-        // Mark before descending, as Exult does, so ambiguous cycles cannot loop
-        // forever and an object reached through several dependencies is drawn once.
         if (!visited.add(object)) {
             return;
         }
@@ -105,10 +92,6 @@ final class ObjectRendering {
         return record.frame(index);
     }
 
-    /**
-     * Pick the foremost nontransparent, selectable sprite pixel in world
-     * coordinates.
-     */
     ObjectEntry pickObject(List<ObjectEntry> drawn, float worldX, float worldY, float stateTime) {
         for (int i = drawn.size() - 1; i >= 0; i--) {
             ObjectEntry object = drawn.get(i);

@@ -444,7 +444,6 @@ final class NpcSimulation extends Action {
             s.followY = ActorMotion.y(avatar);
             s.followZ = avatar.tz;
             if (party && distance > 0) {
-                // Like Exult's formation walking, use a cheap validated step when the way is clear.
                 int x = ActorMotion.x(s.actor) + Integer.signum(dx), y = ActorMotion.y(s.actor) + Integer.signum(dy);
                 int lift = s.motion.walkingLift(ActorMotion.x(s.actor), ActorMotion.y(s.actor), s.actor.tz, x, y, null);
                 if (lift >= 0 && s.motion.step(x, y, lift)) {

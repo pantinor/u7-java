@@ -55,7 +55,6 @@ final class Inventory {
     }
 
     boolean locked(ObjectEntry container) {
-        // Exult's Black Gate locked_containers table: locked chest and sealed box.
         return container != null && (container.shapeIndex == 522 || container.shapeIndex == 798);
     }
 

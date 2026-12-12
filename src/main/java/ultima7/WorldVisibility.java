@@ -9,10 +9,6 @@ import ultima7.GameData.Chunk;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
 
-/**
- * Player-relative cutaways and Black Gate dungeon blackness. Never changes
- * world objects.
- */
 public final class WorldVisibility {
 
     public static final int NO_CUTOFF = Integer.MAX_VALUE;
@@ -25,13 +21,8 @@ public final class WorldVisibility {
         this.world = world;
     }
 
-    /**
-     * Call before each rendered frame so object edits, moving geometry and
-     * teleports are observed.
-     */
     public void update(int x, int y, int lift) {
         dungeonChunks.clear();
-        // Exult's Map_chunk::is_roof probes four lifts above the actor's feet.
         int blocked = world.lowestBlockedLift(x, y, lift + 4);
         cutoffLift = blocked < 0 ? NO_CUTOFF : blocked;
         int ceiling = dungeonLiftAt(x, y);
@@ -46,10 +37,6 @@ public final class WorldVisibility {
         return dungeonLift;
     }
 
-    /**
-     * A screen point in original, Y-down world pixels, projected at the dungeon
-     * ceiling.
-     */
     public boolean isMasked(float worldX, float worldY) {
         if (dungeonLift == 0) {
             return false;
@@ -59,10 +46,6 @@ public final class WorldVisibility {
                 (int) Math.floor((worldY + offset) / Constants.TILE_DIM)) == 0;
     }
 
-    /**
-     * Horizontal black spans in original, Y-down world pixels; shared by
-     * drawing and tests.
-     */
     List<Rectangle> maskedSpans(Rectangle view) {
         List<Rectangle> spans = new ArrayList<>();
         if (dungeonLift == 0) {
@@ -101,7 +84,6 @@ public final class WorldVisibility {
 
     private int[] dungeonLevels(int cx, int cy) {
         int[] levels = new int[256];
-        // A cap's southeast anchor can belong to an adjacent chunk.
         for (int ownerY = cy; ownerY <= cy + 1; ownerY++) {
             for (int ownerX = cx; ownerX <= cx + 1; ownerX++) {
                 Chunk owner = world.chunkAt(ownerX, ownerY);

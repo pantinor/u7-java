@@ -18,7 +18,6 @@ import static ultima7.Constants.*;
 import static ultima7.GameDataLoader.read2;
 import static ultima7.GameDataLoader.read4;
 
-/** Loaded resources and mutable world state for one game. */
 public final class GameData implements Disposable {
 
     final Path staticDir;
@@ -47,7 +46,9 @@ public final class GameData implements Disposable {
     @Override
     public void dispose() {
         for (ShapeRecord record : records) {
-            if (record != null) record.dispose();
+            if (record != null) {
+                record.dispose();
+            }
         }
         records.clear();
         if (whitePixel != null) {
@@ -57,16 +58,22 @@ public final class GameData implements Disposable {
     }
 
     static Chunk chunkAt(Region[][] regions, int cx, int cy) {
-        if (cx < 0 || cy < 0) return null;
+        if (cx < 0 || cy < 0) {
+            return null;
+        }
         int sx = cx / CHUNKS_PER_REGION;
         int sy = cy / CHUNKS_PER_REGION;
-        if (sy >= regions.length || regions[sy] == null || sx >= regions[sy].length) return null;
+        if (sy >= regions.length || regions[sy] == null || sx >= regions[sy].length) {
+            return null;
+        }
         Region region = regions[sy][sx];
         return region == null ? null : region.chunks[cy % CHUNKS_PER_REGION][cx % CHUNKS_PER_REGION];
     }
 
     Chunk neighbor(Chunk chunk, Chunk.Neighbor direction) {
-        if (direction == Chunk.Neighbor.SELF) return chunk;
+        if (direction == Chunk.Neighbor.SELF) {
+            return chunk;
+        }
         return chunkAt(regions, chunk.sx * CHUNKS_PER_REGION + chunk.cx + direction.dx,
                 chunk.sy * CHUNKS_PER_REGION + chunk.cy + direction.dy);
     }
@@ -95,7 +102,6 @@ public final class GameData implements Disposable {
                 this.dy = dy;
             }
         }
-
 
         int sx;
         int sy;
@@ -190,7 +196,9 @@ public final class GameData implements Disposable {
                 texture = null;
             }
             if (bi != null) {
-                if (!bi.isDisposed()) bi.dispose();
+                if (!bi.isDisposed()) {
+                    bi.dispose();
+                }
                 bi = null;
             }
         }
@@ -403,10 +411,14 @@ public final class GameData implements Disposable {
         void dispose() {
             if (frames != null) {
                 for (Frame frame : frames) {
-                    if (frame != null) frame.dispose();
+                    if (frame != null) {
+                        frame.dispose();
+                    }
                 }
             }
-            for (Frame frame : reflectedFrames.values()) frame.dispose();
+            for (Frame frame : reflectedFrames.values()) {
+                frame.dispose();
+            }
             reflectedFrames.clear();
             anim = null;
         }
@@ -444,10 +456,6 @@ public final class GameData implements Disposable {
 
         }
 
-        /**
-         * Frame bit 5 requests Exult's NW/SE diagonal reflection, not the last
-         * stored frame.
-         */
         Frame frame(int index) {
             if (index >= 0 && index < frames.length) {
                 return frames[index];
@@ -739,7 +747,6 @@ public final class GameData implements Disposable {
 
     }
 
-    /** Borrowed by the HUD and map renderers. Only GameData disposes it. */
     Texture whitePixel() {
         if (whitePixel == null) {
             Pixmap pixel = new Pixmap(1, 1, Format.RGBA8888);

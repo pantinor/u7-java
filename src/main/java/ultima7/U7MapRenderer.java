@@ -219,8 +219,6 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         Frame frame = objects.frameFor(e, stateTime);
         TextureRegion tr = frame.texture;
 
-        // Exult anchors the hotspot at the bottom-right pixel of the object's tile.
-        // Apply signed frame extents before scaling and converting to LibGDX's Y-up coordinates.
         int lift = TILE_DIM * e.tz / 2;
         int hotspotX = (chunk.sx * 256 + chunk.cx * 16 + e.tx + 1) * TILE_DIM - 1 - lift;
         int hotspotY = (chunk.sy * 256 + chunk.cy * 16 + e.ty + 1) * TILE_DIM - 1 - lift;
@@ -232,8 +230,6 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         indexedSurface.draw(frame, worldX, worldY, rec.isTranslucent());
         if (rec.isTranslucent() && frame.hasTranslucentPixels()) {
             ResolvedSprite resolved = resolvedSprites.computeIfAbsent(frame, ResolvedSprite::new);
-            // A frame can be used by several windows with different backgrounds.
-            // Flush queued draws before changing its resolved texture.
             batch.flush();
             indexedSurface.copySpriteColors(frame, worldX, worldY, game.dayPalette(),
                     resolved.pixels.getPixels());

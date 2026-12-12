@@ -76,7 +76,6 @@ public final class DoorInteraction {
     }
 
     Result toggle(ObjectEntry door, int x, int y, int lift, int actorHeight) {
-        // Exult's BG inn-door scripts define frame % 4 as unlocked/open/locked/magic-locked.
         int state = door.frameIndex % 4;
         if (state == 2) {
             return Result.LOCKED;

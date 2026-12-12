@@ -13,9 +13,6 @@ import ultima7.GameData.Frame;
 import ultima7.GameData.Palette;
 import ultima7.GameData.ShapeRecord;
 
-/**
- * Original Ultima VII hand and eight short walking arrows from POINTERS.SHP.
- */
 final class MovementCursor implements com.badlogic.gdx.utils.Disposable {
 
     private final Map<Direction, Cursor> arrows = new EnumMap<>(Direction.class);

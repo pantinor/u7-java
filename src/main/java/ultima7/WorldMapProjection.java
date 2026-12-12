@@ -1,6 +1,5 @@
 package ultima7;
 
-/** Exult's Black Gate cloth-map projection, shared by markers and map selection. */
 final class WorldMapProjection {
     static double mapX(int tileX) { return tileX / 16.05 + 5; }
     static double mapY(int tileY) { return tileY / 15.95 + 4; }

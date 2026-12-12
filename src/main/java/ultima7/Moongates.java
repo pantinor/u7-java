@@ -7,18 +7,12 @@ import ultima7.GameData.Chunk;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.Region;
 
-/**
- * Black Gate travel rules. Gate identity comes from its IREG usecode egg, not
- * its picture.
- */
 public final class Moongates {
 
     public static final int SPIRITUALITY_ACTIVE = 0x134;
     private static final int MOONGATE_USECODE = 0x6db;
     private static final int FIRE_USECODE = 0x6f9;
 
-    // Original BG USECODE function 0x823, indexed by egg quality (zero based).
-    // These are arrival tiles, deliberately offset from the gate's trigger footprint.
     private static final Destination[] DESTINATIONS = {
         new Destination("Britain", 0x4cf, 0x522, 0),
         new Destination("Jhelom", 0x105, 0xb0a, 0),
@@ -30,7 +24,7 @@ public final class Moongates {
         new Destination("Spirituality", 0xb67, 0x962, 2),
         new Destination("Moonglow", 0xb3f, 0x712, 0)
     };
-    // The Isle of Fire exit is a special branch in original function 0x6f9, quality 20.
+
     private static final Destination FIRE_EXIT = new Destination("Moonglow", 0xab4, 0x618, 0);
 
     private final WorldCollision collision;
@@ -105,10 +99,6 @@ public final class Moongates {
                 && y <= gy && y > gy - shape.get3dYtiles(gate.frameIndex);
     }
 
-    /**
-     * Suppress activation only when a teleport places the walker inside a
-     * trigger.
-     */
     public void arrived(int x, int y, int lift) {
         arrivalGuard = false;
         for (ObjectEntry gate : gates) {
@@ -119,10 +109,6 @@ public final class Moongates {
         }
     }
 
-    /**
-     * Called only after a successful walking step; never chains teleports on
-     * arrival.
-     */
     public Destination step(PlayerMovement walker) {
         ObjectEntry entered = null;
         for (ObjectEntry gate : gates) {
@@ -152,7 +138,6 @@ public final class Moongates {
     }
 
     private Destination findLanding(Destination destination, int height) {
-        // Like Exult's party teleport, accommodate an occupied arrival tile locally.
         for (int radius = 0; radius <= 3; radius++) {
             for (int dy = -radius; dy <= radius; dy++) {
                 for (int dx = -radius; dx <= radius; dx++) {
