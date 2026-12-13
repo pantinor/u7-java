@@ -31,6 +31,7 @@ final class SaveGame {
 
     static final class Activity {
 
+        int floorX, floorY, floorZ;
         int actor, type, x, y, z, phase, patrol, direction, furniture, station, retries;
         boolean active, travel, talked;
         double due;
@@ -40,6 +41,7 @@ final class SaveGame {
 
         int object, spawnEgg;
         Integer alignment, schedule;
+        double wakeAt;
         int[] properties;
     }
 

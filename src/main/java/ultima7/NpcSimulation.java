@@ -33,6 +33,8 @@ final class NpcSimulation extends Action {
         NpcPathfinder search;
         List<NpcPathfinder.Node> path;
         ObjectEntry furniture, station;
+        int floorX, floorY, floorZ;
+        boolean lying;
 
         State(WorldCollision world, ObjectEntry actor) {
             this.actor = actor;
@@ -61,6 +63,181 @@ final class NpcSimulation extends Action {
     private double seconds, activationAt;
     private int initialMinutes = 360, previousPeriod = 2, pathCursor;
     int lastEvents, lastPathNodes;
+
+    private State rest;
+    private int callback, callbackEvent;
+    private float darkness;
+    private boolean fadingOut;
+    private final Map<ObjectEntry, Double> wakeTimes = new IdentityHashMap<>();
+
+    boolean resting() {
+        return rest != null;
+    }
+
+    void fade(boolean out) {
+        if (rest != null) {
+            fadingOut = out;
+        }
+    }
+
+    float darkness() {
+        return darkness;
+    }
+
+    void advanceTime(int ticks) {
+        // Usecode supplies 25 ticks per minute. Keep real-time script deadlines intact.
+        initialMinutes += (Math.max(0, ticks) / 25 + 7) / 15 * 15;
+        usecode.weather.update(gameMinutes(), avatar);
+    }
+
+    void timedSleep(ObjectEntry actor, boolean asleep) {
+        ActorMotion motion = new ActorMotion(world, actor);
+        if (!asleep) {
+            wakeTimes.remove(actor);
+            if (actor == avatar && rest != null && rest.lying) {
+                finishRest();
+            } else if ((actor.frameIndex & 15) == 13 && !usecode.isDead(actor)) {
+                motion.stand();
+            }
+        } else if (scheduleType(actor) != SLEEP && !usecode.isDead(actor)) {
+            State s = byActor.get(actor);
+            if (s != null && s.walking) {
+                cancel(s);
+                if (s.active) {
+                    enqueue(s, 1);
+                }
+            }
+            wakeTimes.put(actor, seconds + 5 + Math.random() * 5);
+            motion.frame((actor.frameIndex & 48) + 13);
+        }
+    }
+
+    double wakeAt(ObjectEntry actor) {
+        return wakeTimes.getOrDefault(actor, 0.0);
+    }
+
+    void restoreWake(ObjectEntry actor, double at) {
+        if (at > 0) {
+            wakeTimes.put(actor, at);
+        } // Older saves can contain a fountain sleep flag without a timer.
+        else if (actor == avatar && usecode.asleep(actor)) {
+            timedSleep(actor, true);
+        }
+    }
+
+    private void updateSleep(float delta) {
+        darkness = Math.max(0, Math.min(1, darkness + (fadingOut ? 1 : -1) * delta * 2));
+        if (!wakeTimes.isEmpty()) {
+            wakeSleepers();
+        }
+        if (rest != null && seconds >= rest.due) {
+            updateRest(rest);
+        }
+    }
+
+    private void wakeSleepers() {
+        var it = wakeTimes.entrySet().iterator();
+        while (it.hasNext()) {
+            var timer = it.next();
+            ObjectEntry actor = timer.getKey();
+            if (seconds < timer.getValue() || usecode.isDead(actor) || usecode.health(actor) <= 0) {
+                continue;
+            }
+            it.remove();
+            if (scheduleType(actor) != SLEEP) {
+                usecode.sleeping(actor, false);
+                new ActorMotion(world, actor).stand();
+            }
+        }
+    }
+
+    private void updateRest(State s) {
+        if (s.lying) {
+            // Fail safe if a modded script never sends its wake callback.
+            finishRest();
+            return;
+        }
+        ObjectEntry bed = s.furniture;
+        if (bed.currentChunk == null || usecode.cannotAct(avatar, false)) {
+            finishRest();
+            return;
+        }
+        if (!s.search.done) {
+            lastPathNodes += s.search.advance(PATH_SLICE);
+        }
+        if (!s.search.done) {
+            return;
+        }
+        List<NpcPathfinder.Node> path = s.search.path;
+        if (path != null && s.pathIndex < path.size()) {
+            NpcPathfinder.Node step = path.get(s.pathIndex++);
+            if (s.motion.step(step.x, step.y, step.z)) {
+                s.due = seconds + STEP_SECONDS;
+                return;
+            }
+        } else if (path != null && world.canReach(avatar, bed)) {
+            if (callback != 0) {
+                finishRest();
+                usecode.queue(bed, callback, callbackEvent);
+                return;
+            }
+            if (!occupiedFurniture(bed, s, true) && lieDown(s)) {
+                s.due = seconds + 8;
+                usecode.queue(bed, 0x622, Usecode.DOUBLE_CLICK);
+                return;
+            }
+        }
+        finishRest();
+        usecode.message("I cannot reach that spot.");
+    }
+
+    boolean approachBed(ObjectEntry bed, int x, int y, int z, int function, int event) {
+        if (rest != null || bed == null || bed.currentChunk == null || usecode.cannotAct(avatar, false)) {
+            return false;
+        }
+        State s = new State(world, avatar);
+        if (function == 0) {
+            bed = bedTop(bed);
+        }
+        if (furnitureUsers.containsKey(bed) || function == 0 && occupiedFurniture(bed, s, true)) {
+            usecode.message("That bed is occupied.");
+            return false;
+        }
+        s.search = function == 0 ? new NpcPathfinder(world, s.motion, bed)
+                : new NpcPathfinder(world, s.motion, x, y, z, 0);
+        if (function != 0) {
+            if (s.motion.footprintLift(x, y, z, avatar.frameIndex & 48, null) != z) {
+                return false;
+            }
+            // The bedroll script tries adjacent destinations until one succeeds.
+            while (!s.search.done) {
+                s.search.advance(PATH_SLICE);
+            }
+            if (s.search.path == null) {
+                return false;
+            }
+        }
+        s.type = SLEEP;
+        s.furniture = bed;
+        furnitureUsers.put(bed, s);
+        callback = function;
+        callbackEvent = event;
+        rest = s;
+        return true;
+    }
+
+    private void finishRest() {
+        if (rest == null) {
+            return;
+        }
+        State s = rest;
+        rest = null;
+        fadingOut = false;
+        releaseFurniture(s);
+        if (!usecode.cannotAct(avatar, false)) {
+            s.motion.stand();
+        }
+    }
 
     NpcSimulation(WorldCollision world, NpcSchedules schedules, UsecodeWorld usecode) {
         this.world = world;
@@ -100,14 +277,21 @@ final class NpcSimulation extends Action {
     }
 
     void unregisterCreature(ObjectEntry actor) {
+        wakeTimes.remove(actor);
         State state = byActor.remove(actor);
-        if (state == null) return;
+        if (state == null) {
+            return;
+        }
         cancel(state);
         states.remove(state);
         partyFollowers.remove(state);
         roster.removeIf(o -> o == actor);
-        if (pathCursor >= states.size()) pathCursor = 0;
-        if (justDismissed == state) justDismissed = null;
+        if (pathCursor >= states.size()) {
+            pathCursor = 0;
+        }
+        if (justDismissed == state) {
+            justDismissed = null;
+        }
     }
 
     double elapsedSeconds() {
@@ -119,6 +303,9 @@ final class NpcSimulation extends Action {
     }
 
     int scheduleType(ObjectEntry actor) {
+        if (actor == avatar) {
+            return rest != null && rest.lying ? SLEEP : FOLLOW;
+        }
         State s = byActor.get(actor);
         return s == null ? actor.npc.schedule : s.type;
     }
@@ -136,6 +323,7 @@ final class NpcSimulation extends Action {
         justDismissed = null;
         // Long stalls do not build an unbounded simulation catch-up backlog.
         seconds += Math.min(delta, .25f);
+        updateSleep(Math.min(delta, .25f));
         int period = gameMinutes() / 180;
         if (period != previousPeriod) {
             previousPeriod = period;
@@ -219,9 +407,7 @@ final class NpcSimulation extends Action {
         s.ax = ActorMotion.x(actor);
         s.ay = ActorMotion.y(actor);
         s.az = actor.tz;
-        if (type != SLEEP) {
-            usecode.sleeping(actor, false);
-        }
+        wakeForSchedule(s);
         activationAt = 0;
         if (s.active) {
             enqueue(s, 0);
@@ -263,9 +449,17 @@ final class NpcSimulation extends Action {
         s.ay = s.daily.y;
         s.az = s.daily.lift;
         s.travel = distance(s.actor, s.ax, s.ay) > 3 || Math.abs(s.actor.tz - s.az) > 1;
-        if (s.type != SLEEP) {
-            usecode.sleeping(s.actor, false);
+        wakeForSchedule(s);
+    }
+
+    private void wakeForSchedule(State s) {
+        if (s.type == SLEEP || wakeAt(s.actor) > 0) {
+            return;
         }
+        if ((s.actor.frameIndex & 15) == 13) {
+            s.motion.stand();
+        }
+        usecode.sleeping(s.actor, false);
     }
 
     private void updateActivation() {
@@ -313,6 +507,18 @@ final class NpcSimulation extends Action {
 
     private void releaseFurniture(State s) {
         if (s.furniture != null) {
+            ObjectEntry bed = s.furniture;
+            if (s.lying) {
+                s.lying = false;
+                if (bed.frameIndex >= 4 && bed.frameIndex <= 16 && bed.frameIndex % 2 == 0) {
+                    new ActorMotion(world, bed).frame(bed.frameIndex - 1);
+                }
+                usecode.sleeping(s.actor, false);
+                s.motion.stand();
+                if (!placeNear(s, s.floorX, s.floorY, s.floorZ, 0, 6)) {
+                    placeNear(s, ActorMotion.x(bed), ActorMotion.y(bed), bed.tz, 1, 6);
+                }
+            }
             furnitureUsers.remove(s.furniture, s);
         }
         s.furniture = null;
@@ -325,7 +531,7 @@ final class NpcSimulation extends Action {
     }
 
     private void update(State s) {
-        if (usecode.scripted(s.actor) || usecode.cannotAct(s.actor, s.type == SLEEP)) {
+        if (wakeAt(s.actor) > 0 || usecode.scripted(s.actor) || usecode.cannotAct(s.actor, s.type == SLEEP)) {
             enqueue(s, 1);
             return;
         }
@@ -368,7 +574,7 @@ final class NpcSimulation extends Action {
                     roam(s, 4);
                     return;
                 }
-                // Fall through for the original stationary NPCs.
+            // Fall through for the original stationary NPCs.
             case WAIT:
             case 10:
             case 24:
@@ -454,7 +660,8 @@ final class NpcSimulation extends Action {
         s.walking = true;
         s.path = null;
         s.pathIndex = 0;
-        s.search = new NpcPathfinder(world, s.motion, x, y, z, tolerance);
+        s.search = s.type == SLEEP && s.furniture != null ? new NpcPathfinder(world, s.motion, s.furniture)
+                : new NpcPathfinder(world, s.motion, x, y, z, tolerance);
     }
 
     private void walk(State s) {
@@ -615,6 +822,19 @@ final class NpcSimulation extends Action {
         }
     }
 
+    private ObjectEntry bedTop(ObjectEntry bed) {
+        if (bed.frameIndex >= 3) {
+            return bed;
+        }
+        for (ObjectEntry top : nearby(ActorMotion.x(bed), ActorMotion.y(bed), 1)) {
+            if (top.shapeIndex == bed.shapeIndex && top.tz / 5 == bed.tz / 5
+                    && top.frameIndex >= 3 && top.frameIndex <= 16) {
+                return top;
+            }
+        }
+        return bed;
+    }
+
     private void furniture(State s) {
         boolean sleep = s.type == SLEEP;
         if (s.furniture == null || s.furniture.currentChunk == null || distance(s.furniture, s.ax, s.ay) > 24) {
@@ -622,7 +842,13 @@ final class NpcSimulation extends Action {
             for (ObjectEntry object : nearby(s.ax, s.ay, 24)) {
                 int shape = object.shapeIndex;
                 boolean matches = sleep ? shape == 696 || shape == 1011 || shape == 363 || shape == 312 : shape == 873 || shape == 292;
-                if (!matches || furnitureUsers.containsKey(object) || occupiedFurniture(object, s, sleep)
+                if (!matches) {
+                    continue;
+                }
+                if (sleep) {
+                    object = bedTop(object);
+                }
+                if (furnitureUsers.containsKey(object) || occupiedFurniture(object, s, sleep)
                         || Math.abs(object.tz - s.actor.tz) > 5) {
                     continue;
                 }
@@ -635,7 +861,11 @@ final class NpcSimulation extends Action {
             }
         }
         if (s.furniture == null) {
-            s.motion.stand();
+            if (sleep && s.motion.frame((s.actor.frameIndex & 48) + 13)) {
+                usecode.sleeping(s.actor, true);
+            } else {
+                s.motion.stand();
+            }
             enqueue(s, 5);
             return;
         }
@@ -644,20 +874,12 @@ final class NpcSimulation extends Action {
         int[] ox = {0, 1, 0, -1}, oy = {-1, 0, 1, 0};
         int x = ActorMotion.x(f) + (sleep ? 0 : ox[direction]), y = ActorMotion.y(f) + (sleep ? 0 : oy[direction]);
         if (sleep) {
-            if (distance(s.actor, x, y) > 1) {
+            if (!s.lying && !NpcPathfinder.besideBed(world, f, ActorMotion.x(s.actor), ActorMotion.y(s.actor), s.actor.tz)) {
                 startWalk(s, x, y, f.tz, 1);
                 return;
             }
-            int z = world.findItemDropLift(s.actor, x, y, f.tz + Math.max(1, world.record(f.shapeIndex).get3dHeight()));
-            if (z < 0 || z > f.tz + Math.max(1, world.record(f.shapeIndex).get3dHeight())) {
+            if (!s.lying && (!world.canReach(s.actor, f) || occupiedFurniture(f, s, true) || !lieDown(s))) {
                 releaseFurniture(s);
-                enqueue(s, 3);
-                return;
-            }
-            s.motion.move(x, y, z);
-            int facing = f.shapeIndex == 696 || f.shapeIndex == 363 ? 32 : 0;
-            if (s.motion.frame(facing + 13)) {
-                usecode.sleeping(s.actor, true);
             }
         } else {
             if (distance(s.actor, x, y) > 0) {
@@ -670,14 +892,37 @@ final class NpcSimulation extends Action {
         enqueue(s, 3);
     }
 
+    private boolean lieDown(State s) {
+        ObjectEntry bed = s.furniture;
+        int facing = bed.shapeIndex == 696 || bed.shapeIndex == 363 ? 32 : 0;
+        if (!s.motion.frame(facing + 13)) {
+            return false;
+        }
+        s.floorX = ActorMotion.x(s.actor);
+        s.floorY = ActorMotion.y(s.actor);
+        s.floorZ = s.actor.tz;
+        s.lying = true;
+        if (bed.frameIndex >= 3 && bed.frameIndex < 16 && bed.frameIndex % 2 == 1) {
+            new ActorMotion(world, bed).frame(bed.frameIndex + 1);
+        }
+        boolean covers = bed.frameIndex >= 4 && bed.frameIndex <= 16 && bed.frameIndex % 2 == 0;
+        int lift = bed.tz + (covers ? 0 : world.record(bed.shapeIndex).get3dHeight());
+        usecode.sleeping(s.actor, true);
+        s.motion.move(ActorMotion.x(bed), ActorMotion.y(bed), lift);
+        return true;
+    }
+
     private boolean occupiedFurniture(ObjectEntry furniture, State user, boolean bed) {
         int[] ox = {0, 1, 0, -1}, oy = {-1, 0, 1, 0};
         int direction = furniture.frameIndex % 4;
         int x = ActorMotion.x(furniture) + (bed ? 0 : ox[direction]);
         int y = ActorMotion.y(furniture) + (bed ? 0 : oy[direction]);
+        ShapeRecord shape = world.record(furniture.shapeIndex);
+        int width = bed ? shape.get3dXtiles(furniture.frameIndex) : 1;
+        int depth = bed ? shape.get3dYtiles(furniture.frameIndex) : 1;
         for (ObjectEntry other : roster) {
-            if (other != user.actor && other.currentChunk != null && ActorMotion.x(other) == x && ActorMotion.y(other) == y
-                    && Math.abs(other.tz - furniture.tz) <= 5) {
+            if (other != user.actor && other.currentChunk != null && ActorMotion.x(other) <= x && ActorMotion.x(other) > x - width
+                    && ActorMotion.y(other) <= y && ActorMotion.y(other) > y - depth && other.tz / 5 == furniture.tz / 5) {
                 return true;
             }
         }
@@ -794,6 +1039,9 @@ final class NpcSimulation extends Action {
             a.patrol = s.patrol;
             a.direction = s.patrolDirection;
             a.retries = s.retries;
+            a.floorX = s.floorX;
+            a.floorY = s.floorY;
+            a.floorZ = s.floorZ;
             a.furniture = SaveGame.id(s.furniture, visited);
             a.station = SaveGame.id(s.station, visited);
             world.activities.add(a);
@@ -823,6 +1071,10 @@ final class NpcSimulation extends Action {
             s.patrolDirection = a.direction;
             s.retries = a.retries;
             s.furniture = save.object(a.furniture);
+            s.lying = s.furniture != null && s.type == SLEEP && (s.actor.frameIndex & 15) == 13;
+            s.floorX = s.lying && a.floorX == 0 && a.floorY == 0 ? ActorMotion.x(s.furniture) : a.floorX;
+            s.floorY = s.lying && a.floorX == 0 && a.floorY == 0 ? ActorMotion.y(s.furniture) : a.floorY;
+            s.floorZ = a.floorZ;
             s.station = save.object(a.station);
             if (s.furniture != null) {
                 furnitureUsers.put(s.furniture, s);

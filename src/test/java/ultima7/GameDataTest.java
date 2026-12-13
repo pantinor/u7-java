@@ -75,6 +75,7 @@ public class GameDataTest {
                 checkWallControls(game);
                 checkFountains(game);
                 checkWolfEncounter(game);
+                checkDebrisMove(game);
                 Chunk last = game.regions[11][11].chunks[15][15];
                 ByteBuffer map = ByteBuffer.wrap(java.nio.file.Files.readAllBytes(root.resolve("U7MAP")))
                         .order(ByteOrder.LITTLE_ENDIAN);
@@ -329,6 +330,21 @@ public class GameDataTest {
         assertTrue(pending[0].choices().containsAll(List.of("Yes", "No")));
         pending[0] = null;
         checkSave(game, world, sim, scripts);
+    }
+
+    private void checkDebrisMove(GameData game) {
+        WorldCollision map = new WorldCollision(game.regions, game.records);
+        ObjectEntry avatar = new UsecodeWorld(game.regions, game.records).actor(-356);
+        assertTrue(new ActorMotion(map, avatar).move(853, 1882, 0));
+        ObjectEntry debris = map.chunkAt(849 / 16, 1882 / 16).objects.stream()
+                .filter(o -> o.shapeIndex == 201 && ActorMotion.x(o) == 849 && ActorMotion.y(o) == 1882)
+                .findFirst().orElseThrow();
+        Inventory inventory = new Inventory(game.records, avatar);
+        assertTrue(inventory.canGrab(debris, map));
+        assertNull(inventory.moveOnMap(debris, map, 851, 1882, 0));
+        assertEquals(ActorMotion.x(debris), 851);
+        assertEquals(ActorMotion.y(debris), 1882);
+        assertEquals(debris.tz, 0);
     }
 
     private void checkWolfEncounter(GameData game) throws Exception {
@@ -1048,6 +1064,7 @@ public class GameDataTest {
         sim.act(.15f);
         try {
             world.weather.set(WorldWeather.FOG, 15, sim.gameMinutes(), null);
+            world.setFlag(mayor, 1, true);
             SaveGame snapshot = SaveGame.capture(game, world, sim, scripts, "Trinsic", null);
             snapshot.write(file);
             item.quality = 1;
@@ -1076,6 +1093,9 @@ public class GameDataTest {
                 assertTrue(next.isParty(next.actor(-1)));
                 assertEquals(new Inventory(copy.records, next.actor(-356)).count(next.partyMembers(), 644, -1, -1), coins);
                 assertEquals(clock.scheduleType(next.actor(-12)), sim.scheduleType(world.actor(-12)));
+                assertTrue(sim.wakeAt(mayor) > sim.elapsedSeconds());
+                assertEquals(clock.wakeAt(next.actor(-12)), sim.wakeAt(mayor), .001);
+                assertTrue(next.cannotAct(next.actor(-12), false));
                 assertTrue(next.actor(-12).contents.isEmpty());
                 assertEquals(next.intrinsic(0x20, new Object[]{-356, 1}, avatar),
                         world.intrinsic(0x20, new Object[]{-356, 1}, avatar));
@@ -1132,6 +1152,8 @@ public class GameDataTest {
                 int x = ActorMotion.x(companion), y = ActorMotion.y(companion);
                 for (int i = 0; i < 240; i++) clock.act(1f / 60);
                 assertTrue(x != ActorMotion.x(companion) || y != ActorMotion.y(companion), "Iolo should resume walking home");
+                for (int i = 0; i < 9; i++) clock.act(.25f);
+                assertFalse(state.asleep(state.actor(-12)), "Saved magical sleep must expire after loading");
             } finally {
                 restored.dispose();
             }

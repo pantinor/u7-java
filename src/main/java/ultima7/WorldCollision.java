@@ -141,12 +141,19 @@ public final class WorldCollision {
                 || target.owner != null || Math.abs(actor.tz - target.tz) > 5) {
             return false;
         }
+        return canReachAt(actor, target, ActorMotion.x(target), ActorMotion.y(target), target.tz, wallMounted);
+    }
+
+    boolean canPlace(ObjectEntry actor, ObjectEntry item, int x, int y, int lift) {
+        return Math.abs(actor.tz - lift) <= 5 && canReachAt(actor, item, x, y, lift, false);
+    }
+
+    private boolean canReachAt(ObjectEntry actor, ObjectEntry target, int tx, int ty, int targetLift, boolean wallMounted) {
         ShapeRecord body = record(actor.shapeIndex), item = record(target.shapeIndex);
         if (body == null || item == null) return false;
 
         // Tile anchors are the southeast corners. Measure from the closest edges.
         int ax = ActorMotion.x(actor), ay = ActorMotion.y(actor);
-        int tx = ActorMotion.x(target), ty = ActorMotion.y(target);
         int x = Math.min(ax, Math.max(tx, ax - body.get3dXtiles(actor.frameIndex) + 1));
         int y = Math.min(ay, Math.max(ty, ay - body.get3dYtiles(actor.frameIndex) + 1));
         int endX = Math.min(tx, Math.max(x, tx - item.get3dXtiles(target.frameIndex) + 1));
@@ -156,7 +163,7 @@ public final class WorldCollision {
 
         // Trace from shoulder height to the item, including vertical obstructions.
         int z = actor.tz + Math.max(0, body.get3dHeight() - 1);
-        int dz = target.tz - z;
+        int dz = targetLift - z;
         int steps = Math.max(Math.max(Math.abs(dx), Math.abs(dy)), Math.abs(dz));
         int previousX = x, previousY = y;
         for (int i = 1; i <= steps; i++) {

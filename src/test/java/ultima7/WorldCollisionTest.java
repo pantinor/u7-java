@@ -44,6 +44,54 @@ public class WorldCollisionTest {
     }
 
     @Test
+    public void moveAcrossChunksAndOntoSurfacePreservesObjectAndContents() {
+        world.shape(1, true, false, 1, 1, 4);
+        world.shape(2, false, false, 1, 1, 1).weight = 1;
+        world.shape(3, true, false, 1, 1, 3);
+        ObjectEntry avatar = world.object(1, 14, 8, 0);
+        Inventory inventory = new Inventory(world.records, avatar);
+        ObjectEntry bag = world.object(2, 15, 8, 0);
+        ObjectEntry child = inventory.create(2, 0, 0);
+        assertTrue(inventory.transfer(child, bag));
+        var original = bag.currentChunk;
+        world.object(3, 17, 8, 0);
+        assertNull(inventory.moveOnMap(bag, world.collision, 16, 8, 0));
+        assertFalse(original.objects.contains(bag));
+        assertSame(bag.currentChunk, world.chunk(16, 8));
+        assertEquals(ActorMotion.x(bag), 16);
+        assertEquals(bag.tz, 0);
+        assertNull(inventory.moveOnMap(bag, world.collision, 17, 8, 0));
+        assertEquals(bag.tz, 3);
+        assertSame(child.owner, bag);
+        assertEquals(bag.currentChunk.objects.stream().filter(o -> o == bag).count(), 1L);
+    }
+
+    @Test
+    public void invalidMapReleasesLeaveTheItemInPlace() {
+        world.shape(1, true, false, 1, 1, 4);
+        world.shape(2, false, false, 1, 1, 1).weight = 11;
+        world.shape(3, true, false, 1, 1, 6);
+        ObjectEntry avatar = world.object(1, 13, 8, 0);
+        avatar.npc = new NpcLoader.Npc(0, "Avatar", 13, 8, 0, 1, 0, true, false, 0, 0);
+        avatar.npc.properties[0] = 1;
+        Inventory inventory = new Inventory(world.records, avatar);
+        ObjectEntry item = world.object(2, 14, 8, 0);
+        var original = item.currentChunk;
+        world.object(3, 16, 8, 0);
+        assertNotNull(inventory.moveOnMap(item, world.collision, 16, 8, 0));
+        assertNotNull(inventory.moveOnMap(item, world.collision, 17, 8, 0));
+        assertNotNull(inventory.moveOnMap(item, world.collision, 7, 8, 0));
+        assertTrue(inventory.transfer(inventory.create(2, 0, 0), item));
+        assertFalse(inventory.canGrab(item, world.collision));
+        assertNotNull(inventory.moveOnMap(item, world.collision, 15, 8, 0));
+        assertSame(item.currentChunk, original);
+        assertTrue(original.objects.contains(item));
+        assertEquals(ActorMotion.x(item), 14);
+        assertEquals(ActorMotion.y(item), 8);
+        assertEquals(item.tz, 0);
+    }
+
+    @Test
     public void reachUsesNearestEdgeAndIgnoresLooseObjects() {
         world.shape(1, true, false, 1, 1, 4);
         world.shape(2, true, false, 3, 1, 2).weight = 1;

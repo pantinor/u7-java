@@ -261,6 +261,30 @@ final class UsecodeScheduler {
         }
     }
 
+    void refreshFrame(ObjectEntry item) {
+        ShapeRecord shape = map.record(item.shapeIndex);
+        if (shape != null) {
+            item.flat = shape.get3dHeight() == 0;
+            new ActorMotion(map, item).frame(item.frameIndex);
+        }
+    }
+
+    boolean hasRoom(ObjectEntry ignore, int shape, int frame, int x, int y, int z) {
+        ShapeRecord record = map.record(shape);
+        if (record == null || z < 0 || z > WorldCollision.MAX_LIFT) {
+            return false;
+        }
+        for (int ty = y; ty > y - record.get3dYtiles(frame); ty--) {
+            for (int tx = x; tx > x - record.get3dXtiles(frame); tx--) {
+                if (tx < 0 || ty < 0 || !map.clearOfObjects(tx, ty, z, Math.max(1, record.get3dHeight()), ignore)
+                        || map.findWalkingLift(tx, ty, z, 1, ignore) != z) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     boolean place(ObjectEntry item, int tx, int ty, int lift) {
         if (item.npc != null || lift < 0 || lift > 15 || tx < 0 || ty < 0 || map.chunkAt(tx / 16, ty / 16) == null) {
             return false;
@@ -347,7 +371,9 @@ final class UsecodeScheduler {
         actors.removeIf(actor -> actor == creature);
         events.removeIf(event -> event.caller == creature);
         scripts.removeIf(script -> script.motion.actor == creature);
-        if (running != null && running.motion.actor == creature) running.cancelled = true;
+        if (running != null && running.motion.actor == creature) {
+            running.cancelled = true;
+        }
     }
 
     void halt(ObjectEntry target) {
@@ -430,7 +456,9 @@ final class UsecodeScheduler {
         saved.nextProximity = nextProximity;
         saved.cursor = proximityIndex;
         eggs.capture(saved, visited);
-        for (Event e : events) saved.events.add(new int[]{SaveGame.id(e.caller, visited), e.function, e.event});
+        for (Event e : events) {
+            saved.events.add(new int[]{SaveGame.id(e.caller, visited), e.function, e.event});
+        }
         scripts.stream().sorted(Comparator.comparingLong(s -> s.order)).forEach(s -> {
             SaveGame.Task task = new SaveGame.Task();
             task.target = SaveGame.id(s.motion.actor, visited);

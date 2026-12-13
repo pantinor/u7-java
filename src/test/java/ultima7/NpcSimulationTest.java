@@ -270,6 +270,103 @@ public class NpcSimulationTest {
         }
     }
 
+    @Test public void occupiedBedChecksEntireFootprint() throws Exception {
+        try (Fixture f = new Fixture(12, 7, 15, timetable(new int[0][]))) {
+            f.data.shape(696, true, false, 5, 3, 1);
+            ObjectEntry bed = f.data.object(696, 15, 8, 0);
+            List<String> messages = new ArrayList<>();
+            new UsecodeScheduler(new Usecode(UsecodeTest.function(1, 0, 0, "", new int[0], 0x25)),
+                    new byte[0], f.world, f.data.collision, (actor, session) -> fail(), messages::add);
+            f.world.intrinsic(0x77, new Object[]{bed}, bed);
+            assertFalse(f.sim.resting());
+            assertTrue(messages.get(0).contains("occupied"));
+            assertEquals(ActorMotion.x(f.avatar), 8);
+        }
+    }
+
+    @Test public void magicalSleepExpiresWithoutSkippingHours() {
+        try (Fixture f = new Fixture(12, 10, 15, timetable(new int[0][]))) {
+            f.world.setFlag(f.avatar, 1, true);
+            f.world.setFlag(f.npc, 1, true);
+            f.run(4);
+            assertTrue(f.world.cannotAct(f.avatar, false));
+            assertEquals(f.avatar.frameIndex & 15, 13);
+            f.world.setFlag(f.npc, 1, false);
+            assertFalse(f.world.cannotAct(f.npc, false));
+            f.run(7);
+            assertFalse(f.world.cannotAct(f.avatar, false));
+            assertEquals(f.avatar.frameIndex & 15, 0);
+            assertEquals(f.sim.gameMinutes(), 362);
+        }
+    }
+
+    @Test public void originalBedScripts() throws Exception {
+        String directory = System.getProperty("ultima7.staticDir");
+        if (directory == null) throw new SkipException("Original USECODE required");
+        for (int hours : new int[]{8, 0, 4, -1}) {
+            try (Fixture f = new Fixture(8, 10, 15, timetable(new int[0][]))) {
+                for (int shape : new int[]{696, 583, 1011}) {
+                    f.data.shape(shape, true, false, shape == 696 ? 5 : 3,
+                            shape == 696 ? 3 : shape == 583 ? 1 : 5, 1).frames = f.data.records.get(100).frames;
+                }
+                ObjectEntry bed = f.data.object(hours == 4 ? 583 : 696, 15, 8, 0);
+                if (hours != 4) bed.frameIndex = 3;
+                byte[] flags = new byte[2048];
+                flags[0x3b] = 1;
+                if (hours >= 0) f.world.setFlag(f.npc, 6, true);
+                f.world.intrinsic(0x21, new Object[]{f.npc, 9, 9 - f.world.actorProperties(f.npc)[9]}, f.npc);
+                f.world.intrinsic(0x21, new Object[]{f.npc, 3, -8}, f.npc);
+                f.world.setFlag(f.avatar, 8, true);
+                f.world.intrinsic(0x21, new Object[]{f.avatar, 3, -16}, f.avatar);
+                f.world.intrinsic(0x21, new Object[]{f.avatar, 9, 18 - f.world.actorProperties(f.avatar)[9]}, f.avatar);
+                int[] prompts = {0};
+                UsecodeScheduler scripts = new UsecodeScheduler(new Usecode(Path.of(directory, "USECODE")),
+                        flags, f.world, f.data.collision, (actor, session) -> {
+                    for (int i = 0; i < 20 && session.waiting() != Usecode.Wait.DONE; i++) {
+                        if (session.waiting() == Usecode.Wait.NUMBER) {
+                            prompts[0]++;
+                            assertEquals(session.initial(), 8);
+                            assertEquals(f.avatar.frameIndex & 15, 13);
+                            assertTrue(session.number(hours));
+                        } else if (session.waiting() == Usecode.Wait.TEXT) session.advance();
+                        else fail(session.waiting() + " " + session.error());
+                    }
+                    assertEquals(session.waiting(), Usecode.Wait.DONE);
+                }, line -> fail(line));
+                if (hours == 4) {
+                    Usecode.Session unroll = scripts.interact(bed);
+                    assertEquals(unroll.waiting(), Usecode.Wait.DONE, unroll.error());
+                    f.run(3);
+                    assertEquals(bed.shapeIndex, 1011);
+                    assertEquals(bed.frameIndex, 17);
+                }
+                Usecode.Session start = scripts.interact(bed);
+                assertEquals(start.waiting(), Usecode.Wait.DONE, start.error());
+                assertTrue(f.sim.resting());
+                f.run(2);
+                if (hours != 0) assertEquals(f.sim.darkness(), 1f);
+                f.run(4);
+                assertEquals(prompts[0], hours < 0 ? 0 : 1);
+                assertFalse(f.sim.resting());
+                assertFalse(f.world.cannotAct(f.avatar, false));
+                assertEquals(f.avatar.frameIndex & 15, 0);
+                int slept = (f.sim.gameMinutes() - 361) / 60;
+                if (hours < 0) assertTrue(slept >= 6 && slept <= 15);
+                else {
+                    assertEquals(slept, hours);
+                    assertEquals(f.sim.scheduleType(f.npc), NpcSimulation.FOLLOW);
+                }
+                assertEquals(f.world.actorProperties(f.avatar)[3], Math.min(18, 2 + slept * 2));
+                assertEquals(f.world.actorProperties(f.avatar)[9], 18 - slept);
+                assertEquals(f.world.actorProperties(f.npc)[3], 10, "Hungry companions receive no healing");
+                assertEquals(f.world.objectFlags(f.avatar) & 256, hours == 0 ? 256L : 0L);
+                assertEquals(bed.frameIndex, hours == 4 ? 0 : 3);
+                assertEquals(bed.shapeIndex, hours == 4 ? 583 : 696);
+                assertEquals(f.sim.darkness(), 0f);
+            }
+        }
+    }
+
     @Test public void originalGameScheduleFileLoads() throws Exception {
         String directory = System.getProperty("ultima7.staticDir");
         if (directory == null) throw new SkipException("Set ultima7.staticDir to original game data");

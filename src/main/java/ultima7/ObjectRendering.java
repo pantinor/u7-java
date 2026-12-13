@@ -152,9 +152,23 @@ final class ObjectRendering {
         return minA <= maxB && minB <= maxA;
     }
 
+    private static boolean coversSleeper(ObjectEntry bed, ObjectEntry actor) {
+        return (bed.shapeIndex == 696 || bed.shapeIndex == 1011)
+                && bed.frameIndex >= 4 && bed.frameIndex <= 16 && bed.frameIndex % 2 == 0
+                && actor.npc != null && (actor.frameIndex & 15) == 13;
+    }
+
     private static int compare(OrderingInfo a, OrderingInfo b) {
         if (!a.area.overlaps(b.area)) {
             return 0;
+        }
+        if (a.tx == b.tx && a.ty == b.ty && a.zmin == b.zmin) {
+            if (coversSleeper(a.object, b.object)) {
+                return 1;
+            }
+            if (coversSleeper(b.object, a.object)) {
+                return -1;
+            }
         }
         int x = compareRange(a.xmin, a.tx, b.xmin, b.tx);
         int y = compareRange(a.ymin, a.ty, b.ymin, b.ty);

@@ -49,29 +49,43 @@ final class Inventory {
     // The party roster is ordered with the Avatar first. Reuse the original stacks
     // so pooling never creates coins or loses the identity of surviving stacks.
     String combineGold(List<ObjectEntry> party) {
-        if (party.isEmpty()) return "No party members.";
+        if (party.isEmpty()) {
+            return "No party members.";
+        }
         ObjectEntry avatar = party.get(0);
         List<ObjectEntry> stacks = find(party, GOLD, -1, -1);
-        if (stacks.isEmpty()) return "The party has no gold.";
+        if (stacks.isEmpty()) {
+            return "The party has no gold.";
+        }
 
         long projected = weight(avatar);
         int total = 0;
         for (ObjectEntry stack : stacks) {
-            if (insideLocked(stack.owner)) return "Unlock the container holding gold first.";
+            if (insideLocked(stack.owner)) {
+                return "Unlock the container holding gold first.";
+            }
             if (record(stack) == null || record(stack).getShapeClass() != Shapes.quantity
-                    || !stack.contents.isEmpty()) return "Cannot combine this gold.";
-            if (outermost(stack) == avatar) projected -= weight(stack);
+                    || !stack.contents.isEmpty()) {
+                return "Cannot combine this gold.";
+            }
+            if (outermost(stack) == avatar) {
+                projected -= weight(stack);
+            }
             total += quantity(stack);
         }
         for (int remaining = total; remaining > 0; remaining -= MAX_STACK) {
             projected += weight(create(GOLD, Math.min(remaining, MAX_STACK), 0));
         }
-        if (projected > capacity(avatar)) return "The Avatar cannot carry all the gold.";
+        if (projected > capacity(avatar)) {
+            return "The Avatar cannot carry all the gold.";
+        }
 
         int remaining = total;
         for (ObjectEntry stack : stacks) {
             detach(stack);
-            if (remaining == 0) continue;
+            if (remaining == 0) {
+                continue;
+            }
             int amount = Math.min(remaining, MAX_STACK);
             setQuantity(stack, amount);
             stack.owner = avatar;
@@ -95,7 +109,7 @@ final class Inventory {
     }
 
     boolean canGrab(ObjectEntry item, WorldCollision collision) {
-        return movable(item) && collision.canReach(holder, item);
+        return movable(item) && collision.canReach(holder, item) && weight(item) <= capacity(holder);
     }
 
     boolean container(ObjectEntry item) {
@@ -105,7 +119,9 @@ final class Inventory {
 
     ObjectEntry matchingKey(List<ObjectEntry> party, int quality) {
         for (ObjectEntry key : find(party, 641, quality, -1)) {
-            if (key.quality == quality && !insideLocked(key.owner)) return key;
+            if (key.quality == quality && !insideLocked(key.owner)) {
+                return key;
+            }
         }
         return null;
     }
@@ -402,9 +418,23 @@ final class Inventory {
         if (!carried(item)) {
             return "This item is no longer carried.";
         }
+        return place(item, collision, x, y, lift, false);
+    }
+
+    String moveOnMap(ObjectEntry item, WorldCollision collision, int x, int y, int lift) {
+        if (!canGrab(item, collision) || !containsIdentity(item.currentChunk.objects, item)) {
+            return "That cannot be moved.";
+        }
+        return place(item, collision, x, y, lift, true);
+    }
+
+    private String place(ObjectEntry item, WorldCollision collision, int x, int y, int lift, boolean checkReach) {
         int destinationLift = collision.findItemDropLift(item, x, y, lift);
         if (destinationLift < 0) {
             return "There is no room to drop that here.";
+        }
+        if (checkReach && !collision.canPlace(holder, item, x, y, destinationLift)) {
+            return "That spot is out of reach.";
         }
         GameData.Chunk chunk = collision.chunkAt(x / 16, y / 16);
         detach(item);

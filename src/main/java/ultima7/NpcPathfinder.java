@@ -29,6 +29,7 @@ final class NpcPathfinder {
             this.previous = previous;
         }
     }
+    private ObjectEntry bed;
     private final WorldCollision world;
     private final ActorMotion motion;
     private final int gx, gy, gz, tolerance, sx, sy;
@@ -53,6 +54,20 @@ final class NpcPathfinder {
         costs.put(key(start.x, start.y, start.z), 0);
     }
 
+    NpcPathfinder(WorldCollision world, ActorMotion motion, ObjectEntry bed) {
+        this(world, motion, ActorMotion.x(bed) - world.record(bed.shapeIndex).get3dXtiles(bed.frameIndex) / 2,
+                ActorMotion.y(bed) - world.record(bed.shapeIndex).get3dYtiles(bed.frameIndex) / 2, bed.tz, 3);
+        this.bed = bed;
+    }
+
+    static boolean besideBed(WorldCollision world, ObjectEntry bed, int x, int y, int z) {
+        ShapeRecord shape = world.record(bed.shapeIndex);
+        int dx = ActorMotion.x(bed) - x, dy = ActorMotion.y(bed) - y;
+        int width = shape.get3dXtiles(bed.frameIndex), depth = shape.get3dYtiles(bed.frameIndex);
+        return bed.tz / 5 == z / 5 && dx >= -1 && dx <= width && dy >= -1 && dy <= depth
+                && (dx == -1 || dx == width || dy == -1 || dy == depth);
+    }
+
     int advance(int budget) {
         int used = 0;
         while (!done && used < budget) {
@@ -66,7 +81,8 @@ final class NpcPathfinder {
                 continue;
             }
             expanded++;
-            if (Math.max(Math.abs(n.x - gx), Math.abs(n.y - gy)) <= tolerance && Math.abs(n.z - gz) <= 1) {
+            if (bed != null ? besideBed(world, bed, n.x, n.y, n.z)
+                    : Math.max(Math.abs(n.x - gx), Math.abs(n.y - gy)) <= tolerance && Math.abs(n.z - gz) <= 1) {
                 path = new ArrayList<>();
                 for (Node step = n; step.previous != null; step = step.previous) {
                     path.add(step);

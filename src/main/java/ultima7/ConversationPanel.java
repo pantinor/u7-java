@@ -90,14 +90,22 @@ final class ConversationPanel extends Table implements Disposable {
 
     // Scripted speech shares the transcript without opening a modal session or pausing the clock.
     void announce(ObjectEntry speaker, String text) {
-        if (open || text == null || text.isBlank()) return;
+        if (open || text == null || text.isBlank()) {
+            return;
+        }
         boolean npc = speaker != null && speaker.npc != null;
-        if (announcements.size() == 16) announcements.removeFirst();
+        if (announcements.size() == 16) {
+            announcements.removeFirst();
+        }
         announcements.addLast(npc ? UsecodeWorld.name(speaker) + ": " + text : text);
         messages.clearChildren();
-        for (String line : announcements) message(line);
+        for (String line : announcements) {
+            message(line);
+        }
         portrait.setDrawable(null);
-        if (npc) showPortrait(speaker, 0);
+        if (npc) {
+            showPortrait(speaker, 0);
+        }
         invalidateHierarchy();
         scrollToLatest = true;
     }
@@ -128,6 +136,13 @@ final class ConversationPanel extends Table implements Disposable {
     }
 
     void close() {
+        if (automatic && UsecodeWorld.isBed(target) && session != null && session.waiting() == Usecode.Wait.NUMBER) {
+            session.number(0);
+            number = null;
+            stage.setKeyboardFocus(null);
+            refresh();
+            return;
+        }
         open = false;
         automatic = false;
         session = null;
