@@ -5,9 +5,12 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.*;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
+import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g2d.Batch;
@@ -39,6 +42,7 @@ final class ConversationPanel extends Table implements Disposable {
     private final Table messages = new Table(), controls = new Table();
     private final ScrollPane transcript, topics;
     private final Label state;
+    private final Label advanceHint;
     private final TextButton close;
     private final GameData.Palette palette;
     private final ArrayDeque<String> announcements = new ArrayDeque<>();
@@ -67,12 +71,22 @@ final class ConversationPanel extends Table implements Disposable {
         state.setWrap(true);
         Table header = new Table();
         header.add(portrait).size(96, 96).padRight(16);
+        advanceHint = label("Click the text or press Enter or Space", "medium16");
+        advanceHint.setWrap(true);
+        header.add(advanceHint).growX().padRight(8);
         close = button("Close", this::close);
         close.setName("conversation-close");
-        header.add(close).width(72).expandX().right();
+        header.add(close).width(72).right();
         add(header).growX().padBottom(14);
         row();
         messages.top().defaults().growX().left();
+        messages.setTouchable(Touchable.enabled);
+        messages.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                advanceText();
+            }
+        });
         transcript = new ScrollPane(messages, skin);
         transcript.setName("conversation-transcript");
         transcript.setFadeScrollBars(false);
@@ -143,6 +157,11 @@ final class ConversationPanel extends Table implements Disposable {
             refresh();
             return;
         }
+        endSession();
+        refresh();
+    }
+
+    private void endSession() {
         open = false;
         automatic = false;
         session = null;
@@ -154,7 +173,6 @@ final class ConversationPanel extends Table implements Disposable {
         if (stage.getKeyboardFocus() != null && stage.getKeyboardFocus().isDescendantOf(this)) {
             stage.setKeyboardFocus(null);
         }
-        refresh();
     }
 
     void fit(Rectangle bounds) {
@@ -187,6 +205,13 @@ final class ConversationPanel extends Table implements Disposable {
         super.draw(batch, parentAlpha);
     }
 
+    private void advanceText() {
+        if (session != null && session.waiting() == Usecode.Wait.TEXT) {
+            session.advance();
+            refresh();
+        }
+    }
+
     boolean keyDown(int key) {
         if (!open) {
             return false;
@@ -203,11 +228,10 @@ final class ConversationPanel extends Table implements Disposable {
             return false;
         }
         if (key == Keys.ENTER || key == Keys.SPACE) {
-            if (session != null && session.waiting() == Usecode.Wait.TEXT) {
-                session.advance();
-                refresh();
-            } else if (session == null || session.waiting() == Usecode.Wait.DONE || session.waiting() == Usecode.Wait.ERROR) {
+            if (session == null || session.waiting() == Usecode.Wait.DONE || session.waiting() == Usecode.Wait.ERROR) {
                 close();
+            } else {
+                advanceText();
             }
             return true;
         }
@@ -238,7 +262,7 @@ final class ConversationPanel extends Table implements Disposable {
     }
 
     private void message(String text) {
-        Label body = label(text, "font24");
+        Label body = label(text, text.startsWith("> ") ? "bold24" : "font24");
         body.setWrap(true);
         body.setAlignment(Align.topLeft);
         messages.add(body).growX().padBottom(16);
@@ -264,15 +288,17 @@ final class ConversationPanel extends Table implements Disposable {
     }
 
     private void refresh() {
-        if (automatic && session.waiting() == Usecode.Wait.DONE) {
-            close();
-            return;
+        // Batch speech until the next prompt. Keep manual advance as a fallback
+        // for unusually long or looping scripts so they cannot block the UI.
+        for (int i = 0; i < 64 && session != null && session.waiting() == Usecode.Wait.TEXT; i++) {
+            session.advance();
         }
         announcements.clear();
         messages.clearChildren();
         controls.clearChildren();
         portrait.setDrawable(null);
         state.setText("");
+        advanceHint.setVisible(session != null && session.waiting() == Usecode.Wait.TEXT);
         close.setVisible(open && !pendingText());
         if (open && session == null) {
             message("This character has no conversation script.");
@@ -288,15 +314,6 @@ final class ConversationPanel extends Table implements Disposable {
             }
             showPortrait(session.speaker(), session.faceFrame());
             switch (session.waiting()) {
-                case TEXT:
-                    TextButton next = button("Continue", () -> {
-                        session.advance();
-                        refresh();
-                    });
-                    next.setName("conversation-continue");
-                    controls.add(next).growX().height(36);
-                    controls.row();
-                    break;
                 case CHOICE:
                     int index = 0;
                     for (String choice : session.choices()) {
@@ -332,7 +349,13 @@ final class ConversationPanel extends Table implements Disposable {
                     message("This conversation reached a game action that is not supported yet.\n" + session.error());
                     break;
                 case DONE:
-                    message("Conversation ended.");
+                    if (automatic) {
+                        // Release the game without clearing the lines we just displayed.
+                        endSession();
+                        close.setVisible(false);
+                    } else {
+                        message("Conversation ended.");
+                    }
                     break;
                 default:
                     break;

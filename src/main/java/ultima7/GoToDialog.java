@@ -339,6 +339,7 @@ final class GoToDialog extends Dialog {
         MOONGATE_MOONGLOW(Group.MOONGATE, "Moonglow", 2879, 1810, 0),
         MOONGATE_CASTLE_OF_FIRE(Group.MOONGATE, "Castle of Fire", 2231, 1575, 0),
         // Destinations of the original cheat-room teleporters, plus its entrance.
+        CHEAT_AMBROSIA(Group.CHEAT, "Ambrosia", 2809, 203, 0),
         CHEAT_BRITAIN(Group.CHEAT, "Britain town", 936, 1352, 0),
         CHEAT_LORD_BRITISH(Group.CHEAT, "Lord British's throne", 935, 1142, 0),
         CHEAT_TRINSIC(Group.CHEAT, "Trinsic town", 996, 2216, 0),

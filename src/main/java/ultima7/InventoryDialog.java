@@ -1,5 +1,6 @@
 package ultima7;
 
+import com.badlogic.gdx.Input.Keys;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
@@ -22,7 +23,9 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.Set;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -77,6 +80,7 @@ final class InventoryDialog extends Dialog {
     private final TextButton drop;
     private final Drawable selectionTint;
     private final Map<ObjectEntry, Table> rows = new IdentityHashMap<>();
+    private final Set<ObjectEntry> collapsed = Collections.newSetFromMap(new IdentityHashMap<>());
     private final InventoryGump gump;
     private ObjectEntry selected, dragged;
     private boolean dismissed;
@@ -135,12 +139,16 @@ final class InventoryDialog extends Dialog {
             containerTarget = new Label(names.name(openContainer), skin, "section");
             containerTarget.setStyle(new Label.LabelStyle(containerTarget.getStyle()));
             containerTarget.setName("inventory-container-target");
-            leftColumn.add(containerTarget).growX().left().padBottom(6);
-            leftColumn.row();
-            leftColumn.add(containerScroll).growX().height(180).padBottom(12);
-            leftColumn.row();
+            Table upper = new Table();
+            upper.add(containerTarget).growX().left().padBottom(6).row();
+            upper.add(containerScroll).growX().height(180);
+            leftColumn.add(borderedPanel(upper)).growX().padBottom(10).row();
+            Table lower = new Table();
+            lower.add(scroll).grow();
+            leftColumn.add(borderedPanel(lower)).grow();
+        } else {
+            leftColumn.add(scroll).grow();
         }
-        leftColumn.add(scroll).grow();
         gump = new InventoryGump(game.dayPalette(), party, skin, game.staticDir.resolve("GUMPS.VGA"), this::clickSlot);
         center = new Table();
         center.top();
@@ -155,14 +163,7 @@ final class InventoryDialog extends Dialog {
         inspection.setScrollingDisabled(true, false);
         center.add(inspection).growX().minHeight(80).prefHeight(140).padTop(10);
         center.row();
-        drop = button("Drop", "inventory-drop", () -> {
-            if (selected == null) {
-                return;
-            }
-            String error = world.dropNear(inventory, selected);
-            status.setText(error == null ? "" : error);
-            refresh();
-        });
+        drop = button("Drop (D)", "inventory-drop", this::dropSelected);
         Label hint = new Label("Drag over Drop to place on the map", skin);
         hint.setWrap(true);
         hint.setAlignment(Align.center);
@@ -178,8 +179,12 @@ final class InventoryDialog extends Dialog {
         getContentTable().row();
         getContentTable().add(hint).growX().padTop(6);
         getButtonTable().add(drop).width(120).height(36).padTop(10).padRight(12);
-        getButtonTable().add(button("Combine Gold", "inventory-combine-gold", this::combineGold))
-                .width(164).height(36).padTop(10).padRight(12);
+        getButtonTable().add(button("Pool Gold (P)", "inventory-pool-gold", this::poolGold))
+                .width(160).height(36).padTop(10).padRight(12);
+        getButtonTable().add(button("Combine Items (C)", "inventory-combine-items", this::combineItems))
+                .width(208).height(36).padTop(10).padRight(12);
+        getButtonTable().add(button("Empty All Containers (E)", "inventory-empty", this::emptyContainers))
+                .width(278).height(36).padTop(10).padRight(12);
         getButtonTable().add(button("Close", "inventory-close", this::dismiss)).width(120).height(36).padTop(10);
         refresh();
     }
@@ -237,15 +242,53 @@ final class InventoryDialog extends Dialog {
         refresh();
     }
 
-    private void combineGold() {
-        if (dragged != null) return;
-        String error = inventory.combineGold(party);
-        if (error != null) {
-            status.setText(error);
-            return;
+    private Table borderedPanel(Table panel) {
+        Table border = new Table();
+        border.setBackground(skin.newDrawable("white", new Color(0xbda675ff)));
+        panel.setBackground(skin.newDrawable("white", new Color(0x303236ff)));
+        panel.pad(6);
+        border.add(panel).grow().pad(2);
+        return border;
+    }
+
+    boolean shortcut(int key) {
+        if (dragged != null) return false;
+        switch (key) {
+            case Keys.P: poolGold(); break;
+            case Keys.C: combineItems(); break;
+            case Keys.E: emptyContainers(); break;
+            case Keys.D: dropSelected(); break;
+            default: return false;
         }
-        selectMember(party.get(0));
-        status.setText("Gold pooled with the Avatar.");
+        return true;
+    }
+
+    private void dropSelected() {
+        if (dragged != null || !inventory.carried(selected)) return;
+        String error = world.dropNear(inventory, selected);
+        status.setText(error == null ? "" : error);
+        refresh();
+    }
+
+    private void emptyContainers() {
+        if (dragged != null) return;
+        inventory.emptyContainers();
+        status.setText("Unlocked containers emptied.");
+        refresh();
+    }
+
+    private void poolGold() {
+        if (dragged != null) return;
+        int moved = inventory.poolGold(party);
+        status.setText(moved + " gold transferred to " + memberName(inventory.holder) + ".");
+        refresh();
+    }
+
+    private void combineItems() {
+        if (dragged != null) return;
+        String error = inventory.combineItems();
+        status.setText(error == null ? "Items combined." : error);
+        refresh();
     }
 
     private void updateRoster() {
@@ -284,7 +327,7 @@ final class InventoryDialog extends Dialog {
         }
         if (openContainer != null) {
             for (ObjectEntry child : openContainer.contents) {
-                row(child, 0, true, containerItems);
+                row(child, 0, containerItems);
             }
             if (openContainer.contents.isEmpty()) {
                 containerItems.add(new Label("Empty", skin)).pad(12);
@@ -295,7 +338,7 @@ final class InventoryDialog extends Dialog {
             section("Readied");
             for (ObjectEntry item : inventory.holder.contents) {
                 if (inventory.readied(item)) {
-                    row(item, 0, false);
+                    row(item, 0, list);
                 }
             }
         }
@@ -306,11 +349,7 @@ final class InventoryDialog extends Dialog {
         list.row();
         for (ObjectEntry item : inventory.holder.contents) {
             if (!inventory.readied(item)) {
-                row(item, 0, true);
-            } else if (!item.contents.isEmpty() && !inventory.locked(item)) {
-                for (ObjectEntry child : item.contents) {
-                    row(child, 1, true);
-                }
+                row(item, 0, list);
             }
         }
         if (inventory.holder.contents.isEmpty()) {
@@ -335,7 +374,7 @@ final class InventoryDialog extends Dialog {
     private Image icon(ObjectEntry item) {
         Image icon = new Image();
         ShapeRecord shape = inventory.record(item);
-        Frame frame = shape == null || shape.frames == null ? null : shape.frame(item.frameIndex);
+        Frame frame = shape == null || shape.frames == null ? null : shape.frame(inventory.iconFrame(item));
         if (frame != null && frame.texture != null) {
             icon.setDrawable(new TextureRegionDrawable(frame.texture));
         }
@@ -343,15 +382,18 @@ final class InventoryDialog extends Dialog {
         return icon;
     }
 
-    private void row(ObjectEntry item, int depth, boolean contents) {
-        row(item, depth, contents, list);
-    }
-
-    private void row(ObjectEntry item, int depth, boolean contents, Table destination) {
+    private void row(ObjectEntry item, int depth, Table destination) {
         Table row = new Table();
         row.setName("inventory-item-" + item.shapeIndex + "-" + item.frameIndex);
         row.setTouchable(Touchable.enabled);
-        row.padLeft(Math.min(depth, 6) * 12).padRight(8);
+        row.padLeft(Math.min(depth, 6) * 18).padRight(8);
+        if (depth > 0) row.add(new Label("|-", skin)).padRight(4);
+        boolean branch = !item.contents.isEmpty() && !inventory.locked(item);
+        Label toggle = branch ? new Label(collapsed.contains(item) ? "[+]" : "[-]", skin) : null;
+        if (branch) {
+            toggle.setTouchable(Touchable.enabled);
+            row.add(toggle).width(32).height(40);
+        }
         row.add(icon(item)).size(40, 40).padRight(8);
         Label name = new Label(names.name(item), skin);
         name.setWrap(true);
@@ -361,7 +403,13 @@ final class InventoryDialog extends Dialog {
         row.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
-                if (dragged == null) {
+                if (dragged != null) return;
+                if (branch && event.getTarget() == toggle) {
+                    if (!collapsed.remove(item)) collapsed.add(item);
+                    selected = item;
+                    lastClickSource = null;
+                    refresh();
+                } else {
                     selectItem(item, row, destination == containerItems);
                 }
             }
@@ -414,7 +462,9 @@ final class InventoryDialog extends Dialog {
                 }
                 Equipment.Slot slot = gump.slotAt(event.getStageX(), event.getStageY());
                 ObjectEntry target = dropTarget(event.getStageX(), event.getStageY());
-                String error = target != null ? inventory.store(item, target)
+                String error = memberRows.containsKey(target)
+                        ? new Inventory(inventory.records, target).store(item, target)
+                        : target != null ? inventory.store(item, target)
                         : slot != null ? inventory.ready(item, slot) : null;
                 dragged = null;
                 status.setText(error == null ? "" : error);
@@ -425,9 +475,9 @@ final class InventoryDialog extends Dialog {
         row.addListener(drag);
         destination.add(row).growX().padBottom(5);
         destination.row();
-        if (contents && !inventory.locked(item)) {
+        if (branch && !collapsed.contains(item)) {
             for (ObjectEntry child : item.contents) {
-                row(child, depth + 1, true, destination);
+                row(child, depth + 1, destination);
             }
         }
     }
@@ -436,6 +486,9 @@ final class InventoryDialog extends Dialog {
         Actor hit = getStage().hit(x, y, true);
         if (hit == null) {
             return null;
+        }
+        for (ObjectEntry member : party) {
+            if (hit.isDescendantOf(memberRows.get(member))) return member;
         }
         for (Map.Entry<ObjectEntry, Table> entry : rows.entrySet()) {
             if (hit.isDescendantOf(entry.getValue())) {
@@ -482,6 +535,9 @@ final class InventoryDialog extends Dialog {
 
 
     private void updateSelectionTint() {
+        for (ObjectEntry member : party) {
+            memberRows.get(member).setBackground(member == inventory.holder ? selectionTint : null);
+        }
         for (Map.Entry<ObjectEntry, Table> entry : rows.entrySet()) {
             entry.getValue().setBackground(entry.getKey() == selected ? selectionTint : null);
         }
@@ -495,6 +551,7 @@ final class InventoryDialog extends Dialog {
 
     private void highlightTarget(ObjectEntry target) {
         updateSelectionTint();
+        if (memberRows.containsKey(target)) memberRows.get(target).setBackground(selectionTint);
         Table row = rows.get(target);
         if (row != null) {
             row.setBackground(selectionTint);
@@ -766,7 +823,7 @@ final class InventoryDialog extends Dialog {
                 for (ObjectEntry item : inventory.holder.contents) {
                     if (item.inventorySlot == n) {
                         ShapeRecord info = inventory.record(item);
-                        Frame sprite = info == null || info.frames == null ? null : info.frame(item.frameIndex);
+                        Frame sprite = info == null || info.frames == null ? null : info.frame(inventory.iconFrame(item));
                         if (sprite != null && sprite.texture != null) {
                             Image icon = new Image(sprite.texture);
                             icon.setScaling(Scaling.fit);

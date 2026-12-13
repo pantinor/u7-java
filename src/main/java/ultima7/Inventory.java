@@ -3,13 +3,16 @@ package ultima7;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
 
 final class Inventory {
 
+    private static final int LOCKPICKS = 627;
     private static final int GOLD = 644;
     private static final int MAX_STACK = 127;
 
@@ -46,53 +49,112 @@ final class Inventory {
         return count(Collections.singletonList(member), GOLD, -1, -1);
     }
 
-    // The party roster is ordered with the Avatar first. Reuse the original stacks
-    // so pooling never creates coins or loses the identity of surviving stacks.
-    String combineGold(List<ObjectEntry> party) {
-        if (party.isEmpty()) {
-            return "No party members.";
-        }
-        ObjectEntry avatar = party.get(0);
-        List<ObjectEntry> stacks = find(party, GOLD, -1, -1);
-        if (stacks.isEmpty()) {
-            return "The party has no gold.";
+    private boolean stackable(ObjectEntry item) {
+        ShapeRecord shape = record(item);
+        return shape != null && shape.getShapeClass() == Shapes.quantity && item.inventorySlot < 0
+                && item.contents.isEmpty() && !item.fixed && !insideLocked(item.owner);
+    }
+
+    int poolGold(List<ObjectEntry> party) {
+        List<ObjectEntry> own = new ArrayList<>();
+        List<ObjectEntry> donors = new ArrayList<>();
+        int available = 0, held = 0;
+        long room = (long) capacity(holder) - weight(holder);
+        for (ObjectEntry stack : find(party, GOLD, -1, -1)) {
+            if (!stackable(stack)) continue;
+            available += quantity(stack);
+            if (outermost(stack) == holder) {
+                own.add(stack);
+                held += quantity(stack);
+                room += weight(stack);
+            } else {
+                donors.add(stack);
+            }
         }
 
-        long projected = weight(avatar);
-        int total = 0;
-        for (ObjectEntry stack : stacks) {
-            if (insideLocked(stack.owner)) {
-                return "Unlock the container holding gold first.";
+        // Weight rounds per stack, so price full stacks and the partial stack separately.
+        int target = 0;
+        while (target < available) {
+            int amount = Math.min(MAX_STACK, available - target);
+            while (amount > 0 && weight(create(GOLD, amount, 0)) > room) amount--;
+            if (amount == 0) break;
+            room -= weight(create(GOLD, amount, 0));
+            target += amount;
+            if (amount < MAX_STACK) break;
+        }
+        if (target < held) return 0;
+
+        int needed = target - held;
+        for (ObjectEntry stack : donors) {
+            if (needed == 0) break;
+            int amount = quantity(stack);
+            if (amount <= needed) {
+                own.add(stack);
+                needed -= amount;
+            } else {
+                setQuantity(stack, amount - needed);
+                own.add(create(GOLD, needed, 0));
+                break;
             }
-            if (record(stack) == null || record(stack).getShapeClass() != Shapes.quantity
-                    || !stack.contents.isEmpty()) {
-                return "Cannot combine this gold.";
-            }
-            if (outermost(stack) == avatar) {
+        }
+        repack(own, target);
+        return target - held;
+    }
+
+    String combineItems() {
+        Map<Integer, List<ObjectEntry>> groups = new LinkedHashMap<>();
+        for (ObjectEntry item : find(Collections.singletonList(holder), -1, -1, -1)) {
+            if (item.shapeIndex == GOLD || !stackable(item)) continue;
+            groups.computeIfAbsent(item.shapeIndex, key -> new ArrayList<>()).add(item);
+        }
+        groups.values().removeIf(group -> group.size() < 2);
+        if (groups.isEmpty()) return "No matching items to combine.";
+
+        long projected = weight(holder);
+        for (List<ObjectEntry> stacks : groups.values()) {
+            int total = 0;
+            for (ObjectEntry stack : stacks) {
                 projected -= weight(stack);
+                total += quantity(stack);
             }
-            total += quantity(stack);
-        }
-        for (int remaining = total; remaining > 0; remaining -= MAX_STACK) {
-            projected += weight(create(GOLD, Math.min(remaining, MAX_STACK), 0));
-        }
-        if (projected > capacity(avatar)) {
-            return "The Avatar cannot carry all the gold.";
-        }
-
-        int remaining = total;
-        for (ObjectEntry stack : stacks) {
-            detach(stack);
-            if (remaining == 0) {
-                continue;
+            for (; total > 0; total -= MAX_STACK) {
+                projected += weight(create(stacks.get(0).shapeIndex, Math.min(total, MAX_STACK), 0));
             }
-            int amount = Math.min(remaining, MAX_STACK);
-            setQuantity(stack, amount);
-            stack.owner = avatar;
-            avatar.contents.add(stack);
-            remaining -= amount;
+        }
+        if (projected > capacity(holder)) return "Too heavy to combine.";
+        for (List<ObjectEntry> stacks : groups.values()) {
+            repack(stacks, stacks.stream().mapToInt(this::quantity).sum());
         }
         return null;
+    }
+
+    private void repack(List<ObjectEntry> stacks, int remaining) {
+        for (ObjectEntry stack : stacks) {
+            detach(stack);
+            if (remaining == 0) continue;
+            int amount = Math.min(remaining, MAX_STACK);
+            setQuantity(stack, amount);
+            stack.owner = holder;
+            holder.contents.add(stack);
+            remaining -= amount;
+        }
+    }
+
+    void emptyContainers() {
+        for (ObjectEntry item : find(Collections.singletonList(holder), -1, -1, -1)) {
+            if (item.owner != holder && !insideLocked(item.owner) && !item.fixed) {
+                transfer(item, holder);
+            }
+        }
+    }
+
+    int iconFrame(ObjectEntry item) {
+        ShapeRecord shape = record(item);
+        if ((item.shapeIndex == GOLD || item.shapeIndex == LOCKPICKS)
+                && shape != null && shape.frames != null && shape.frames.length > 0) {
+            return Math.min(quantity(item), Math.min(8, shape.frames.length)) - 1;
+        }
+        return item.frameIndex;
     }
 
     int capacity(ObjectEntry actor) {
@@ -242,6 +304,7 @@ final class Inventory {
             detach(item);
         } else {
             item.quality = item.quality & 128 | quantity;
+            item.frameIndex = iconFrame(item);
         }
         return true;
     }
@@ -324,7 +387,7 @@ final class Inventory {
             }
             int quantity = record(item).getShapeClass() == Shapes.quantity ? Math.min(MAX_STACK, count) : 1;
             if (record(item).getShapeClass() == Shapes.quantity) {
-                item.quality = quantity;
+                setQuantity(item, quantity);
             }
             created.add(item);
             count -= quantity;

@@ -482,7 +482,7 @@ public class GameScreen extends InputAdapter implements Screen {
                 dismissInventory();
                 return true;
             }
-            return false;
+            return inventoryDialog.shortcut(keycode);
         }
         if (goTo != null) {
             if (keycode == Keys.ESCAPE) {
@@ -840,7 +840,7 @@ public class GameScreen extends InputAdapter implements Screen {
 
                 @Override
                 public void preview(ObjectEntry item, float x, float y) {
-                    GameData.Frame sprite = game.records.get(item.shapeIndex).frame(item.frameIndex);
+                    GameData.Frame sprite = game.records.get(item.shapeIndex).frame(inventory.iconFrame(item));
                     if (sprite == null || sprite.texture == null) {
                         return;
                     }
@@ -902,8 +902,13 @@ public class GameScreen extends InputAdapter implements Screen {
         Vector2 point = mapViewPort.unproject(screen);
         float worldX = point.x / unitScale, worldY = MAP_TILE_HEIGHT * TILE_DIM - point.y / unitScale;
         ObjectEntry target = renderer.pickObject(worldX, worldY);
-        if (target == avatar) {
-            return fromMap ? inventory.pickup(item) : inventory.store(item, avatar);
+        if (target != null && target.npc != null) {
+            for (ObjectEntry member : usecodeWorld.partyMembers()) {
+                if (member == target) {
+                    return new Inventory(game.records, member).store(item, member);
+                }
+            }
+            return "Cannot give items to that character.";
         }
         if (inventory.container(target)) {
             if (!canAccessContainer(target)) {
@@ -1224,7 +1229,7 @@ public class GameScreen extends InputAdapter implements Screen {
         if (dragCandidate != null && pointer == dragPointer) {
             float dx = mouseUi.x - dragStartX, dy = mouseUi.y - dragStartY;
             if (!dragging && dx * dx + dy * dy > 16) {
-                GameData.Frame sprite = game.records.get(dragCandidate.shapeIndex).frame(dragCandidate.frameIndex);
+                GameData.Frame sprite = game.records.get(dragCandidate.shapeIndex).frame(inventory.iconFrame(dragCandidate));
                 if (sprite == null || sprite.texture == null) {
                     cancelDrag();
                     return true;

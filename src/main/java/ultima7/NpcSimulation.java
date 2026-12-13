@@ -20,6 +20,13 @@ final class NpcSimulation extends Action {
     static final double STEP_SECONDS = .2, GAME_MINUTE_SECONDS = 5;
     static final int COMBAT = 0, LOITER = 11, SLEEP = 14, WAIT = 15, FOLLOW = 31;
 
+    // Exult party.cc, flattened into (right, behind) tiles for independent NPC ticks.
+    private static final int[][] FORMATION = {
+        {-2, 2}, {2, 2},
+        {-4, 4}, {0, 4}, {4, 4},
+        {-2, 6}, {2, 6}, {-6, 6}, {6, 6}
+    };
+
     static final class State {
 
         final ObjectEntry actor;
@@ -717,20 +724,17 @@ final class NpcSimulation extends Action {
         int distance = distance(s.actor, ActorMotion.x(avatar), ActorMotion.y(avatar));
         boolean party = partyFollowing(s);
         int tolerance = s.type == 3 ? 3 : party ? partyDistance(s) : 2;
+        if (party && stepIntoFormation(s)) {
+            s.retries = 0;
+            enqueue(s, partyStepDelay(s));
+            return;
+        }
         if (distance > tolerance || party && Math.abs(s.actor.tz - avatar.tz) > 1) {
             int dx = ActorMotion.x(avatar) - ActorMotion.x(s.actor), dy = ActorMotion.y(avatar) - ActorMotion.y(s.actor);
             s.followX = ActorMotion.x(avatar);
             s.followY = ActorMotion.y(avatar);
             s.followZ = avatar.tz;
-            if (party && distance > 0) {
-                int x = ActorMotion.x(s.actor) + Integer.signum(dx), y = ActorMotion.y(s.actor) + Integer.signum(dy);
-                int lift = s.motion.walkingLift(ActorMotion.x(s.actor), ActorMotion.y(s.actor), s.actor.tz, x, y, null);
-                if (lift >= 0 && s.motion.step(x, y, lift)) {
-                    s.retries = 0;
-                    enqueue(s, partyStepDelay(s));
-                    return;
-                }
-            }
+            // A blocked flank should not force a detour to an unreachable slot.
             int length = Math.max(Math.abs(dx), Math.abs(dy));
             startWalk(s, length > 40 ? ActorMotion.x(s.actor) + dx * 40 / length : ActorMotion.x(avatar),
                     length > 40 ? ActorMotion.y(s.actor) + dy * 40 / length : ActorMotion.y(avatar), avatar.tz, tolerance);
@@ -748,13 +752,46 @@ final class NpcSimulation extends Action {
         return s.type == FOLLOW && usecode.isParty(s.actor);
     }
 
+    private int[] formationSlot(State s) {
+        int index = Math.max(0, partyFollowers.indexOf(s));
+        return FORMATION[index % FORMATION.length];
+    }
+
     private int partyDistance(State s) {
-        return 2 + Math.max(0, partyFollowers.indexOf(s)) / 3;
+        return formationSlot(s)[1];
+    }
+
+    private boolean stepIntoFormation(State s) {
+        int[] slot = formationSlot(s);
+        int right = slot[0], behind = slot[1];
+        int dx = ActorMotion.x(avatar) - ActorMotion.x(s.actor);
+        int dy = ActorMotion.y(avatar) - ActorMotion.y(s.actor);
+        // The four standing frames pair each cardinal with its clockwise diagonal.
+        switch (avatar.frameIndex & 48) {
+            case 48: dx -= behind; dy += right; break; // east
+            case 16: dx -= right; dy -= behind; break; // south
+            case 32: dx += behind; dy -= right; break; // west
+            default: dx += right; dy += behind; break; // north
+        }
+        int sx = Integer.signum(dx), sy = Integer.signum(dy);
+        if (sx == 0 && sy == 0) return false;
+        if (tryPartyStep(s, sx, sy)) return true;
+        // Slide along an obstacle while still making progress toward the slot.
+        if (sx == 0 || sy == 0) return false;
+        return Math.abs(dx) >= Math.abs(dy)
+                ? tryPartyStep(s, sx, 0) || tryPartyStep(s, 0, sy)
+                : tryPartyStep(s, 0, sy) || tryPartyStep(s, sx, 0);
+    }
+
+    private boolean tryPartyStep(State s, int dx, int dy) {
+        int x = ActorMotion.x(s.actor), y = ActorMotion.y(s.actor);
+        int lift = s.motion.walkingLift(x, y, s.actor.tz, x + dx, y + dy, null);
+        return lift >= 0 && s.motion.step(x + dx, y + dy, lift);
     }
 
     private double partyStepDelay(State s) {
         // Actor::follow matches the leader and subtracts 20ms when falling five tiles behind.
-        return distance(s.actor, ActorMotion.x(avatar), ActorMotion.y(avatar)) >= 5
+        return distance(s.actor, ActorMotion.x(avatar), ActorMotion.y(avatar)) >= partyDistance(s) + 3
                 ? PlayerMovement.STEP_SECONDS - .02 : PlayerMovement.STEP_SECONDS;
     }
 

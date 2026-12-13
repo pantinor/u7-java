@@ -34,7 +34,10 @@ public class UsecodeWorldTest {
         assertTrue(items.add(other, 20, 644, 0, 0));
 
         Inventory companionView = new Inventory(data.records, joined);
-        assertNull(companionView.combineGold(world.partyMembers()));
+        assertEquals(companionView.poolGold(world.partyMembers()), 126);
+        assertEquals(items.gold(joined), 256);
+        assertEquals(items.gold(avatar), 0);
+        assertEquals(items.poolGold(world.partyMembers()), 256);
         assertEquals(items.gold(avatar), 256);
         assertEquals(items.gold(joined), 0);
         assertEquals(items.gold(other), 20);
@@ -45,7 +48,7 @@ public class UsecodeWorldTest {
             assertSame(stack.owner, avatar);
             assertTrue(items.quantity(stack) <= 127);
         }
-        assertNull(items.combineGold(world.partyMembers()));
+        assertEquals(items.poolGold(world.partyMembers()), 0);
         assertEquals(world.intrinsic(0x28, new Object[]{-357, 644, -359, -359}, avatar), 256);
         world.intrinsic(0x1f, new Object[]{joined}, joined);
         assertEquals(world.partyMembers().size(), 1);

@@ -572,6 +572,25 @@ public class GameDataTest {
                     com.badlogic.gdx.scenes.scene2d.Group rows = (com.badlogic.gdx.scenes.scene2d.Group) pane.getActor();
                     assertEquals(((Label) rows.getChildren().get(0)).getText().toString(), "Iolo: First");
                     assertEquals(((Label) rows.getChildren().get(1)).getText().toString(), "Petre: Second");
+
+                    byte[] menu = UsecodeTest.function(0x900, 0, 1, "job\0Hello\0Welcome\0", new int[0],
+                            0x1c,4,0, 0x33, 0x1c,10,0, 0x33,
+                            0x1d,0,0, 0x39,5,0,1, 0x38,10,0,0, 0x12,0,0, 0x2f,0,0, 0x33, 0x25);
+                    Usecode.Session session = new Usecode(menu).start(0x900, companion, game.flags, world);
+                    panel.present(companion, session, true);
+                    assertEquals(session.waiting(), Usecode.Wait.CHOICE);
+                    assertNotNull(panel.findActor("conversation-choice-job"));
+                    assertEquals(((Label) rows.getChildren().first()).getText().toString(), "Hello");
+                    assertEquals(((Label) rows.getChildren().peek()).getText().toString(), "Welcome");
+                    assertTrue(panel.keyDown(com.badlogic.gdx.Input.Keys.NUM_1));
+                    assertNull(panel.findActor("conversation-continue"));
+                    Label reply = (Label) rows.getChildren().get(2);
+                    assertEquals(reply.getText().toString(), "> job");
+                    assertSame(reply.getStyle().font, skin.getFont("bold24"));
+                    assertSame(((Label) rows.getChildren().peek()).getStyle().font, skin.getFont("font24"));
+                    assertEquals(((Label) rows.getChildren().peek()).getText().toString(), "job");
+                    assertEquals(session.waiting(), Usecode.Wait.DONE);
+                    assertFalse(panel.isOpen());
                 } finally {
                     panel.dispose();
                 }
@@ -621,7 +640,7 @@ public class GameDataTest {
                         view.centerOn(stage);
                         assertEquals(view.getWidth(), (float) width);
                         assertEquals(view.getHeight(), 768f);
-                        TextButton combine = view.findActor("inventory-combine-gold");
+                        TextButton combine = view.findActor("inventory-combine-items");
                         TextButton drop = view.findActor("inventory-drop");
                         assertSame(drop.getParent(), combine.getParent());
                         assertEquals(drop.getY(), combine.getY());
@@ -635,11 +654,13 @@ public class GameDataTest {
                     click(view.findActor("inventory-member-1"));
                     assertNotSame(((TextureRegionDrawable) artwork.getDrawable()).getRegion().getTexture(), avatarArt.getTexture());
                     assertEquals(title.getText().toString(), UsecodeWorld.name(companion));
-                    click(view.findActor("inventory-combine-gold"));
-                    assertEquals(title.getText().toString(), "Avatar");
-                    assertSame(((TextureRegionDrawable) artwork.getDrawable()).getRegion(), avatarArt);
-                    assertEquals(inventory.gold(companion), 0);
-                    assertEquals(inventory.gold(inventory.holder), total);
+                    int before = inventory.gold(companion);
+                    click(view.findActor("inventory-combine-items"));
+                    assertEquals(inventory.gold(companion), before);
+                    click(view.findActor("inventory-pool-gold"));
+                    assertEquals(title.getText().toString(), UsecodeWorld.name(companion));
+                    assertEquals(inventory.gold(companion), total);
+                    assertEquals(inventory.gold(inventory.holder), 0);
                 } finally {
                     view.dismiss();
                 }

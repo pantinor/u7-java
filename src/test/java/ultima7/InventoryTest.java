@@ -23,6 +23,75 @@ public class InventoryTest {
         }
     }
 
+    @Test public void nestedStacksCombineByShapeAndFlattenWithoutLosingBags() {
+        Fixture f = new Fixture();
+        Inventory items = f.inventory;
+        ObjectEntry bag = items.create(2, 0, 0);
+        ObjectEntry pouch = items.create(2, 0, 0);
+        assertTrue(items.transfer(bag, f.avatar));
+        assertTrue(items.transfer(pouch, bag));
+        assertTrue(items.add(pouch, 5, 3, 0, 1));
+        f.world.shape(4, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+        assertTrue(items.add(pouch, 7, 4, 0, 2));
+        assertTrue(items.add(f.avatar, 9, 3, 0, 1));
+        f.world.shape(644, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+        ObjectEntry otherMember = items.create(2, 0, 0);
+        assertTrue(items.add(otherMember, 6, 3, 0, 1));
+        assertTrue(items.add(f.avatar, 2, 644, 0, 0));
+        assertTrue(items.add(f.avatar, 3, 644, 0, 0));
+        ObjectEntry firstGold = f.avatar.contents.get(2);
+        ObjectEntry secondGold = f.avatar.contents.get(3);
+        assertNull(items.combineItems());
+        assertEquals(items.quantity(firstGold), 2);
+        assertEquals(items.quantity(secondGold), 3);
+        assertSame(firstGold.owner, f.avatar);
+        assertSame(secondGold.owner, f.avatar);
+        assertEquals(items.quantity(otherMember.contents.get(0)), 6);
+        assertEquals(items.quantity(f.avatar.contents.get(3)), 14);
+        assertEquals(pouch.contents.size(), 1);
+        ObjectEntry other = pouch.contents.get(0);
+        assertEquals(other.frameIndex, 2);
+        items.emptyContainers();
+        assertSame(other.owner, f.avatar);
+        assertSame(pouch.owner, f.avatar);
+        assertTrue(bag.contents.isEmpty());
+        assertTrue(pouch.contents.isEmpty());
+        assertEquals(f.avatar.contents.size(), 6);
+    }
+
+    @Test public void lockpicksCombineAcrossFramesAndRespectStackLimit() {
+        Fixture f = new Fixture();
+        ShapeRecord picks = f.world.shape(627, false, false, 1, 1, 1);
+        picks.tfa[1] = Shapes.quantity;
+        picks.weight = 1;
+        picks.frames = new GameData.Frame[8];
+        Inventory items = f.inventory;
+        assertTrue(items.add(f.avatar, 1, 627, 0, 0));
+        assertTrue(items.add(f.avatar, 3, 627, 0, 2));
+        assertNull(items.combineItems());
+        assertEquals(f.avatar.contents.size(), 1);
+        assertEquals(items.quantity(f.avatar.contents.get(0)), 4);
+        assertEquals(f.avatar.contents.get(0).frameIndex, 3);
+        assertTrue(items.add(f.avatar, 126, 627, 0, 7));
+        assertNull(items.combineItems());
+        assertEquals(f.avatar.contents.size(), 2);
+        assertEquals(items.quantity(f.avatar.contents.get(0)), 127);
+        assertEquals(items.quantity(f.avatar.contents.get(1)), 3);
+    }
+
+    @Test public void coinArtworkTracksQuantityEvenWithAStaleFrame() {
+        Fixture f = new Fixture();
+        ShapeRecord gold = f.world.shape(644, false, false, 1, 1, 1);
+        gold.tfa[1] = Shapes.quantity;
+        gold.frames = new GameData.Frame[8];
+        ObjectEntry coins = f.inventory.create(644, 21, 0);
+        assertEquals(f.inventory.iconFrame(coins), 7);
+        assertTrue(f.inventory.setQuantity(coins, 2));
+        assertEquals(coins.frameIndex, 1);
+        assertTrue(f.inventory.setQuantity(coins, 1));
+        assertEquals(coins.frameIndex, 0);
+    }
+
     @Test public void matchingKeySkipsInaccessibleAndWrongKeys() {
         Fixture f = new Fixture();
         f.world.shape(641, false, false, 1, 1, 1);
@@ -40,7 +109,7 @@ public class InventoryTest {
         assertSame(f.inventory.matchingKey(Collections.singletonList(f.avatar), 17), key);
     }
 
-    @Test public void lockedGoldPreventsPartialPooling() {
+    @Test public void poolingSkipsLockedGold() {
         Fixture f = new Fixture();
         f.world.shape(644, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
         f.world.records.get(644).weight = 1;
@@ -50,13 +119,13 @@ public class InventoryTest {
         ObjectEntry chest = companion.contents.get(0);
         assertTrue(f.inventory.add(companion, 8, 644, 0, 0));
         assertTrue(f.inventory.add(chest, 9, 644, 0, 0));
-        assertNotNull(f.inventory.combineGold(Arrays.asList(f.avatar, companion)));
-        assertEquals(f.inventory.gold(f.avatar), 0);
-        assertEquals(f.inventory.gold(companion), 17);
+        assertEquals(f.inventory.poolGold(Arrays.asList(f.avatar, companion)), 8);
+        assertEquals(f.inventory.gold(f.avatar), 8);
+        assertEquals(f.inventory.gold(companion), 9);
         assertEquals(f.inventory.gold(chest), 9);
     }
 
-    @Test public void poolingGoldChecksFinalWeightBeforeMovingAnyStack() {
+    @Test public void poolingGoldSplitsDonorStackAtCapacity() {
         Fixture f = new Fixture();
         f.world.shape(644, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
         f.world.records.get(644).weight = 1;
@@ -65,12 +134,12 @@ public class InventoryTest {
         assertTrue(f.inventory.add(f.avatar, 100, 644, 0, 0));
         assertTrue(f.inventory.add(companion, 127, 644, 0, 0));
         ObjectEntry original = companion.contents.get(0);
-        assertNotNull(f.inventory.combineGold(Arrays.asList(f.avatar, companion)));
-        assertEquals(f.inventory.gold(f.avatar), 100);
+        assertEquals(f.inventory.poolGold(Arrays.asList(f.avatar, companion)), 116);
+        assertEquals(f.inventory.gold(f.avatar), 216);
         assertSame(original.owner, companion);
-        assertEquals(f.inventory.gold(companion), 127);
+        assertEquals(f.inventory.gold(companion), 11);
         f.avatar.npc.properties[0] = 2;
-        assertNull(f.inventory.combineGold(Arrays.asList(f.avatar, companion)));
+        assertEquals(f.inventory.poolGold(Arrays.asList(f.avatar, companion)), 11);
         assertEquals(f.inventory.gold(f.avatar), 227);
         assertEquals(f.inventory.gold(companion), 0);
     }

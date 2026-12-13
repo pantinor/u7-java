@@ -170,6 +170,32 @@ public class NpcSimulationTest {
         }
     }
 
+    @Test public void joinedPartyFormsStaggeredRowsAndTurnsWithAvatar() {
+        try (Fixture f = new Fixture(5, 11, 15, timetable(new int[0][]))) {
+            ObjectEntry[] party = {f.npc, f.person(2, 11, 11, 15), f.person(3, 3, 13, 15),
+                    f.person(4, 8, 13, 15), f.person(5, 13, 13, 15)};
+            UsecodeWorld world = new UsecodeWorld(f.data.regions, f.data.records);
+            NpcSimulation sim = new NpcSimulation(f.data.collision, NpcSchedules.read(timetable(new int[0][])), world);
+            for (ObjectEntry member : party) world.intrinsic(0x1e, new Object[]{member}, member);
+            for (int i = 0; i < 40; i++) sim.act(.05f);
+            int[] lateral = {-2, 2, -4, 0, 4};
+            for (int i = 0; i < party.length; i++) {
+                assertEquals(ActorMotion.x(party[i]), 8 + lateral[i]);
+                assertEquals(ActorMotion.y(party[i]), i < 2 ? 10 : 12);
+            }
+            ActorMotion avatar = new ActorMotion(f.data.collision, f.avatar);
+            for (int x = 9; x <= 24; x++) {
+                assertTrue(avatar.step(x, 8, 0));
+                sim.act(PlayerMovement.STEP_SECONDS);
+            }
+            for (int i = 0; i < 40; i++) sim.act(.05f);
+            for (int i = 0; i < party.length; i++) {
+                assertEquals(ActorMotion.x(party[i]), i < 2 ? 22 : 20);
+                assertEquals(ActorMotion.y(party[i]), 8 + lateral[i]);
+            }
+        }
+    }
+
     @Test public void companionsKeepUpAtAvatarSpeedAndReactToTurnsWithoutAnIdleDelay() {
         try (Fixture f = new Fixture(12,10,15,timetable(new int[0][]))) {
             f.world.intrinsic(0x1e,new Object[]{f.npc},f.npc);
@@ -230,6 +256,29 @@ public class NpcSimulationTest {
                 assertTrue(Math.max(Math.abs(ActorMotion.x(member)-8),Math.abs(ActorMotion.y(member)-8)) <= 2,
                         "First companions have the same close spacing regardless of NPC ID");
             assertFalse(ActorMotion.x(laterNpcNumber)==ActorMotion.x(f.npc)&&ActorMotion.y(laterNpcNumber)==ActorMotion.y(f.npc),"Companions do not overlap");
+        }
+    }
+
+    @Test public void companionFallsInLineInCorridorThenReturnsToFlank() {
+        try (Fixture f = new Fixture(6, 8, 15, timetable(new int[0][]))) {
+            f.data.shape(101, true, false, 1, 1, 6);
+            for (int x = 3; x <= 16; x++) {
+                f.data.object(101, x, 7, 0);
+                f.data.object(101, x, 9, 0);
+            }
+            f.world.intrinsic(0x1e, new Object[]{f.npc}, f.npc);
+            ActorMotion avatar = new ActorMotion(f.data.collision, f.avatar);
+            for (int x = 9; x <= 24; x++) {
+                assertTrue(avatar.step(x, 8, 0));
+                f.run(PlayerMovement.STEP_SECONDS);
+                if (x <= 16) {
+                    assertEquals(ActorMotion.y(f.npc), 8);
+                    assertTrue(x - ActorMotion.x(f.npc) <= 3);
+                }
+            }
+            f.run(.5);
+            assertEquals(ActorMotion.x(f.npc), 22);
+            assertEquals(ActorMotion.y(f.npc), 6);
         }
     }
 
