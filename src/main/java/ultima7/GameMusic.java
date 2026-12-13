@@ -19,8 +19,7 @@ class GameMusic {
     private Synthesizer synth;
     private volatile int current = -1;
     private boolean paused, unavailable;
-    private volatile boolean enabled = true;
-    private float volume = 1f;
+    private volatile float volume = .20f;
 
     GameMusic(Path directory) {
         this.directory = directory;
@@ -124,20 +123,13 @@ class GameMusic {
         });
     }
 
-    boolean enabled() {
-        return enabled;
-    }
-
-    void setEnabled(boolean enabled) {
-        this.enabled = enabled;
-        audio.execute(this::applyVolume);
+    float volume() {
+        return volume;
     }
 
     void setVolume(float value) {
-        audio.execute(() -> {
-            volume = Math.max(0, Math.min(1, value));
-            applyVolume();
-        });
+        volume = Math.max(0, Math.min(1, value));
+        audio.execute(this::applyVolume);
     }
 
     private void applyVolume() {
@@ -145,7 +137,7 @@ class GameMusic {
             return;
         }
         // Universal real-time master volume leaves the score's channel dynamics intact.
-        int level = enabled ? Math.round(volume * 16383) : 0;
+        int level = Math.round(volume * 16383);
         byte[] bytes = {(byte) 0xf0, 0x7f, 0x7f, 4, 1, (byte) (level & 127), (byte) (level >> 7), (byte) 0xf7};
         try (Receiver receiver = synth.getReceiver()) {
             receiver.send(new SysexMessage(bytes, bytes.length), -1);

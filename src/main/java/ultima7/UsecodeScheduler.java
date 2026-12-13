@@ -185,8 +185,13 @@ final class UsecodeScheduler {
                         break;
                     case 0x56:
                     case 0x58:
+                        next(); // Sound effects.
+                        break;
                     case 0x5a:
-                        next(); // Sound effects and weather presentation are not implemented.
+                        int weather = next() & 255;
+                        if (weather == 255 || world.weather.type() != 0) {
+                            world.weather.set(weather == 255 ? 0 : weather, 15, world.gameMinutes(), null);
+                        }
                         break;
                     case 0x55:
                         enqueue(target, next(), target.egg == null ? Usecode.INTERNAL : Usecode.EGG_PROXIMITY);
@@ -348,6 +353,11 @@ final class UsecodeScheduler {
 
     private int distance(ObjectEntry target) {
         return Math.max(Math.abs(x(target) - x(avatar)), Math.abs(y(target) - y(avatar)));
+    }
+
+    void weatherEgg(ObjectEntry egg) {
+        int data = egg.egg.data1;
+        world.weather.set(data & 255, (data >>> 8) & 255, world.gameMinutes(), egg);
     }
 
     void update(double seconds, int hour) {

@@ -76,7 +76,9 @@ final class NpcSimulation extends Action {
             State s = new State(world, actor);
             states.add(s);
             byActor.put(actor, s);
-            if (usecode.isParty(actor)) partyFollowers.add(s);
+            if (usecode.isParty(actor)) {
+                partyFollowers.add(s);
+            }
             s.daily = schedules.at(actor.npc.id, previousPeriod);
             if (!usecode.isParty(actor) && s.type != WAIT && s.type != COMBAT && s.daily != null) {
                 applyDaily(s);
@@ -87,6 +89,10 @@ final class NpcSimulation extends Action {
 
     void pauseWhen(BooleanSupplier predicate) {
         paused = predicate;
+    }
+
+    double elapsedSeconds() {
+        return seconds;
     }
 
     int gameMinutes() {
@@ -209,7 +215,9 @@ final class NpcSimulation extends Action {
             return;
         }
         if (joined) {
-            if (!partyFollowers.contains(s)) partyFollowers.add(s);
+            if (!partyFollowers.contains(s)) {
+                partyFollowers.add(s);
+            }
             setSchedule(actor, FOLLOW);
         } else {
             partyFollowers.remove(s);
@@ -676,20 +684,42 @@ final class NpcSimulation extends Action {
         return result;
     }
 
+    void teleportCompanions() {
+        int x = ActorMotion.x(avatar), y = ActorMotion.y(avatar);
+        for (State s : partyFollowers) {
+            if (usecode.isDead(s.actor)) {
+                continue;
+            }
+            if (!placeNear(s, x, y, avatar.tz, 1, 6)) {
+                s.motion.move(x, y, avatar.tz);
+            }
+            setSchedule(s.actor, s.type);
+        }
+    }
+
     private void relocate(State s) {
-        for (int radius = 0; radius <= 3; radius++) {
+        if (placeNear(s, s.ax, s.ay, s.az, 0, 3)) {
+            s.motion.stand();
+            s.travel = false;
+        }
+    }
+
+    private boolean placeNear(State s, int cx, int cy, int lift, int first, int last) {
+        for (int radius = first; radius <= last; radius++) {
             for (int dy = -radius; dy <= radius; dy++) {
                 for (int dx = -radius; dx <= radius; dx++) {
-                    int x = s.ax + dx, y = s.ay + dy;
-                    int z = s.motion.walkingLift(x, y, s.az, x, y, null);
+                    if (Math.max(Math.abs(dx), Math.abs(dy)) != radius) {
+                        continue;
+                    }
+                    int x = cx + dx, y = cy + dy;
+                    int z = s.motion.walkingLift(x, y, lift, x, y, null);
                     if (z >= 0 && s.motion.move(x, y, z)) {
-                        s.motion.stand();
-                        s.travel = false;
-                        return;
+                        return true;
                     }
                 }
             }
         }
+        return false;
     }
 
     private static int distance(ObjectEntry actor, int x, int y) {
@@ -744,10 +774,16 @@ final class NpcSimulation extends Action {
             s.retries = a.retries;
             s.furniture = save.object(a.furniture);
             s.station = save.object(a.station);
-            if (s.furniture != null) furnitureUsers.put(s.furniture, s);
-            if (usecode.isParty(s.actor)) partyFollowers.add(s);
+            if (s.furniture != null) {
+                furnitureUsers.put(s.furniture, s);
+            }
+            if (usecode.isParty(s.actor)) {
+                partyFollowers.add(s);
+            }
             s.active = a.active;
-            if (s.active) enqueue(s, Math.max(0, a.due - seconds));
+            if (s.active) {
+                enqueue(s, Math.max(0, a.due - seconds));
+            }
         }
         SaveGame.require(seen.cardinality() == states.size(), "Missing NPC activities");
     }

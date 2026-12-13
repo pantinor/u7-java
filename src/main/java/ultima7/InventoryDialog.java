@@ -362,7 +362,7 @@ final class InventoryDialog extends Dialog {
             @Override
             public void clicked(InputEvent event, float x, float y) {
                 if (dragged == null) {
-                    selectItem(item, row);
+                    selectItem(item, row, destination == containerItems);
                 }
             }
         });
@@ -507,7 +507,7 @@ final class InventoryDialog extends Dialog {
         }
     }
 
-    private void selectItem(ObjectEntry item, Object source) {
+    private void selectItem(ObjectEntry item, Object source, boolean fromContainer) {
         long now = TimeUtils.nanoTime();
         boolean doubleClick = lastClickItem == item && lastClickSource == source && now - lastClickTime <= 350_000_000L;
         selected = item;
@@ -517,6 +517,12 @@ final class InventoryDialog extends Dialog {
         lastClickTime = now;
         if (doubleClick) {
             lastClickSource = null;
+            if (fromContainer) {
+                String error = inventory.store(item, inventory.holder);
+                status.setText(error == null ? "" : error);
+                refresh();
+                return;
+            }
             if (item.shapeIndex == 178) {
                 updateSelectionTint();
                 showDetails();
@@ -591,7 +597,7 @@ final class InventoryDialog extends Dialog {
     private void clickSlot(Equipment.Slot slot) {
         for (ObjectEntry item : inventory.holder.contents) {
             if (item.inventorySlot == slot.id) {
-                selectItem(item, slot);
+                selectItem(item, slot, false);
                 return;
             }
         }

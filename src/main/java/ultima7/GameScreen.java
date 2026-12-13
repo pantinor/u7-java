@@ -14,11 +14,17 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.Vector2;
 import java.io.IOException;
+import java.util.List;
+import java.util.StringJoiner;
+import com.badlogic.gdx.scenes.scene2d.ui.Dialog;
+import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.ui.Button;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
+import com.badlogic.gdx.scenes.scene2d.ui.Slider;
+import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.Scaling;
@@ -46,6 +52,8 @@ public class GameScreen extends InputAdapter implements Screen {
     private final U7MapRenderer renderer;
     private final Batch batch;
     private final GameFrame frame;
+    private final Label clock = new Label("", Ultima7.SKIN, "hud");
+    private int displayedMinute = -1;
     private final Label characterName = new Label("", Ultima7.SKIN, "hud");
     private final ConversationPanel conversation;
     private final UsecodeScheduler scripts;
@@ -57,6 +65,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private SignView sign;
     private Usecode.Session readingSession;
     private ObjectEntry lastClickedItem;
+    private ObjectEntry pendingFountain;
     private float lastItemClickTime;
     private final ObjectEntry avatar;
     private final Inventory inventory;
@@ -67,6 +76,8 @@ public class GameScreen extends InputAdapter implements Screen {
     private int dragPointer = -1;
     private float dragStartX, dragStartY;
     private InventoryDialog inventoryDialog;
+    private StatsDialog stats;
+    private boolean statsKeyHeld;
     private boolean inventoryKeyHeld;
     private final Viewport mapViewPort;
 
@@ -138,10 +149,18 @@ public class GameScreen extends InputAdapter implements Screen {
         batch = new SpriteBatch();
 
         stage = new Stage(viewport);
+        clock.setTouchable(Touchable.disabled);
+        clock.setAlignment(com.badlogic.gdx.utils.Align.center);
+        clock.setBounds(MAP_SCREEN_X, MAP_SCREEN_Y + MAP_VIEWPORT_DIM + 18, MAP_VIEWPORT_DIM, 46);
+        stage.addActor(clock);
         addMapButton("open-save", new Image(new DiskIcon()), MAP_SCREEN_X, () -> requestSave(Keys.F2));
         addMapButton("open-inventory", new Image(game.records.get(801).frame(0).texture), MAP_SCREEN_X + BUTTON_SPACING, this::openInventory);
         addMapButton("open-goto", new Image(game.records.get(178).frame(0).texture), MAP_SCREEN_X + 2 * BUTTON_SPACING, this::openGoTo);
-        stage.addActor(musicButton(Ultima7.SKIN, new Image(game.records.get(275).frame(2).texture), music));
+        TextButton statsButton = new TextButton("Z", Ultima7.SKIN, "default-24");
+        statsButton.setName("open-stats");
+        statsButton.setBounds(MAP_SCREEN_X + 3 * BUTTON_SPACING, 8, 46, 46);
+        addMapButton(statsButton, this::openStats);
+        stage.addActor(musicVolume(Ultima7.SKIN, new Image(game.records.get(692).frame(0).texture), music));
         try {
             conversation = new ConversationPanel(game.dayPalette(), Ultima7.SKIN, stage, game.staticDir,
                     scripts, usecodeWorld);
@@ -180,7 +199,10 @@ public class GameScreen extends InputAdapter implements Screen {
     }
 
     private void addMapButton(String name, Image icon, int left, Runnable action) {
-        Button button = mapButton(Ultima7.SKIN, name, icon, left);
+        addMapButton(mapButton(Ultima7.SKIN, name, icon, left), action);
+    }
+
+    private void addMapButton(Button button, Runnable action) {
         button.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
@@ -192,19 +214,25 @@ public class GameScreen extends InputAdapter implements Screen {
         stage.addActor(button);
     }
 
-    static Button musicButton(Skin skin, Image note, GameMusic music) {
-        Button button = mapButton(skin, "music-enabled", note, MAP_SCREEN_X + 3 * BUTTON_SPACING);
-        note.setName("music-note");
-        button.setChecked(music.enabled());
-        note.getColor().a = button.isChecked() ? 1f : .35f;
-        button.addListener(new ChangeListener() {
+    static Table musicVolume(Skin skin, Image harpsichord, GameMusic music) {
+        Table control = new Table();
+        control.setFillParent(true);
+        control.setTouchable(Touchable.childrenOnly);
+        control.bottom().right().padBottom(8).padRight(24);
+        harpsichord.setScaling(Scaling.fit);
+        harpsichord.setTouchable(Touchable.disabled);
+        control.add(harpsichord).size(40).padRight(10);
+        Slider slider = new Slider(0, 100, 1, false, skin);
+        slider.setName("music-volume");
+        slider.setValue(Math.round(music.volume() * 100));
+        slider.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
-                music.setEnabled(button.isChecked());
-                note.getColor().a = button.isChecked() ? 1f : .35f;
+                music.setVolume(slider.getValue() / 100f);
             }
         });
-        return button;
+        control.add(slider).size(170, 46);
+        return control;
     }
 
     private static Button mapButton(Skin skin, String name, Image icon, int left) {
@@ -304,6 +332,7 @@ public class GameScreen extends InputAdapter implements Screen {
     public void resize(int width, int height) {
         viewport.update(width, height, true);
         mapViewPort.update(width, height, false);
+        if (stats != null) stats.centerOn(stage);
         if (goTo != null) {
             goTo.centerOn(stage);
         }
@@ -319,6 +348,12 @@ public class GameScreen extends InputAdapter implements Screen {
         if (sign != null) {
             sign.fit(viewport.getWorldWidth(), viewport.getWorldHeight());
         }
+    }
+
+    static String clockText(int minute) {
+        int hour = minute / 60 % 24;
+        return String.format(java.util.Locale.ROOT, "%d:%02d %s", hour % 12 == 0 ? 12 : hour % 12,
+                minute % 60, hour < 12 ? "AM" : "PM");
     }
 
     @Override
@@ -366,6 +401,12 @@ public class GameScreen extends InputAdapter implements Screen {
                 MAP_VIEWPORT_DIM, MAP_VIEWPORT_DIM);
 
         renderer.setObserver(movement.getX(), movement.getY(), movement.getLift());
+        int minute = npcSimulation.gameMinutes();
+        if (minute != displayedMinute) {
+            clock.setText(clockText(minute));
+            displayedMinute = minute;
+        }
+        renderer.setAtmosphere(usecodeWorld.weather, minute, npcSimulation.elapsedSeconds());
         renderer.render();
         updateMapHover(Gdx.input.getX(), Gdx.input.getY());
         conversation.fit(GameFrame.panelBounds(viewport.getWorldWidth(), viewport.getWorldHeight(),
@@ -386,6 +427,18 @@ public class GameScreen extends InputAdapter implements Screen {
 
     @Override
     public boolean keyDown(int keycode) {
+        if (stats != null) {
+            if (keycode == Keys.ESCAPE) dismissStats();
+            else if (keycode == Keys.Z && !statsKeyHeld) {
+                statsKeyHeld = true;
+                stats.next();
+            }
+            return true;
+        }
+        if (pendingFountain != null) {
+            if (keycode == Keys.ESCAPE) cancelFountain();
+            return true;
+        }
         if (keycode == Keys.F2 || keycode == Keys.F3 || keycode == Keys.F5 || keycode == Keys.F9) {
             requestSave(keycode);
             return true;
@@ -458,6 +511,13 @@ public class GameScreen extends InputAdapter implements Screen {
             // Text fields and topic buttons receive stage events; map actions stay paused.
             return arrowDirection(keycode) != null || keycode == Keys.E || keycode == AreaPeek.KEY;
         }
+        if (keycode == Keys.Z) {
+            if (!statsKeyHeld && !worldPaused()) {
+                statsKeyHeld = true;
+                openStats();
+            }
+            return true;
+        }
         if (peek.keyDown(keycode)) {
             cancelDrag();
             movement.clearInput();
@@ -485,6 +545,10 @@ public class GameScreen extends InputAdapter implements Screen {
 
     @Override
     public boolean keyUp(int keycode) {
+        if (keycode == Keys.Z) {
+            statsKeyHeld = false;
+            return stats != null;
+        }
         if (keycode == Keys.I) {
             inventoryKeyHeld = false;
             return true;
@@ -525,7 +589,139 @@ public class GameScreen extends InputAdapter implements Screen {
         }
     }
 
+    private void openStats() {
+        movement.clearInput();
+        movementCursor.reset();
+        useKeyHeld = false;
+        lastClickedControl = lastClickedItem = null;
+        stats = new StatsDialog(Ultima7.SKIN, usecodeWorld, this::dismissStats);
+        stats.show(stage, null);
+        stats.centerOn(stage);
+    }
+
+    private void dismissStats() {
+        stats.hide(null);
+        stats = null;
+    }
+
+    static final class StatsDialog extends Dialog {
+        private final UsecodeWorld world;
+        private final List<ObjectEntry> party;
+        private final Label name, page, conditions;
+        private final Label[] values = new Label[10];
+        private int index;
+
+        StatsDialog(Skin skin, UsecodeWorld world, Runnable close) {
+            super("", skin, "dialog");
+            this.world = world;
+            party = world.partyMembers();
+            setName("party-stats");
+            setMovable(false);
+            setModal(true);
+            getTitleTable().setVisible(false);
+            setBackground(skin.newDrawable("white", new Color(0x302e2bff)));
+            pad(22);
+            Table body = getContentTable();
+            name = new Label("", skin, "default-24");
+            name.setName("stats-name");
+            name.setColor(new Color(0xffd679ff));
+            page = new Label("", skin);
+            body.add(name).colspan(3).left();
+            body.add(page).right().row();
+            body.add(new Image(skin.newDrawable("white", new Color(0xa8864aff))))
+                    .colspan(4).growX().height(1).padTop(12).padBottom(12).row();
+            String[] labels = {"Strength", "Dexterity", "Intelligence", "Combat", "Magic",
+                    "Health", "Mana", "Experience", "Level", "Training"};
+            for (int row = 0; row < 5; row++) {
+                for (int col = 0; col < 2; col++) {
+                    int i = row + 5 * col;
+                    body.add(new Label(labels[i], skin)).width(112).left().padLeft(col * 32);
+                    values[i] = new Label("", skin, "section");
+                    values[i].setName("stats-" + labels[i]);
+                    body.add(values[i]).width(100).right().padTop(6).padBottom(6);
+                }
+                body.row();
+            }
+            conditions = new Label("", skin);
+            conditions.setName("stats-conditions");
+            conditions.setWrap(true);
+            body.add(conditions).colspan(4).width(456).minHeight(48).padTop(12).left().row();
+            TextButton next = new TextButton("Next (Z)", skin);
+            next.setName("stats-next");
+            next.setDisabled(party.size() == 1);
+            next.addListener(new ChangeListener() {
+                @Override public void changed(ChangeEvent event, Actor actor) { next(); }
+            });
+            TextButton done = new TextButton("Close (Esc)", skin);
+            done.setName("stats-close");
+            done.addListener(new ChangeListener() {
+                @Override public void changed(ChangeEvent event, Actor actor) { close.run(); }
+            });
+            getButtonTable().defaults().size(156, 38).pad(6);
+            getButtonTable().add(next);
+            getButtonTable().add(done);
+            refresh();
+        }
+
+        void centerOn(Stage stage) {
+            setPosition(Math.round((stage.getWidth() - getWidth()) / 2),
+                    Math.round((stage.getHeight() - getHeight()) / 2));
+        }
+
+        void next() {
+            index = (index + 1) % party.size();
+            refresh();
+            pack();
+            if (getStage() != null) centerOn(getStage());
+        }
+
+        private void refresh() {
+            ObjectEntry member = party.get(index);
+            name.setText(index == 0 ? "Avatar" : UsecodeWorld.name(member));
+            page.setText((index + 1) + " / " + party.size());
+            int[] p = world.actorProperties(member);
+            long flags = world.objectFlags(member);
+            boolean asleep = (flags & 1L << 1) != 0, charmed = (flags & 1L << 2) != 0;
+            boolean cursed = (flags & 1L << 3) != 0, paralyzed = (flags & 1L << 7) != 0;
+            boolean dead = world.isDead(member);
+            // Exult shows effective attributes, but healing is capped by base strength.
+            int[] attributes = {p[0], p[1], p[2], p[4]};
+            for (int i = 0; i < attributes.length; i++) {
+                int value = attributes[i];
+                if ((i != 0 && dead) || ((i == 1 || i == 3) && (asleep || paralyzed || p[3] <= 0))) {
+                    value = i == 1 ? 0 : 1;
+                } else {
+                    if (i != 0 && (charmed || asleep)) value--;
+                    if ((flags & 1L << 12) != 0) value += Math.min(value, 15);
+                    if (cursed) value -= 3;
+                }
+                values[i].setText(Integer.toString(value));
+            }
+            values[4].setText(Integer.toString(p[6]));
+            values[5].setText(p[3] + " / " + p[0]);
+            values[5].setColor(p[3] * 3 <= p[0] ? new Color(0xff867aff) : new Color(0xa9e7acff));
+            values[6].setText(p[5] + " / " + p[6]);
+            values[7].setText(Integer.toString(p[8]));
+            values[8].setText(Integer.toString(32 - Integer.numberOfLeadingZeros(Math.max(1, p[8] / 50))));
+            values[9].setText(Integer.toString(p[7]));
+            StringJoiner status = new StringJoiner(", ");
+            if (dead) status.add("Dead");
+            else if (p[3] <= 0) status.add("Unconscious");
+            if (asleep) status.add("Asleep");
+            if ((flags & 1L << 8) != 0) status.add("Poisoned");
+            if (charmed) status.add("Charmed");
+            if (p[9] <= 9) status.add("Hungry");
+            if ((flags & 1L << 9) != 0) status.add("Protected");
+            if (cursed) status.add("Cursed");
+            if (paralyzed) status.add("Paralyzed");
+            if ((flags & 1L) != 0) status.add("Invisible");
+            if ((flags & 1L << 12) != 0) status.add("Might");
+            conditions.setText(status.length() == 0 ? "No active conditions" : status.toString());
+        }
+    }
+
     private void openGoTo() {
+        pendingFountain = null;
         cancelDrag();
         conversation.close();
         peek.dismiss();
@@ -536,6 +732,7 @@ public class GameScreen extends InputAdapter implements Screen {
         goTo = new GoToDialog(game, Ultima7.SKIN, movement.getX(), movement.getY(), (x, y, lift) -> {
             movement.clearInput();
             movement.setPosition(x, y, lift);
+            npcSimulation.teleportCompanions();
             moongates.arrived(x, y, lift);
             updateMapPixelCoords();
             log("Teleported.");
@@ -554,6 +751,7 @@ public class GameScreen extends InputAdapter implements Screen {
     }
 
     private void openInventory(ObjectEntry container) {
+        pendingFountain = null;
         if (container != null && !canAccessContainer(container)) {
             log("That container is out of reach.");
             return;
@@ -781,7 +979,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private void updateMouseAim(int screenX, int screenY) {
         mouseUi.set(screenX, screenY);
         viewport.unproject(mouseUi);
-        mouseInMap = !scriptControlsAvatar() && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
+        mouseInMap = stats == null && !scriptControlsAvatar() && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
                 && mouseUi.y >= MAP_SCREEN_Y && mouseUi.y < MAP_SCREEN_Y + MAP_VIEWPORT_DIM;
         if (mouseInMap) {
             // Aim from the center of the Avatar's bottom-right hotspot pixel (its feet).
@@ -804,14 +1002,14 @@ public class GameScreen extends InputAdapter implements Screen {
     }
 
     private boolean canStartDrag(ObjectEntry item) {
-        return item != null && !PortcullisInteraction.isWinch(item.shapeIndex)
+        return item != null && !UsecodeWorld.isFountain(item) && !PortcullisInteraction.isWinch(item.shapeIndex)
                 && !UsecodeScheduler.isWallControl(item) && inventory.canGrab(item, collision);
     }
 
     private void updateMapHover(int screenX, int screenY) {
         ObjectEntry hovered = objectAt(screenX, screenY);
         boolean showCursor = mouseInMap && !conversation.isOpen() && dragCandidate == null && saveRequest == 0;
-        boolean canGrab = showCursor && !movement.isMouseWalking() && canStartDrag(hovered);
+        boolean canGrab = pendingFountain == null && showCursor && !movement.isMouseWalking() && canStartDrag(hovered);
         movementCursor.show(movement.getPointerDirection(), showCursor, canGrab);
         characterName.setVisible(hovered != null && !dragging);
         if (!characterName.isVisible()) {
@@ -839,9 +1037,9 @@ public class GameScreen extends InputAdapter implements Screen {
             return true;
         }
         if (scriptControlsAvatar() && !conversation.isOpen()) {
-            return false; // Allow the stage to receive music button clicks.
+            return false; // Allow the stage to receive volume slider input.
         }
-        if (goTo != null || inventoryDialog != null) {
+        if (stats != null || goTo != null || inventoryDialog != null) {
             return false;
         }
         if (peek.isVisible()) {
@@ -852,6 +1050,19 @@ public class GameScreen extends InputAdapter implements Screen {
             return mouseInMap;
         }
         ObjectEntry clicked = button == Buttons.LEFT && mouseInMap ? objectAt(screenX, screenY) : null;
+        if (pendingFountain != null) {
+            if (button == Buttons.RIGHT) {
+                cancelFountain();
+            } else if (button == Buttons.LEFT && mouseInMap) {
+                if (clicked == null || clicked.npc == null || usecodeWorld.isDead(clicked)) {
+                    log("Choose a living character or press Esc to cancel.");
+                } else {
+                    log(usecodeWorld.useFountain(pendingFountain, clicked));
+                    pendingFountain = null;
+                }
+            }
+            return mouseInMap;
+        }
         if (clicked != null && clicked.npc != null && clicked.npc.id != 0) {
             cancelDrag();
             movement.clearInput();
@@ -871,13 +1082,21 @@ public class GameScreen extends InputAdapter implements Screen {
         }
         if (button == Buttons.LEFT && mouseInMap) {
             ObjectEntry object = clicked;
-            if (ReadingView.readable(object) || inventory.container(object)) {
+            if (UsecodeWorld.isFountain(object) || ReadingView.readable(object) || inventory.container(object)) {
                 boolean twice = lastClickedItem == object && time - lastItemClickTime <= .35f;
                 lastClickedItem = twice ? null : object;
                 lastItemClickTime = time;
                 if (twice) {
                     cancelDrag();
-                    if (ReadingView.readable(object)) {
+                    if (UsecodeWorld.isFountain(object)) {
+                        movement.clearInput();
+                        if (collision.canReach(avatar, object)) {
+                            pendingFountain = object;
+                            log("Who will drink? Click a character or press Esc to cancel.");
+                        } else {
+                            log("Move closer to the fountain.");
+                        }
+                    } else if (ReadingView.readable(object)) {
                         openReading(object);
                     } else {
                         openInventory(object);
@@ -1022,8 +1241,13 @@ public class GameScreen extends InputAdapter implements Screen {
         stage.dispose();
     }
 
+    private void cancelFountain() {
+        pendingFountain = null;
+        log("Cancelled.");
+    }
+
     private boolean worldPaused() {
-        return saves != null || saveRequest != 0 || worldSuspended || goTo != null || inventoryDialog != null || clothMap != null || reading != null || sign != null || dragCandidate != null
+        return stats != null || pendingFountain != null || saves != null || saveRequest != 0 || worldSuspended || goTo != null || inventoryDialog != null || clothMap != null || reading != null || sign != null || dragCandidate != null
                 || peek.isVisible() || conversation.isOpen();
     }
 

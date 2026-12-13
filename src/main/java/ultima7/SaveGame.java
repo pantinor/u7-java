@@ -47,6 +47,7 @@ final class SaveGame {
 
         int nextId, count, initialMinutes, lastCreated;
         double seconds;
+        int lightUntil, weather, weatherUntil, weatherX = -1, weatherY = -1;
         ArrayList<Activity> activities = new ArrayList<>();
         ArrayList<ActorState> actors = new ArrayList<>();
         ArrayList<long[]> timers = new ArrayList<>();

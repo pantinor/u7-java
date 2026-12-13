@@ -26,6 +26,7 @@ final class UsecodeWorld implements Usecode.World {
     private final Inventory inventory;
     private ObjectEntry lastCreated;
     private NpcSimulation simulation;
+    final WorldWeather weather = new WorldWeather();
     private UsecodeScheduler scripts;
 
     boolean unlock(ObjectEntry target) {
@@ -35,15 +36,45 @@ final class UsecodeWorld implements Usecode.World {
         ObjectEntry key = inventory.matchingKey(partyMembers(), target.quality);
         if (key == null) return false;
 
-        // Only this key invocation sees the preselected click_on_item target.
-        Usecode.World targeted = (id, args, caller) -> id == 0x33
-                ? List.of(target, x(target), y(target), target.tz)
-                : intrinsic(id, args, caller);
-        Usecode.Session result = scripts.interact(key, targeted);
+        Usecode.Session result = interactWithTarget(key, target);
         if (result == null || result.waiting() != Usecode.Wait.DONE) return false;
         if (chest ? target.shapeIndex != 800 : target.frameIndex % 4 != 0) return false;
         target.frame = inventory.record(target).frame(target.frameIndex);
         return true;
+    }
+
+    private Usecode.Session interactWithTarget(ObjectEntry item, ObjectEntry target) {
+        // Only this invocation sees the preselected click_on_item result.
+        return scripts.interact(item, (id, args, caller) -> id == 0x33
+                ? List.of(target, x(target), y(target), target.tz)
+                : intrinsic(id, args, caller));
+    }
+
+    static boolean isFountain(ObjectEntry item) {
+        return item != null && item.shapeIndex == 893;
+    }
+
+    String useFountain(ObjectEntry fountain, ObjectEntry target) {
+        if (!isFountain(fountain) || scripts == null) return "The fountain is unavailable.";
+        if (target == null || target.npc == null || isDead(target)) return "Choose a living character.";
+        int health = properties.get(target)[3];
+        Usecode.Session result = interactWithTarget(fountain, target);
+        if (result == null) return "Nothing happens.";
+        if (result.error() != null) return result.error();
+        String who = target == avatar ? "The Avatar" : name(target);
+        switch (fountain.quality) {
+            case 1: return who + " falls asleep.";
+            case 2:
+                int restored = properties.get(target)[3] - health;
+                return restored == 0 ? who + " is already at full health." : who + " recovers " + restored + " health.";
+            case 3: return who + " is cured.";
+            case 4: return who + " is poisoned.";
+            case 5: return who + " awakens.";
+            case 6: return who + " gains protection.";
+            case 7: return "A magical light shines around you.";
+            case 8: return who + " becomes invisible.";
+            default: return "Nothing happens.";
+        }
     }
 
     void bindScripts(UsecodeScheduler scripts) {
@@ -51,6 +82,7 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     void updateScripts(double seconds, int hour) {
+        weather.update(gameMinutes(), avatar);
         if (scripts != null) scripts.update(seconds, hour);
     }
 
@@ -141,6 +173,10 @@ final class UsecodeWorld implements Usecode.World {
 
     boolean isParty(ObjectEntry actor) {
         return (flags.getOrDefault(actor, 0L) & 1L << 6) != 0;
+    }
+
+    int[] actorProperties(ObjectEntry actor) {
+        return properties.get(actor).clone();
     }
 
     boolean isDead(ObjectEntry actor) {
@@ -365,6 +401,12 @@ final class UsecodeWorld implements Usecode.World {
                 }
                 return 0;
             case 0x44:
+                return weather.type();
+            case 0x45:
+                weather.set(integer(args[0]), 15, gameMinutes(), null);
+                return 0;
+            case 0x57:
+                weather.addLight(integer(args[0]), gameMinutes());
                 return 0;
             case 0x5a:
                 return 0;
@@ -422,7 +464,7 @@ final class UsecodeWorld implements Usecode.World {
         }
     }
 
-    private int gameMinutes() {
+    int gameMinutes() {
         if (simulation != null) {
             return simulation.gameMinutes();
         }
@@ -494,6 +536,7 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     void capture(SaveGame.World world, java.util.BitSet visited) {
+        weather.capture(world);
         if (lastCreated != null && visited.get(lastCreated.objectId)) world.lastCreated = lastCreated.objectId;
         timers.forEach((key, value) -> world.timers.add(new long[]{key, value}));
         for (ObjectEntry actor : actors()) {
@@ -509,6 +552,7 @@ final class UsecodeWorld implements Usecode.World {
     void restore(SaveGame save, Map<ObjectEntry, Long> savedFlags) {
         flags.clear();
         flags.putAll(savedFlags);
+        weather.restore(save.world);
         lastCreated = save.object(save.world.lastCreated);
         for (long[] timer : save.world.timers) timers.put((int) timer[0], timer[1]);
         java.util.BitSet seen = new java.util.BitSet();

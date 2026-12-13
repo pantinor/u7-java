@@ -12,7 +12,7 @@ import static ultima7.ActorMotion.y;
 
 final class EggActivation {
 
-    private static final int MUSIC = 2, USECODE = 5, NIGHT = 0x80, ONCE = 0x100, HATCHED = 0x200, RESET = 0x8000;
+    private static final int MUSIC = 2, USECODE = 5, WEATHER = 8, NIGHT = 0x80, ONCE = 0x100, HATCHED = 0x200, RESET = 0x8000;
     private final WorldCollision map;
     private final UsecodeScheduler scripts;
     private final Map<ObjectEntry, Position> previous = new IdentityHashMap<>();
@@ -49,7 +49,7 @@ final class EggActivation {
                 }
                 for (ObjectEntry egg : chunk.objects) {
                     EggData data = egg.egg;
-                    if (data == null || (data.type() != USECODE && data.type() != MUSIC) || data.probability <= 0
+                    if (data == null || (data.type() != USECODE && data.type() != MUSIC && data.type() != WEATHER) || data.probability <= 0
                             || egg.shapeIndex == 776 || egg.shapeIndex == 777) {
                         continue; // Moongates owns these.
                     }
@@ -63,7 +63,9 @@ final class EggActivation {
                     if (crossed(egg, actor, avatar, old)) {
                         egg.egg = new EggData(word | HATCHED, data.probability, data.data1, data.data2);
                         if (random.nextInt(100) < data.probability) {
-                            if (data.type() == MUSIC) {
+                            if (data.type() == WEATHER) {
+                                scripts.weatherEgg(egg);
+                            } else if (data.type() == MUSIC) {
                                 scripts.playMusic(data.data1);
                                 loopingEgg = (data.data1 & 256) != 0 ? egg : null;
                             } else {

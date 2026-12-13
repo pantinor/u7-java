@@ -191,6 +191,33 @@ public class NpcSimulationTest {
         }
     }
 
+    @Test public void goToMovesOnlyJoinedCompanionsAndResetsTheirPaths() {
+        try (Fixture f = new Fixture(25, 10, 15, timetable(new int[0][]))) {
+            ObjectEntry second = f.person(2, 27, 12, 15);
+            ObjectEntry waiting = f.person(3, 12, 12, 15);
+            ObjectEntry occupied = f.person(4, 95, 95, 15);
+            UsecodeWorld world = new UsecodeWorld(f.data.regions, f.data.records);
+            NpcSimulation sim = new NpcSimulation(f.data.collision, NpcSchedules.read(timetable(new int[0][])), world);
+            world.intrinsic(0x1e, new Object[]{f.npc}, f.npc);
+            world.intrinsic(0x1e, new Object[]{second}, second);
+            for (int i = 0; i < 10; i++) sim.act(.05f);
+            new PlayerMovement(f.data.collision, 4, f.avatar).setPosition(96, 96, 0);
+            sim.teleportCompanions();
+            for (ObjectEntry member : new ObjectEntry[]{f.npc, second}) {
+                int x = ActorMotion.x(member), y = ActorMotion.y(member);
+                assertEquals(Math.max(Math.abs(x - 96), Math.abs(y - 96)), 1);
+                assertFalse(x == ActorMotion.x(occupied) && y == ActorMotion.y(occupied));
+                assertEquals(sim.scheduleType(member), NpcSimulation.FOLLOW);
+            }
+            assertFalse(ActorMotion.x(f.npc) == ActorMotion.x(second) && ActorMotion.y(f.npc) == ActorMotion.y(second));
+            assertEquals(ActorMotion.x(waiting), 12);
+            assertEquals(ActorMotion.y(waiting), 12);
+            for (int i = 0; i < 40; i++) sim.act(.05f);
+            assertTrue(Math.abs(ActorMotion.x(f.npc) - 96) <= 2);
+            assertTrue(Math.abs(ActorMotion.x(second) - 96) <= 2);
+        }
+    }
+
     @Test public void companionSpacingUsesJoinOrderRatherThanNpcNumber() {
         try (Fixture f = new Fixture(25,10,15,timetable(new int[0][]))) {
             ObjectEntry laterNpcNumber = f.person(8,25,12,15);

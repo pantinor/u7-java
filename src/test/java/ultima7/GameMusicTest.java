@@ -20,6 +20,7 @@ public class GameMusicTest {
             @Override Synthesizer synthesizer() { return synth; }
         };
         try {
+            assertEquals(music.volume(), .2f);
             music.menu();
             verify(receiver, timeout(5000).atLeastOnce()).send(argThat(message ->
                     message instanceof ShortMessage && ((ShortMessage) message).getCommand() == ShortMessage.NOTE_ON),
@@ -31,10 +32,10 @@ public class GameMusicTest {
             music.play(10, false);
             verify(receiver, timeout(3000).atLeast(3)).send(any(SysexMessage.class), anyLong());
             assertEquals(music.track(), 10);
-            music.setEnabled(false);
+            music.setVolume(0);
             verify(receiver, timeout(3000).atLeastOnce()).send(argThat(m -> m instanceof SysexMessage
                     && m.getLength() == 8 && m.getMessage()[5] == 0 && m.getMessage()[6] == 0), anyLong());
-            music.setEnabled(true);
+            music.setVolume(.5f);
             verify(receiver, timeout(3000).atLeast(3)).send(argThat(m -> m instanceof SysexMessage
                     && m.getLength() == 8 && m.getMessage()[6] == 64), anyLong());
             music.stop();

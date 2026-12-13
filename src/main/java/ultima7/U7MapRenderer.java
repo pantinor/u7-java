@@ -43,6 +43,19 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     private IndexedSurface indexedSurface;
     private List<ObjectEntry> drawnObjects = Collections.emptyList();
     private ObjectEntry draggedObject;
+    private WorldWeather weather;
+    private int minute;
+    private double seconds;
+    private final int[] colors = new int[256];
+    private Pixmap mapPixels;
+    private java.nio.IntBuffer rgba;
+    private Texture mapTexture;
+
+    void setAtmosphere(WorldWeather weather, int minute, double seconds) {
+        this.weather = weather;
+        this.minute = minute;
+        this.seconds = seconds;
+    }
 
     boolean isObserverInside() { return visibility.getCutoffLift() < 31; }
 
@@ -116,7 +129,8 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         for (int y = 0; y < image.getHeight(); y++) {
             for (int x = 0; x < image.getWidth(); x++) {
                 int wx = left + x, wy = top + y;
-                int color = visibility.isMasked(wx, wy) ? 0x000000ff : palette.rgb(indexedSurface.pixelAt(wx, wy));
+                int color = visibility.isMasked(wx, wy) ? 0x000000ff
+                        : mapPixels != null ? mapPixels.getPixel(x, y) : palette.rgb(indexedSurface.pixelAt(wx, wy));
                 image.drawPixel(x, y, color);
             }
         }
@@ -186,7 +200,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                         if (ground.isRawChunkBits() && ground.frames.length > 0) {
                             indexedSurface.draw(ground.frames[nearby.frameIndex], col * TILE_DIM,
                                     (MAP_TILE_HEIGHT - row - 1) * TILE_DIM, false);
-                            batch.draw(ground.frames[nearby.frameIndex].texture, x, y, dim, dim);
+                            if (weather == null) batch.draw(ground.frames[nearby.frameIndex].texture, x, y, dim, dim);
                         }
                         x += layerTileWidth;
                         continue;
@@ -195,7 +209,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                     TextureRegion tr = rec.frames[shape.frameIndex].texture;
                     indexedSurface.draw(rec.frames[shape.frameIndex], col * TILE_DIM,
                             (MAP_TILE_HEIGHT - row - 1) * TILE_DIM, false);
-                    batch.draw(tr, x, y, dim, dim);
+                    if (weather == null) batch.draw(tr, x, y, dim, dim);
 
                     x += layerTileWidth;
                 }
@@ -224,12 +238,44 @@ public class U7MapRenderer implements MapRenderer, Disposable {
             for (ObjectEntry object : drawnObjects) {
                 drawObject(object);
             }
+            if (weather != null) drawAtmosphere(peek);
             if (!peek) drawDungeonMask(worldView);
 
         } finally {
             endRender();
         }
 
+    }
+
+    // Resolve the already composited map once, after all translucent XFORMs.
+    private void drawAtmosphere(boolean peek) {
+        int width = indexedSurface.width, height = indexedSurface.height;
+        if (mapPixels == null || mapPixels.getWidth() != width || mapPixels.getHeight() != height) {
+            disposeMap();
+            mapPixels = new Pixmap(width, height, Pixmap.Format.RGBA8888);
+            rgba = mapPixels.getPixels().order(java.nio.ByteOrder.BIG_ENDIAN).asIntBuffer();
+            mapTexture = new Texture(width, height, Pixmap.Format.RGBA8888);
+        }
+        int lights = 0;
+        for (ObjectEntry item : drawnObjects) {
+            if (game.records.get(item.shapeIndex).isLightSource()
+                    && Math.abs(ActorMotion.x(item) - observerX) <= 8
+                    && Math.abs(ActorMotion.y(item) - observerY) <= 8) lights++;
+        }
+        boolean dungeon = !peek && visibility.getDungeonLift() > 0;
+        boolean inside = !peek && (isObserverInside() || dungeon);
+        weather.colors(game.palettes, colors, minute, seconds, dungeon, inside, lights);
+        indexedSurface.writeColors(colors, rgba);
+        weather.draw(mapPixels, seconds, inside);
+        mapTexture.draw(mapPixels, 0, 0);
+        batch.draw(mapTexture, (float) Math.floor(worldView.x) * unitScale,
+                (MAP_TILE_HEIGHT * TILE_DIM - (float) Math.floor(worldView.y) - height) * unitScale,
+                width * unitScale, height * unitScale);
+    }
+
+    private void disposeMap() {
+        if (mapTexture != null) mapTexture.dispose();
+        if (mapPixels != null) mapPixels.dispose();
     }
 
     private void drawObject(ObjectEntry e) {
@@ -258,6 +304,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         int worldX = hotspotX - frame.xleft;
         int worldY = hotspotY - frame.yabove;
         indexedSurface.draw(frame, worldX, worldY, rec.isTranslucent());
+        if (weather != null) return;
         if (rec.isTranslucent() && frame.hasTranslucentPixels()) {
             ResolvedSprite resolved = resolvedSprites.computeIfAbsent(frame, ResolvedSprite::new);
             batch.flush();
@@ -311,6 +358,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
 
     @Override
     public void dispose() {
+        disposeMap();
         batch.dispose();
         for (ResolvedSprite sprite : resolvedSprites.values()) {
             sprite.region.getTexture().dispose();

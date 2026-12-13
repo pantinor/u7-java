@@ -235,7 +235,7 @@ final class GoToDialog extends Dialog {
     void centerOn(Stage stage) {
         setBounds(0, 0, Math.round(stage.getWidth()), Math.round(stage.getHeight()));
         float available = Math.max(1, getWidth() - getPadLeft() - getPadRight() - 40);
-        float left = Math.min(680, Math.max(280, available * .48f));
+        float left = Math.min(680, Math.max(280, available * .42f));
         body.getCell(controls).width(left);
         moonList.width((left - 12) / 2);
         cheatList.width((left - 12) / 2);
@@ -479,9 +479,6 @@ final class GoToDialog extends Dialog {
         @Override
         public void layout() {
             float scale = Math.min(getWidth() / imageWidth, getHeight() / imageHeight);
-            if (scale >= 1) {
-                scale = (float) Math.floor(scale);
-            }
             image.setBounds(Math.round((getWidth() - imageWidth * scale) / 2), Math.round((getHeight() - imageHeight * scale) / 2), imageWidth * scale, imageHeight * scale);
             place(current, currentX, currentY, scale);
             if (target.isVisible()) {
@@ -490,11 +487,11 @@ final class GoToDialog extends Dialog {
         }
 
         private void place(Group marker, int x, int y, float scale) {
-            float px = image.getX() + Math.round(WorldMapProjection.mapX(x)) * scale;
-            float py = image.getTop() - Math.round(WorldMapProjection.mapY(y)) * scale;
+            float px = image.getX() + (float) (WorldMapProjection.mapX(x) * scale);
+            float py = image.getTop() - (float) (WorldMapProjection.mapY(y) * scale);
             marker.setPosition(px, py);
-            marker.getChildren().get(0).setBounds(-2 * scale, -scale / 2, 5 * scale, scale);
-            marker.getChildren().get(1).setBounds(-scale / 2, -2 * scale, scale, 5 * scale);
+            marker.getChildren().get(0).setBounds(-2.5f * scale, -scale / 2, 5 * scale, scale);
+            marker.getChildren().get(1).setBounds(-scale / 2, -2.5f * scale, scale, 5 * scale);
         }
 
         @Override

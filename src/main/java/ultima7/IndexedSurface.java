@@ -56,6 +56,11 @@ final class IndexedSurface {
         }
     }
 
+    void writeColors(int[] colors, java.nio.IntBuffer destination) {
+        destination.clear();
+        for (byte index : pixels) destination.put(colors[index & 255]);
+    }
+
     int pixelAt(int worldX, int worldY) {
         return pixels[(worldY - originY) * width + worldX - originX] & 255;
     }

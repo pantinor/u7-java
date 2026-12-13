@@ -68,10 +68,12 @@ public class GameDataTest {
                         .anyMatch(item -> item.egg != null && item.egg.data2 == 0x401),
                         "New games include the Trinsic opening trigger");
                 assertNotNull(game.dayPalette());
+                checkLighting(game);
                 checkOpening(game);
                 checkPartyInventory(game);
                 checkScriptedGates(game);
                 checkWallControls(game);
+                checkFountains(game);
                 Chunk last = game.regions[11][11].chunks[15][15];
                 ByteBuffer map = ByteBuffer.wrap(java.nio.file.Files.readAllBytes(root.resolve("U7MAP")))
                         .order(ByteOrder.LITTLE_ENDIAN);
@@ -135,39 +137,28 @@ public class GameDataTest {
             when(batch.getColor()).thenReturn(new com.badlogic.gdx.graphics.Color(1, 1, 1, 1));
             Stage stage = new Stage(new ScreenViewport(), batch);
             SaveGameDialog.Load start = mock(SaveGameDialog.Load.class);
-            String staticDir = System.getProperty("ultima7.staticDir");
-            if (staticDir != null) skin.add("music-note", GameDataLoader.musicNote(Path.of(staticDir)));
-            GameMusic music = mock(GameMusic.class);
-            when(music.enabled()).thenReturn(true);
-            Ultima7.StartScreen menu = new Ultima7.StartScreen(start, stage, skin, ankh, music);
+            Ultima7.StartScreen menu = new Ultima7.StartScreen(start, stage, skin, ankh);
             try {
                 menu.show();
                 verify(Gdx.input).setInputProcessor(stage);
                 menu.resize(1456, 912);
                 menu.render(0);
-                com.badlogic.gdx.scenes.scene2d.ui.CheckBox toggle = stage.getRoot().findActor("music-enabled");
-                if (staticDir != null) {
-                    assertNotNull(toggle.findActor("music-note"));
-                    assertEquals(toggle.getText().toString(), "");
-                }
-                assertSame(toggle.getStyle().checkboxOn, skin.getDrawable("check-on"));
-                assertSame(toggle.getStyle().checkboxOff, skin.getDrawable("check-off"));
-                assertTrue(toggle.isChecked());
-                click(toggle);
-                verify(music).setEnabled(false);
-                click(toggle);
-                verify(music).setEnabled(true);
-                Image note = new Image(ankh);
-                com.badlogic.gdx.scenes.scene2d.ui.Button button = GameScreen.musicButton(skin, note, music);
-                stage.addActor(button);
+                GameMusic music = mock(GameMusic.class);
+                when(music.volume()).thenReturn(.2f);
+                var control = GameScreen.musicVolume(skin, new Image(ankh), music);
+                stage.addActor(control);
                 menu.render(0);
-                click(button);
-                verify(music, times(2)).setEnabled(false);
-                assertTrue(note.getColor().a < 1);
-                click(button);
-                verify(music, times(2)).setEnabled(true);
-                assertEquals(note.getColor().a, 1f);
-                button.remove();
+                com.badlogic.gdx.scenes.scene2d.ui.Slider slider = control.findActor("music-volume");
+                assertEquals(slider.getRight(), stage.getWidth() - 24);
+                assertEquals(slider.getY(), 8f);
+                assertNull(control.hit(100, 100, true));
+                assertEquals(slider.getValue(), 20f);
+                slider.setValue(0);
+                verify(music).setVolume(0f);
+                slider.setValue(65);
+                verify(music).setVolume(.65f);
+                control.remove();
+                checkStats(stage, skin);
                 click(stage.getRoot().findActor("load-existing-game"));
                 menu.render(0);
                 Label message = stage.getRoot().findActor("start-message");
@@ -209,6 +200,80 @@ public class GameDataTest {
             Gdx.files = files;
             Gdx.app = app;
             Gdx.input = input;
+        }
+    }
+
+    private void checkStats(Stage stage, Skin skin) {
+        try (var f = new NpcSimulationTest.Fixture(10, 10, 15, NpcSimulationTest.timetable(new int[0][]))) {
+            f.world.intrinsic(0x1e, new Object[]{f.npc}, f.npc);
+            f.world.intrinsic(0x21, new Object[]{f.avatar, 3, -6}, f.avatar);
+            f.world.intrinsic(0x21, new Object[]{f.npc, 8, 200}, f.npc);
+            f.world.setFlag(f.npc, 1, true);
+            f.world.setFlag(f.npc, 3, true);
+            f.world.setFlag(f.npc, 8, true);
+            var stats = new GameScreen.StatsDialog(skin, f.world, () -> {});
+            stats.show(stage, null);
+            stats.centerOn(stage);
+            assertEquals(stats.<Label>findActor("stats-name").getText().toString(), "Avatar");
+            assertEquals(stats.<Label>findActor("stats-Health").getText().toString(), "12 / 18");
+            click(stats.findActor("stats-next"));
+            assertEquals(stats.<Label>findActor("stats-name").getText().toString(), "Test");
+            assertEquals(stats.<Label>findActor("stats-Health").getText().toString(), "18 / 18");
+            assertEquals(stats.<Label>findActor("stats-Strength").getText().toString(), "15");
+            assertEquals(stats.<Label>findActor("stats-Combat").getText().toString(), "1");
+            assertEquals(stats.<Label>findActor("stats-Level").getText().toString(), "3");
+            assertTrue(stats.<Label>findActor("stats-conditions").getText().toString().contains("Poisoned"));
+            f.world.intrinsic(0x21, new Object[]{f.avatar, 3, 4}, f.avatar);
+            stats.next();
+            assertEquals(stats.<Label>findActor("stats-Health").getText().toString(), "16 / 18");
+            stats.hide(null);
+        }
+    }
+
+    @Test
+    public void clockRollsOverAtNoonAndMidnight() {
+        assertEquals(GameScreen.clockText(359), "5:59 AM");
+        assertEquals(GameScreen.clockText(720), "12:00 PM");
+        assertEquals(GameScreen.clockText(1439), "11:59 PM");
+        assertEquals(GameScreen.clockText(1440), "12:00 AM");
+    }
+
+    private void checkLighting(GameData game) throws Exception {
+        WorldWeather weather = new WorldWeather();
+        int[] colors = new int[256];
+        for (int[] entry : new int[][]{{0, Palette.NIGHT}, {5, Palette.DAWN}, {6, Palette.DAY},
+                {19, Palette.DAY}, {20, Palette.DAWN}, {21, Palette.NIGHT}}) {
+            weather.colors(game.palettes, colors, entry[0] * 60, 0, false, false, 0);
+            for (int i = 0; i < 255; i++) assertEquals(colors[i], game.palettes.get(entry[1]).rgb(i));
+        }
+        weather.colors(game.palettes, colors, 720, 0, true, true, 0);
+        assertEquals(colors[33], game.palettes.get(Palette.NIGHT).rgb(33));
+        weather.colors(game.palettes, colors, 330, 0, false, false, 0);
+        for (int i = 0; i < 255; i++) {
+            int dawn = game.palettes.get(Palette.DAWN).rgb(i);
+            int day = game.dayPalette().rgb(i);
+            assertEquals(colors[i], ((dawn >>> 1) + (day >>> 1)) | 255);
+        }
+        U7MapRenderer renderer = new U7MapRenderer(game, 2, mock(Batch.class));
+        try {
+            renderer.setView(new Matrix4(), (1076 * 8 - 192) * 2, ((3072 - 2214) * 8 - 192) * 2, 768, 768);
+            renderer.render();
+            byte[] original = SaveGameDialog.screenshot(renderer);
+            renderer.setAtmosphere(weather, 720, 0);
+            renderer.render();
+            assertEquals(SaveGameDialog.screenshot(renderer), original, "Noon retains the original map colors");
+            renderer.setAtmosphere(weather, 1380, 0);
+            renderer.render();
+            assertFalse(java.util.Arrays.equals(SaveGameDialog.screenshot(renderer), original));
+            weather.set(WorldWeather.STORM, 15, 720, null);
+            renderer.setAtmosphere(weather, 720, 0);
+            renderer.render();
+            byte[] storm = SaveGameDialog.screenshot(renderer);
+            renderer.setAtmosphere(weather, 720, .2);
+            renderer.render();
+            assertFalse(java.util.Arrays.equals(SaveGameDialog.screenshot(renderer), storm), "Rain moves");
+        } finally {
+            renderer.dispose();
         }
     }
 
@@ -255,6 +320,52 @@ public class GameDataTest {
         assertTrue(pending[0].choices().containsAll(List.of("Yes", "No")));
         pending[0] = null;
         checkSave(game, world, sim, scripts);
+    }
+
+    private void checkFountains(GameData game) throws Exception {
+        WorldCollision map = new WorldCollision(game.regions, game.records);
+        UsecodeWorld world = new UsecodeWorld(game.regions, game.records);
+        new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")), game.flags,
+                world, map, (actor, session) -> fail("Unexpected dialogue"), line -> fail(line));
+        ObjectEntry avatar = world.actor(-356), iolo = world.actor(-1);
+        ObjectEntry[] pools = new ObjectEntry[9];
+        for (var row : game.regions) for (var region : row) for (var chunks : region.chunks) for (Chunk c : chunks)
+            for (ObjectEntry o : c.objects) if (UsecodeWorld.isFountain(o)) pools[o.quality] = o;
+        for (ObjectEntry pool : pools) {
+            assertNotNull(pool);
+            boolean reachable = false;
+            int x = ActorMotion.x(pool), y = ActorMotion.y(pool);
+            for (int dy = -6; dy <= 6 && !reachable; dy++) {
+                for (int dx = -6; dx <= 6 && !reachable; dx++) {
+                    int lift = map.findWalkingLift(x + dx, y + dy, pool.tz, 4, avatar);
+                    if (lift >= 0 && new ActorMotion(map, avatar).move(x + dx, y + dy, lift)) {
+                        reachable = map.canReach(avatar, pool);
+                    }
+                }
+            }
+            assertTrue(reachable, "Fountain at " + x + ", " + y);
+        }
+        assertEquals(world.useFountain(pools[0], avatar), "Nothing happens.");
+        for (int[] effect : new int[][]{{1, 1, 1}, {5, 1, 0}, {4, 8, 1}, {3, 8, 0}, {6, 9, 1}, {8, 0, 1}}) {
+            String message = world.useFountain(pools[effect[0]], iolo);
+            assertEquals(world.intrinsic(0x88, new Object[]{iolo, effect[1]}, iolo), effect[2], message);
+        }
+        assertEquals(world.intrinsic(0x88, new Object[]{avatar, 0}, avatar), 0);
+        for (ObjectEntry actor : new ObjectEntry[]{avatar, iolo}) {
+            int max = (int) world.intrinsic(0x20, new Object[]{actor, 0}, actor);
+            int hp = (int) world.intrinsic(0x20, new Object[]{actor, 3}, actor);
+            world.intrinsic(0x21, new Object[]{actor, 3, max - hp - 2}, actor);
+            assertTrue(world.useFountain(pools[2], actor).contains("recovers 2 health"));
+            assertEquals(world.intrinsic(0x20, new Object[]{actor, 3}, actor), max);
+            assertTrue(world.useFountain(pools[2], actor).contains("already at full health"));
+        }
+        world.useFountain(pools[7], avatar);
+        int[] colors = new int[256];
+        for (int offset : new int[]{0, 5}) {
+            world.weather.colors(game.palettes, colors, world.gameMinutes() + offset, 0, true, true, 0);
+            Palette expected = game.palettes.get(offset == 0 ? Palette.SPELL : Palette.NIGHT);
+            for (int i = 0; i < 255; i++) assertEquals(colors[i], expected.rgb(i));
+        }
     }
 
     private void checkWallControls(GameData game) throws Exception {
@@ -366,6 +477,33 @@ public class GameDataTest {
                 world.intrinsic(0x1e, new Object[]{companion}, companion);
                 Inventory inventory = new Inventory(game.records, world.actor(-356));
                 assertTrue(inventory.add(companion, 5, 644, 0, 0));
+                for (int shape : new int[]{802, 800}) {
+                    ObjectEntry container = inventory.create(shape, 0, 0);
+                    ObjectEntry map = inventory.create(178, 0, 0);
+                    map.owner = container;
+                    container.contents.add(map);
+                    InventoryDialog.WorldActions actions = mock(InventoryDialog.WorldActions.class);
+                    InventoryDialog loot = new InventoryDialog(game, skin, world.partyMembers(),
+                            new ItemNames(game.staticDir.resolve("TEXT.FLX"), game.records), actions, () -> {}, container);
+                    try {
+                        loot.open(stage);
+                        click(loot.findActor("inventory-member-1"));
+                        loot.validate();
+                        com.badlogic.gdx.scenes.scene2d.ui.ScrollPane upper = loot.findActor("inventory-container-items");
+                        Actor row = upper.findActor("inventory-item-178-0");
+                        click(row);
+                        assertSame(map.owner, container);
+                        click(row);
+                        assertSame(map.owner, companion);
+                        assertEquals(map.inventorySlot, -1);
+                        assertTrue(container.contents.isEmpty());
+                        assertNull(upper.findActor("inventory-item-178-0"));
+                        verify(actions, never()).viewMap(map);
+                    } finally {
+                        loot.dismiss();
+                        Inventory.detach(map);
+                    }
+                }
                 int total = inventory.count(world.partyMembers(), 644, -1, -1);
                 InventoryDialog view = new InventoryDialog(game, skin, world.partyMembers(),
                         new ItemNames(game.staticDir.resolve("TEXT.FLX"), game.records),
@@ -824,6 +962,7 @@ public class GameDataTest {
         scripts.schedule(iolo, List.of(0x27, 4, 0x52, "Restored"), 1);
         sim.act(.15f);
         try {
+            world.weather.set(WorldWeather.FOG, 15, sim.gameMinutes(), null);
             SaveGame snapshot = SaveGame.capture(game, world, sim, scripts, "Trinsic", null);
             snapshot.write(file);
             item.quality = 1;
@@ -844,6 +983,9 @@ public class GameDataTest {
                 assertEquals(loaded.object(door.objectId).frameIndex, 9);
                 assertSame(loaded.object(key.objectId).owner, loaded.object(bag.objectId));
                 assertEquals(clock.gameMinutes(), sim.gameMinutes());
+                assertEquals(next.weather.type(), WorldWeather.FOG);
+                next.weather.update(clock.gameMinutes() + 15, next.actor(-356));
+                assertEquals(next.weather.type(), WorldWeather.CLEAR);
                 assertEquals(next.actor(-356).objectId, avatar.objectId);
                 assertEquals(ActorMotion.x(next.actor(-356)), ActorMotion.x(avatar));
                 assertTrue(next.isParty(next.actor(-1)));

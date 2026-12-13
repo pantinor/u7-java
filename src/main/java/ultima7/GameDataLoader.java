@@ -95,25 +95,6 @@ final class GameDataLoader {
         }
     }
 
-    static com.badlogic.gdx.graphics.Texture musicNote(Path root) throws IOException {
-        // The jukebox egg is the original blue note, shape 275, frame 2.
-        byte[] bytes = readFlex(readFile(root.resolve("SHAPES.VGA"))).get(275);
-        Palette palette = new Palette(Palette.DAY, readFlex(readFile(root.resolve("PALETTES.FLX"))).get(Palette.DAY));
-        ShapeRecord shape = new ShapeRecord(275, 0, bytes.length, bytes);
-        shape.decodeFrames();
-        try {
-            Frame note = shape.frames[2];
-            for (int y = 0; y < note.height; y++) {
-                for (int x = 0; x < note.width; x++) {
-                    note.bi.drawPixel(x, y, palette.rgb(note.pixels.get(y * note.width + x) & 255));
-                }
-            }
-            return new com.badlogic.gdx.graphics.Texture(note.bi);
-        } finally {
-            for (Frame frame : shape.frames) frame.bi.dispose();
-        }
-    }
-
     private void loadPalettes() throws IOException {
         ByteBuffer pbb = readFile(game.staticDir.resolve("PALETTES.FLX"));
 

@@ -14,6 +14,7 @@ public class WorldEventsTest {
         final List<String> lines = new ArrayList<>();
         final ObjectEntry avatar, egg, npc;
         final UsecodeScheduler scripts;
+        final UsecodeWorld world;
 
         Scene() throws Exception {
             CollisionTestWorld data = new CollisionTestWorld();
@@ -27,10 +28,25 @@ public class WorldEventsTest {
             // Store event number in flag zero and increment the invocation count.
             Usecode code = new Usecode(UsecodeTest.function(1, 0, 0, "", new int[0],
                     0x48, 0x43, 0, 0, 0x42, 1, 0, 0x13, 0x09, 0x43, 1, 0, 0x25));
-            UsecodeWorld world = new UsecodeWorld(data.regions, data.records);
+            world = new UsecodeWorld(data.regions, data.records);
             scripts = new UsecodeScheduler(code, flags, world, data.collision,
                     (actor, session) -> fail("Unexpected conversation"), lines::add);
         }
+    }
+
+    @Test
+    public void weatherEggAndScriptsShareTheSameState() throws Exception {
+        Scene s = new Scene();
+        s.egg.egg = new EggData(8 | 2 << 4 | 3 << 10, 100, 2 << 8 | WorldWeather.STORM, 0);
+        s.scripts.update(0, 12);
+        assertEquals(s.world.intrinsic(0x44, new Object[0], s.avatar), WorldWeather.STORM);
+        s.world.weather.update(s.world.gameMinutes() + 2, s.avatar);
+        assertEquals(s.world.weather.type(), WorldWeather.CLEAR);
+        s.world.intrinsic(0x45, new Object[]{WorldWeather.FOG}, s.avatar);
+        assertEquals(s.world.weather.type(), WorldWeather.FOG);
+        s.scripts.schedule(s.avatar, List.of(0x5a, 255), 1);
+        s.scripts.update(.1, 12);
+        assertEquals(s.world.weather.type(), WorldWeather.CLEAR);
     }
 
     @Test
