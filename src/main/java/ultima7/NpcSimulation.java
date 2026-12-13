@@ -18,7 +18,7 @@ final class NpcSimulation extends Action {
     static final int EVENT_BUDGET = 64, PATH_BUDGET = 256, PATH_SLICE = 32;
     static final int ACTIVE_RADIUS = 40, INACTIVE_RADIUS = 48;
     static final double STEP_SECONDS = .2, GAME_MINUTE_SECONDS = 5;
-    static final int COMBAT = 0, SLEEP = 14, WAIT = 15, FOLLOW = 31;
+    static final int COMBAT = 0, LOITER = 11, SLEEP = 14, WAIT = 15, FOLLOW = 31;
 
     static final class State {
 
@@ -56,6 +56,7 @@ final class NpcSimulation extends Action {
     private final Map<ObjectEntry, State> byActor = new IdentityHashMap<>();
     private final Map<ObjectEntry, State> furnitureUsers = new IdentityHashMap<>();
     private final PriorityQueue<State> events = new PriorityQueue<>(Comparator.comparingDouble((State s) -> s.due).thenComparingInt(s -> s.actor.npc.id));
+    private State justDismissed;
     private BooleanSupplier paused = () -> false;
     private double seconds, activationAt;
     private int initialMinutes = 360, previousPeriod = 2, pathCursor;
@@ -67,7 +68,7 @@ final class NpcSimulation extends Action {
         this.usecode = usecode;
         avatar = usecode.actor(-356);
         roster = usecode.actors();
-        doors = new DoorInteraction(world);
+        doors = new DoorInteraction(world, null);
         for (ObjectEntry actor : roster) {
             if (actor == avatar || actor.currentChunk == null || actor.npc.dead) {
                 continue;
@@ -107,6 +108,7 @@ final class NpcSimulation extends Action {
         if (paused.getAsBoolean() || !Float.isFinite(delta) || delta < 0) {
             return false;
         }
+        justDismissed = null;
         // Long stalls do not build an unbounded simulation catch-up backlog.
         seconds += Math.min(delta, .25f);
         int period = gameMinutes() / 180;
@@ -177,6 +179,14 @@ final class NpcSimulation extends Action {
         if (s == null || type < 0 || type > 31) {
             return;
         }
+        // Black Gate follows party removal with LOITER for "go home" or WAIT for "wait here".
+        // Keep the daily destination already selected on dismissal for that first LOITER only.
+        if (s == justDismissed) {
+            justDismissed = null;
+            if (type == LOITER && s.daily != null) {
+                return;
+            }
+        }
         cancel(s);
         s.talked = false;
         s.type = type;
@@ -203,12 +213,13 @@ final class NpcSimulation extends Action {
             setSchedule(actor, FOLLOW);
         } else {
             partyFollowers.remove(s);
+            justDismissed = s;
             cancel(s);
             s.daily = schedules.at(actor.npc.id, gameMinutes() / 180 % 8);
             if (s.daily != null) {
                 applyDaily(s);
             } else {
-                s.type = 11;
+                s.type = LOITER;
                 s.travel = false;
             }
             activationAt = 0;

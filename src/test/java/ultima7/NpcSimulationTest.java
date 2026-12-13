@@ -142,6 +142,34 @@ public class NpcSimulationTest {
         }
     }
 
+    @Test public void dismissedCompanionWalksAwayThenFinishesDistantTripOffscreen() {
+        try (Fixture f = new Fixture(10, 8, 11, timetable(new int[][]{{0, 10, 110, 8}}))) {
+            f.world.intrinsic(0x1e, new Object[]{f.npc}, f.npc);
+            f.world.intrinsic(0x1f, new Object[]{f.npc}, f.npc);
+            f.world.intrinsic(0x1d, new Object[]{f.npc, 11}, f.npc);
+            f.run(2);
+            assertTrue(ActorMotion.x(f.npc) > 10 && ActorMotion.x(f.npc) < 56);
+            f.run(30);
+            assertTrue(Math.abs(ActorMotion.x(f.npc) - 110) <= 3);
+            assertEquals(f.sim.scheduleType(f.npc), 10);
+        }
+    }
+
+    @Test public void waitHereCancelsTravelAndLaterLoiterIsLocal() {
+        try (Fixture f = new Fixture(10, 8, 11, timetable(new int[][]{{0, 10, 110, 8}}))) {
+            f.world.intrinsic(0x1e, new Object[]{f.npc}, f.npc);
+            f.world.intrinsic(0x1f, new Object[]{f.npc}, f.npc);
+            f.world.intrinsic(0x1d, new Object[]{f.npc, 15}, f.npc);
+            f.sim.setGameMinutes(540);
+            f.run(10);
+            assertEquals(f.sim.scheduleType(f.npc), 15);
+            assertEquals(ActorMotion.x(f.npc), 10);
+            assertEquals(ActorMotion.y(f.npc), 8);
+            f.sim.setSchedule(f.npc, 11);
+            assertEquals(f.sim.scheduleType(f.npc), 11);
+        }
+    }
+
     @Test public void companionsKeepUpAtAvatarSpeedAndReactToTurnsWithoutAnIdleDelay() {
         try (Fixture f = new Fixture(12,10,15,timetable(new int[0][]))) {
             f.world.intrinsic(0x1e,new Object[]{f.npc},f.npc);

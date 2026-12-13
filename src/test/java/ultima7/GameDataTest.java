@@ -70,6 +70,8 @@ public class GameDataTest {
                 assertNotNull(game.dayPalette());
                 checkOpening(game);
                 checkPartyInventory(game);
+                checkScriptedGates(game);
+                checkWallControls(game);
                 Chunk last = game.regions[11][11].chunks[15][15];
                 ByteBuffer map = ByteBuffer.wrap(java.nio.file.Files.readAllBytes(root.resolve("U7MAP")))
                         .order(ByteOrder.LITTLE_ENDIAN);
@@ -253,6 +255,79 @@ public class GameDataTest {
         assertTrue(pending[0].choices().containsAll(List.of("Yes", "No")));
         pending[0] = null;
         checkSave(game, world, sim, scripts);
+    }
+
+    private void checkWallControls(GameData game) throws Exception {
+        WorldCollision map = new WorldCollision(game.regions, game.records);
+        UsecodeWorld world = new UsecodeWorld(game.regions, game.records);
+        ObjectEntry avatar = world.actor(-356);
+        UsecodeScheduler scripts = new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")), game.flags,
+                world, map, (actor, session) -> fail("Unexpected dialogue"), line -> fail(line));
+        double time = 0;
+        // Control shape, x, y, initial door shape, toggled shape, then linked door coordinates.
+        for (int[] pair : new int[][]{
+            {788, 761, 869, 303, 936, 758, 873},
+            {788, 869, 790, 303, 936, 876, 795, 876, 791},
+            {787, 417, 299, 845, 828, 430, 303}
+        }) {
+            ObjectEntry control = map.chunkAt(pair[1] / 16, pair[2] / 16).objects.stream()
+                    .filter(o -> o.shapeIndex == pair[0] && ActorMotion.x(o) == pair[1] && ActorMotion.y(o) == pair[2])
+                    .findFirst().orElseThrow();
+            assertFalse(scripts.activateWallControl(control), "Distant control");
+            List<ObjectEntry> linked = new java.util.ArrayList<>();
+            for (int i = 5; i < pair.length; i += 2) {
+                int x = pair[i], y = pair[i + 1];
+                linked.add(map.chunkAt(x / 16, y / 16).objects.stream()
+                        .filter(o -> o.shapeIndex == pair[3] && ActorMotion.x(o) == x && ActorMotion.y(o) == y)
+                        .findFirst().orElseThrow());
+            }
+            boolean east = control.frameIndex == 2;
+            assertTrue(new ActorMotion(map, avatar).move(pair[1] + (east ? 1 : 0), pair[2] + (east ? 0 : 1), 0));
+            assertTrue(map.canReachControl(avatar, control));
+            int frame = control.frameIndex;
+            for (int expected : new int[]{pair[4], pair[3]}) {
+                assertTrue(scripts.activateWallControl(control));
+                for (int tick = 0; tick < 20; tick++) scripts.update(time += .11, 12);
+                for (ObjectEntry door : linked) assertEquals(door.shapeIndex, expected, "Control " + pair[0]);
+                assertEquals(control.frameIndex, expected == pair[3] ? frame : frame ^ 1);
+            }
+        }
+    }
+
+    private void checkScriptedGates(GameData game) throws Exception {
+        WorldCollision map = new WorldCollision(game.regions, game.records);
+        UsecodeWorld world = new UsecodeWorld(game.regions, game.records);
+        ObjectEntry avatar = world.actor(-356);
+        Usecode code = new Usecode(game.staticDir.resolve("USECODE"));
+        UsecodeScheduler scripts = new UsecodeScheduler(code, game.flags, world, map,
+                (actor, session) -> fail("Unexpected gate dialogue"), line -> fail(line));
+        PortcullisInteraction winches = new PortcullisInteraction(map);
+        double time = 0;
+        for (int[] coords : new int[][]{{1096, 2213, 1102, 2217}, {1013, 2104, 1017, 2097}, {1013, 2328, 1017, 2334}}) {
+            int x = coords[0] + 1, y = coords[1];
+            assertTrue(new ActorMotion(map, avatar).move(x, y, 0));
+            ObjectEntry winch = map.chunkAt(coords[0] / 16, y / 16).objects.stream()
+                    .filter(o -> PortcullisInteraction.isWinch(o.shapeIndex) && ActorMotion.x(o) == coords[0]
+                            && ActorMotion.y(o) == y).findFirst().orElseThrow();
+            ObjectEntry gate = map.chunkAt(coords[2] / 16, coords[3] / 16).objects.stream()
+                    .filter(o -> (o.shapeIndex == 271 || o.shapeIndex == 272) && o.quality == winch.quality)
+                    .findFirst().orElseThrow();
+            for (int lift : new int[]{4, 0, 4}) {
+                // The guards call 0x834 to schedule the original winch and gate animations.
+                Usecode.Session session = code.start(0x834, avatar, Usecode.INTERNAL, game.flags, world);
+                assertEquals(session.waiting(), Usecode.Wait.DONE, session.error());
+                for (int tick = 0; tick < 16; tick++) {
+                    time += .11;
+                    scripts.update(time, 12);
+                    winches.update(.11f, x, y, 0, 4);
+                }
+                assertEquals(gate.tz, lift);
+                assertFalse(winches.moving());
+            }
+            assertEquals(winches.activate(winch, x, y, 0, 4), PortcullisInteraction.Result.LOWERING);
+            for (int tick = 0; tick < 4; tick++) winches.update(.11f, x, y, 0, 4);
+            assertEquals(gate.tz, 0);
+        }
     }
 
     private void checkPartyInventory(GameData game) throws Exception {
@@ -708,6 +783,34 @@ public class GameDataTest {
         ObjectEntry item = inventory.create(644, 9, 0);
         item.owner = bag;
         bag.contents.add(item);
+        ObjectEntry chest = inventory.create(522, 253, 0);
+        assertTrue(scripts.place(chest, 1076, 2215, 0));
+        ObjectEntry key = inventory.create(641, 252, 0);
+        key.owner = bag;
+        bag.contents.add(key);
+        assertFalse(world.unlock(chest));
+        assertEquals(game.flags[0x3e], 0);
+        key.quality = 253;
+        assertTrue(world.unlock(chest));
+        assertEquals(chest.shapeIndex, 800);
+        assertSame(chest.frame, game.records.get(800).frame(0));
+        assertEquals(game.flags[0x3e], 1);
+        assertSame(key.owner, bag);
+        assertFalse(world.unlock(chest), "An open chest must not be relocked");
+
+        WorldCollision collision = new WorldCollision(game.regions, game.records);
+        DoorInteraction doors = new DoorInteraction(collision, world);
+        ObjectEntry door = collision.chunkAt(1071 / 16, 2188 / 16).objects.stream()
+                .filter(o -> o.shapeIndex == 376 && ActorMotion.x(o) == 1071 && ActorMotion.y(o) == 2188)
+                .findFirst().orElseThrow();
+        assertEquals(doors.toggleNearest(1069, 2189, 0, 4), DoorInteraction.Result.CLOSED);
+        door.quality = 253;
+        door.frameIndex = 11;
+        assertEquals(doors.toggleNearest(1069, 2189, 0, 4), DoorInteraction.Result.MAGIC_LOCKED);
+        door.frameIndex = 10;
+        assertEquals(doors.toggleNearest(1069, 2189, 0, 4), DoorInteraction.Result.OPENED);
+        assertEquals(door.frameIndex, 9);
+        assertSame(key.owner, bag);
         int coins = inventory.count(world.partyMembers(), 644, -1, -1);
         ObjectEntry dropped = inventory.create(644, 23, 0);
         assertTrue(scripts.place(dropped, 1075, 2214, 0));
@@ -737,6 +840,9 @@ public class GameDataTest {
                         copy.flags, next, map, (actor, session) -> fail("Unexpected dialogue"), lines::add);
                 loaded.restore(next, clock, resumed);
                 assertEquals(copy.flags, game.flags);
+                assertEquals(loaded.object(chest.objectId).shapeIndex, 800);
+                assertEquals(loaded.object(door.objectId).frameIndex, 9);
+                assertSame(loaded.object(key.objectId).owner, loaded.object(bag.objectId));
                 assertEquals(clock.gameMinutes(), sim.gameMinutes());
                 assertEquals(next.actor(-356).objectId, avatar.objectId);
                 assertEquals(ActorMotion.x(next.actor(-356)), ActorMotion.x(avatar));
@@ -760,8 +866,47 @@ public class GameDataTest {
                 assertFalse(lines.contains("Iolo: Restored"));
                 clock.act(.25f);
                 assertTrue(lines.contains("Iolo: Restored"), lines.toString());
+
+                ObjectEntry companion = next.actor(-1);
+                Usecode.Session conversation = resumed.interact(companion);
+                OriginalConversationTest.settle(conversation);
+                conversation.choose("leave");
+                OriginalConversationTest.settle(conversation);
+                conversation.choose("Yes");
+                OriginalConversationTest.settle(conversation);
+                assertTrue(conversation.choices().contains("go home"), conversation.choices().toString());
+                conversation.choose("go home");
+                OriginalConversationTest.settle(conversation);
+                assertFalse(next.isParty(companion));
+                int x = ActorMotion.x(companion), y = ActorMotion.y(companion);
+                for (int i = 0; i < 240; i++) clock.act(1f / 60);
+                SaveGame trip = SaveGame.capture(copy, next, clock, resumed, "Trip", null);
+                SaveGame.Activity activity = trip.world.activities.stream()
+                        .filter(a -> a.actor == companion.objectId).findFirst().orElseThrow();
+                assertTrue(activity.travel);
+                assertEquals(activity.x, 488);
+                assertEquals(activity.y, 580);
+                assertTrue(x != ActorMotion.x(companion) || y != ActorMotion.y(companion), "Iolo should start walking home");
+                trip.write(file);
             } finally {
                 copy.dispose();
+            }
+            SaveGame journey = SaveGame.read(file);
+            GameData restored = GameDataLoader.savedGame(game.staticDir, journey);
+            try {
+                UsecodeWorld state = new UsecodeWorld(restored.regions, restored.records);
+                WorldCollision map = new WorldCollision(restored.regions, restored.records);
+                NpcSimulation clock = new NpcSimulation(map, NpcSchedules.load(restored.staticDir.resolve("SCHEDULE.DAT")), state);
+                UsecodeScheduler scheduler = new UsecodeScheduler(new Usecode(restored.staticDir.resolve("USECODE")),
+                        restored.flags, state, map, (actor, session) -> fail("Unexpected dialogue"), line -> {});
+                journey.restore(state, clock, scheduler);
+                ObjectEntry companion = state.actor(-1);
+                assertFalse(state.isParty(companion));
+                int x = ActorMotion.x(companion), y = ActorMotion.y(companion);
+                for (int i = 0; i < 240; i++) clock.act(1f / 60);
+                assertTrue(x != ActorMotion.x(companion) || y != ActorMotion.y(companion), "Iolo should resume walking home");
+            } finally {
+                restored.dispose();
             }
         } finally {
             java.nio.file.Files.deleteIfExists(file);

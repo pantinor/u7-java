@@ -28,6 +28,24 @@ final class UsecodeWorld implements Usecode.World {
     private NpcSimulation simulation;
     private UsecodeScheduler scripts;
 
+    boolean unlock(ObjectEntry target) {
+        boolean chest = target.shapeIndex == 522;
+        if (scripts == null || !chest && (DoorInteraction.pairedShape(target.shapeIndex) < 0
+                || target.frameIndex % 4 != 2)) return false;
+        ObjectEntry key = inventory.matchingKey(partyMembers(), target.quality);
+        if (key == null) return false;
+
+        // Only this key invocation sees the preselected click_on_item target.
+        Usecode.World targeted = (id, args, caller) -> id == 0x33
+                ? List.of(target, x(target), y(target), target.tz)
+                : intrinsic(id, args, caller);
+        Usecode.Session result = scripts.interact(key, targeted);
+        if (result == null || result.waiting() != Usecode.Wait.DONE) return false;
+        if (chest ? target.shapeIndex != 800 : target.frameIndex % 4 != 0) return false;
+        target.frame = inventory.record(target).frame(target.frameIndex);
+        return true;
+    }
+
     void bindScripts(UsecodeScheduler scripts) {
         this.scripts = scripts;
     }
@@ -231,6 +249,12 @@ final class UsecodeWorld implements Usecode.World {
                 ObjectEntry other = actor(args[1]);
                 return object == null || other == null ? 0 : Math.max(Math.abs(x(object) - x(other)), Math.abs(y(object) - y(other)));
             }
+            case 0x1a: {
+                ObjectEntry other = actor(args[1]);
+                if (object == null || other == null) return 0;
+                double angle = Math.atan2(x(other) - x(object), y(object) - y(other));
+                return (int) Math.round(angle * 4 / Math.PI) & 7;
+            }
             case 0x1b:
                 if (args[0] instanceof List) {
                     List<Object> result = new ArrayList<>();
@@ -305,6 +329,8 @@ final class UsecodeWorld implements Usecode.World {
                         ? new ArrayList<Object>(java.util.Collections.singletonList(avatar)) : new ArrayList<Object>();
             case 0x2f:
                 return bool(object != null && avatar != null && Math.abs(x(object) - x(avatar)) < 40 && Math.abs(y(object) - y(avatar)) < 40);
+            case 0x30: // Exult find_nearby_avatar uses a 192-tile search radius.
+                return nearby(avatar, integer(args[0]), 192, false);
             case 0x31:
                 return bool(object != null && object.npc != null);
             case 0x35:
@@ -333,6 +359,11 @@ final class UsecodeWorld implements Usecode.World {
                 return 0;
             case 0x42:
                 return object == null ? 0 : object.tz;
+            case 0x43: // set_lift keeps the object's tile and chunk unchanged.
+                if (object != null && object.currentChunk != null && value >= 0 && value < 20) {
+                    object.tz = value;
+                }
+                return 0;
             case 0x44:
                 return 0;
             case 0x5a:

@@ -602,7 +602,7 @@ public class OriginalGameDataTest {
         int shape = door.shapeIndex;
         int frame = door.frameIndex;
         Frame sprite = door.frame;
-        DoorInteraction interaction = new DoorInteraction(collision);
+        DoorInteraction interaction = new DoorInteraction(collision, null);
         try {
             assertEquals(door.frameIndex, 9);
             assertEquals(collision.findWalkingLift(1069, 2188, 0, 4), 0, "Original open doorway is passable");
@@ -628,7 +628,7 @@ public class OriginalGameDataTest {
         ShapeRecord pointers = new ShapeRecord(0, 0, bytes.length, bytes);
         pointers.decodeFrames();
         try {
-            for (int index : new int[]{0, 8, 9, 10, 11, 12, 13, 14, 15}) {
+            for (int index : new int[]{0, 2, 8, 9, 10, 11, 12, 13, 14, 15}) {
                 Frame frame = pointers.frames[index];
                 com.badlogic.gdx.graphics.Pixmap image = MovementCursor.pixels(frame, palette);
                 try {

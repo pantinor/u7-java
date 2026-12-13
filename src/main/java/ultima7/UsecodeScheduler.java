@@ -286,13 +286,30 @@ final class UsecodeScheduler {
         }
     }
 
+    static boolean isWallControl(ObjectEntry item) {
+        return item != null && (item.shapeIndex == 787 || item.shapeIndex == 788);
+    }
+
+    boolean activateWallControl(ObjectEntry item) {
+        if (!isWallControl(item) || !map.canReachControl(world.actor(-356), item)) {
+            return false;
+        }
+        // Black Gate's double-click handler requests event 7 after walking into reach.
+        enqueue(item, functionFor(item), 7);
+        return true;
+    }
+
     int functionFor(ObjectEntry caller) {
         return caller.npc != null && caller.npc.usecode >= 0 ? caller.npc.usecode : caller.shapeIndex;
     }
 
     Usecode.Session interact(ObjectEntry caller) {
+        return interact(caller, world);
+    }
+
+    Usecode.Session interact(ObjectEntry caller, Usecode.World context) {
         int function = functionFor(caller);
-        return code.hasFunction(function) ? code.start(function, caller, flags, world) : null;
+        return code.hasFunction(function) ? code.start(function, caller, flags, context) : null;
     }
 
     void enqueue(ObjectEntry caller, int function, int event) {

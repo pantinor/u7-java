@@ -23,6 +23,23 @@ public class InventoryTest {
         }
     }
 
+    @Test public void matchingKeySkipsInaccessibleAndWrongKeys() {
+        Fixture f = new Fixture();
+        f.world.shape(641, false, false, 1, 1, 1);
+        f.world.shape(522, false, false, 1, 1, 1);
+        ObjectEntry locked = f.inventory.create(522, 17, 0);
+        ObjectEntry key = f.inventory.create(641, 17, 3);
+        assertTrue(f.inventory.transfer(locked, f.avatar));
+        assertTrue(f.inventory.transfer(key, locked));
+        assertNull(f.inventory.matchingKey(Collections.singletonList(f.avatar), 17));
+        ObjectEntry other = f.inventory.create(641, 18, 0);
+        assertTrue(f.inventory.transfer(other, f.avatar));
+        assertNull(f.inventory.matchingKey(Collections.singletonList(f.avatar), 17));
+        assertSame(f.inventory.matchingKey(Collections.singletonList(f.avatar), 18), other);
+        assertTrue(f.inventory.transfer(key, f.avatar));
+        assertSame(f.inventory.matchingKey(Collections.singletonList(f.avatar), 17), key);
+    }
+
     @Test public void lockedGoldPreventsPartialPooling() {
         Fixture f = new Fixture();
         f.world.shape(644, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;

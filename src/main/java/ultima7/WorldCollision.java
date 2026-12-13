@@ -122,6 +122,14 @@ public final class WorldCollision {
     }
 
     boolean canReach(ObjectEntry actor, ObjectEntry target) {
+        return canReach(actor, target, false);
+    }
+
+    boolean canReachControl(ObjectEntry actor, ObjectEntry target) {
+        return canReach(actor, target, true);
+    }
+
+    private boolean canReach(ObjectEntry actor, ObjectEntry target, boolean wallMounted) {
         if (actor == null || actor.currentChunk == null || target == null || target.currentChunk == null
                 || target.owner != null || Math.abs(actor.tz - target.tz) > 5) {
             return false;
@@ -148,7 +156,9 @@ public final class WorldCollision {
             float fraction = (float) i / steps;
             int px = Math.round(x + dx * fraction), py = Math.round(y + dy * fraction);
             int lift = Math.round(z + dz * fraction);
-            if (blockedAt(px, py, actor, target, true).get(lift)) return false;
+            // A mounted control can occupy the solid tile of its supporting wall.
+            if ((!wallMounted || px != endX || py != endY)
+                    && blockedAt(px, py, actor, target, true).get(lift)) return false;
             if (px != previousX && py != previousY
                     && blockedAt(px, previousY, actor, target, true).get(lift)
                     && blockedAt(previousX, py, actor, target, true).get(lift)) return false;

@@ -36,6 +36,8 @@ final class InventoryDialog extends Dialog {
 
     interface WorldActions {
 
+        boolean unlock(ObjectEntry item);
+
         String dropNear(Inventory source, ObjectEntry item);
 
         String dropAt(Inventory source, ObjectEntry item, float stageX, float stageY);
@@ -528,9 +530,13 @@ final class InventoryDialog extends Dialog {
                 return;
             }
             if (inventory.locked(item)) {
-                updateSelectionTint();
-                showDetails();
-                status.setText("That container is locked or sealed.");
+                if (world.unlock(item)) {
+                    refresh();
+                } else {
+                    updateSelectionTint();
+                    showDetails();
+                    status.setText(item.shapeIndex == 522 ? "Chest is locked." : "That container is sealed.");
+                }
                 return;
             }
             List<Equipment.Slot> slots = Equipment.slots(item, inventory.record(item));

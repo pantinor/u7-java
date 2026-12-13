@@ -66,11 +66,13 @@ public final class PortcullisInteraction {
         if (gate == null) {
             return Result.NO_GATE;
         }
-        Motion motion = motions.computeIfAbsent(gate, Motion::new);
+        Motion motion = motions.get(gate);
+        if (motion == null) motion = new Motion(gate);
         int target = motion.targetLift == 0 ? RAISED_LIFT : 0;
         if (target == 0 && !canLower(gate, x, y, lift, height)) {
             return Result.BLOCKED;
         }
+        motions.put(gate, motion);
         restoreWinch(motion);
         motion.winch = winch;
         motion.restFrame = winch.frameIndex;
@@ -114,10 +116,9 @@ public final class PortcullisInteraction {
      */
     public boolean update(float delta, int x, int y, int lift, int height) {
         boolean blocked = false;
-        for (Motion motion : motions.values()) {
-            if (motion.gate.tz == motion.targetLift) {
-                continue;
-            }
+        var active = motions.values().iterator();
+        while (active.hasNext()) {
+            Motion motion = active.next();
             motion.elapsed += Math.min(delta, 0.25f);
             while (motion.elapsed >= LIFT_INTERVAL && motion.gate.tz != motion.targetLift) {
                 motion.elapsed -= LIFT_INTERVAL;
@@ -132,6 +133,7 @@ public final class PortcullisInteraction {
             }
             if (motion.gate.tz == motion.targetLift) {
                 restoreWinch(motion);
+                active.remove();
             }
         }
         return blocked;

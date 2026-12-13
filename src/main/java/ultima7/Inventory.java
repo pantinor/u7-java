@@ -103,6 +103,13 @@ final class Inventory {
         return item != null && item.npc == null && info != null && info.getShapeClass() == Shapes.container;
     }
 
+    ObjectEntry matchingKey(List<ObjectEntry> party, int quality) {
+        for (ObjectEntry key : find(party, 641, quality, -1)) {
+            if (key.quality == quality && !insideLocked(key.owner)) return key;
+        }
+        return null;
+    }
+
     boolean locked(ObjectEntry container) {
         return container != null && (container.shapeIndex == 522 || container.shapeIndex == 798);
     }

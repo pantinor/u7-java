@@ -126,6 +126,31 @@ public class PortcullisInteractionTest {
     }
 
     @Test
+    public void completedWinchDoesNotOverrideLaterScriptedLift() {
+        raise();
+        UsecodeWorld scripts = new UsecodeWorld(world.regions, world.records);
+        scripts.intrinsic(0x43, new Object[]{gate, 0}, gate);
+        advance(4, 19, 18);
+        assertEquals(gate.tz, 0);
+        assertFalse(controls.moving());
+        assertEquals(world.collision.findWalkingLift(18, 20, 0, 4), -1);
+        assertEquals(controls.activate(winch, 19, 18, 0, 4), PortcullisInteraction.Result.RAISING);
+    }
+
+    @Test
+    public void scriptedLiftUsesExultBoundsAndPreservesTile() {
+        UsecodeWorld scripts = new UsecodeWorld(world.regions, world.records);
+        scripts.intrinsic(0x43, new Object[]{gate, 19}, gate);
+        assertEquals(gate.tz, 19);
+        for (int invalid : new int[]{-1, 20}) {
+            scripts.intrinsic(0x43, new Object[]{gate, invalid}, gate);
+            assertEquals(gate.tz, 19);
+        }
+        assertEquals(ActorMotion.x(gate), 20);
+        assertEquals(ActorMotion.y(gate), 20);
+    }
+
+    @Test
     public void initiallyRaisedGatesCanBeClosed() {
         gate.tz = 4;
         assertEquals(controls.activate(winch, 19, 18, 0, 4), PortcullisInteraction.Result.LOWERING);

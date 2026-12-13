@@ -87,10 +87,10 @@ public class GameScreen extends InputAdapter implements Screen {
     private final AreaPeek peek;
     private final Vector2 mouseUi = new Vector2();
     private final Vector2 mouseWorld = new Vector2();
-    private ObjectEntry lastClickedWinch;
-    private float lastWinchClickTime;
-    private float lastWinchClickX;
-    private float lastWinchClickY;
+    private ObjectEntry lastClickedControl;
+    private float lastControlClickTime;
+    private float lastControlClickX;
+    private float lastControlClickY;
     private boolean mouseInMap;
     private boolean useKeyHeld;
     private boolean goToKeyHeld;
@@ -125,7 +125,7 @@ public class GameScreen extends InputAdapter implements Screen {
         peek = new AreaPeek(game, MAP_VIEWPORT_DIM, unitScale);
         int avatarHeight = game.records.get(avatar.shapeIndex).get3dHeight();
         movement = new PlayerMovement(collision, Math.max(1, avatarHeight), avatar);
-        doors = new DoorInteraction(collision);
+        doors = new DoorInteraction(collision, usecodeWorld);
         portcullises = new PortcullisInteraction(collision);
         try {
             itemNames = new ItemNames(game.staticDir.resolve("TEXT.FLX"), game.records);
@@ -281,7 +281,7 @@ public class GameScreen extends InputAdapter implements Screen {
         peek.dismiss();
         movement.clearInput();
         useKeyHeld = false;
-        lastClickedWinch = null;
+        lastClickedControl = null;
         movementCursor.reset();
     }
 
@@ -343,7 +343,6 @@ public class GameScreen extends InputAdapter implements Screen {
         if (movement.isMouseWalking() && !Gdx.input.isButtonPressed(Buttons.RIGHT)) {
             movement.setMouseWalking(false);
         }
-        movementCursor.show(movement.getPointerDirection(), mouseInMap && !conversation.isOpen() && dragCandidate == null);
         if (portcullises.update(delta, movement.getX(), movement.getY(), movement.getLift(), movement.getHeight())) {
             log(PortcullisInteraction.Result.BLOCKED.message);
         }
@@ -368,7 +367,7 @@ public class GameScreen extends InputAdapter implements Screen {
 
         renderer.setObserver(movement.getX(), movement.getY(), movement.getLift());
         renderer.render();
-        updateCharacterHover(Gdx.input.getX(), Gdx.input.getY());
+        updateMapHover(Gdx.input.getX(), Gdx.input.getY());
         conversation.fit(GameFrame.panelBounds(viewport.getWorldWidth(), viewport.getWorldHeight(),
                 MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM));
 
@@ -463,7 +462,7 @@ public class GameScreen extends InputAdapter implements Screen {
             cancelDrag();
             movement.clearInput();
             useKeyHeld = false;
-            lastClickedWinch = null;
+            lastClickedControl = null;
             return true;
         }
         if (peek.isVisible()) {
@@ -533,7 +532,7 @@ public class GameScreen extends InputAdapter implements Screen {
         movement.clearInput();
         movementCursor.reset();
         useKeyHeld = false;
-        lastClickedWinch = null;
+        lastClickedControl = null;
         goTo = new GoToDialog(game, Ultima7.SKIN, movement.getX(), movement.getY(), (x, y, lift) -> {
             movement.clearInput();
             movement.setPosition(x, y, lift);
@@ -559,8 +558,8 @@ public class GameScreen extends InputAdapter implements Screen {
             log("That container is out of reach.");
             return;
         }
-        if (container != null && inventory.locked(container)) {
-            log("That container is locked or sealed.");
+        if (container != null && inventory.locked(container) && !usecodeWorld.unlock(container)) {
+            log(container.shapeIndex == 522 ? "Chest is locked." : "That container is sealed.");
             return;
         }
         cancelDrag();
@@ -568,10 +567,15 @@ public class GameScreen extends InputAdapter implements Screen {
         movement.clearInput();
         movementCursor.reset();
         useKeyHeld = false;
-        lastClickedWinch = null;
+        lastClickedControl = null;
         characterName.setVisible(false);
         try {
             inventoryDialog = new InventoryDialog(game, Ultima7.SKIN, usecodeWorld.partyMembers(), itemNames, new InventoryDialog.WorldActions() {
+                @Override
+                public boolean unlock(ObjectEntry item) {
+                    return usecodeWorld.unlock(item);
+                }
+
                 @Override
                 public String dropNear(Inventory source, ObjectEntry item) {
                     return dropInventoryNear(source, item);
@@ -799,13 +803,21 @@ public class GameScreen extends InputAdapter implements Screen {
                 MAP_TILE_HEIGHT * TILE_DIM - mouseWorld.y / unitScale);
     }
 
-    private void updateCharacterHover(int screenX, int screenY) {
-        ObjectEntry actor = objectAt(screenX, screenY);
-        characterName.setVisible(actor != null && !dragging);
+    private boolean canStartDrag(ObjectEntry item) {
+        return item != null && !PortcullisInteraction.isWinch(item.shapeIndex)
+                && !UsecodeScheduler.isWallControl(item) && inventory.canGrab(item, collision);
+    }
+
+    private void updateMapHover(int screenX, int screenY) {
+        ObjectEntry hovered = objectAt(screenX, screenY);
+        boolean showCursor = mouseInMap && !conversation.isOpen() && dragCandidate == null && saveRequest == 0;
+        boolean canGrab = showCursor && !movement.isMouseWalking() && canStartDrag(hovered);
+        movementCursor.show(movement.getPointerDirection(), showCursor, canGrab);
+        characterName.setVisible(hovered != null && !dragging);
         if (!characterName.isVisible()) {
             return;
         }
-        characterName.setText(itemNames.name(actor));
+        characterName.setText(itemNames.name(hovered));
         characterName.pack();
         characterName.setPosition(Math.min(mouseUi.x + 14, MAP_SCREEN_X + MAP_VIEWPORT_DIM - characterName.getWidth()),
                 Math.min(mouseUi.y + 18, MAP_SCREEN_Y + MAP_VIEWPORT_DIM - characterName.getHeight()));
@@ -844,7 +856,7 @@ public class GameScreen extends InputAdapter implements Screen {
             cancelDrag();
             movement.clearInput();
             useKeyHeld = false;
-            lastClickedWinch = null;
+            lastClickedControl = null;
             movementCursor.reset();
             characterName.setVisible(false);
             conversation.start(clicked);
@@ -875,23 +887,27 @@ public class GameScreen extends InputAdapter implements Screen {
             } else {
                 lastClickedItem = null;
             }
-            if (object != null && PortcullisInteraction.isWinch(object.shapeIndex)) {
-                float dx = mouseUi.x - lastWinchClickX;
-                float dy = mouseUi.y - lastWinchClickY;
-                if (object == lastClickedWinch && time - lastWinchClickTime <= 0.35f && dx * dx + dy * dy <= 144) {
-                    lastClickedWinch = null;
+            if (object != null && (PortcullisInteraction.isWinch(object.shapeIndex) || UsecodeScheduler.isWallControl(object))) {
+                float dx = mouseUi.x - lastControlClickX;
+                float dy = mouseUi.y - lastControlClickY;
+                if (object == lastClickedControl && time - lastControlClickTime <= 0.35f && dx * dx + dy * dy <= 144) {
+                    lastClickedControl = null;
                     movement.clearInput();
-                    log(portcullises.activate(object, movement.getX(), movement.getY(), movement.getLift(), movement.getHeight()).message);
+                    if (PortcullisInteraction.isWinch(object.shapeIndex)) {
+                        log(portcullises.activate(object, movement.getX(), movement.getY(), movement.getLift(), movement.getHeight()).message);
+                    } else if (!scripts.activateWallControl(object)) {
+                        log("Move closer to the switch or lever");
+                    }
                 } else {
-                    lastClickedWinch = object;
-                    lastWinchClickTime = time;
-                    lastWinchClickX = mouseUi.x;
-                    lastWinchClickY = mouseUi.y;
+                    lastClickedControl = object;
+                    lastControlClickTime = time;
+                    lastControlClickX = mouseUi.x;
+                    lastControlClickY = mouseUi.y;
                 }
                 return true;
             }
-            lastClickedWinch = null;
-            if (inventory.canGrab(clicked, collision)) {
+            lastClickedControl = null;
+            if (canStartDrag(clicked)) {
                 dragCandidate = clicked;
                 dragPointer = pointer;
                 dragStartX = mouseUi.x;
@@ -966,7 +982,7 @@ public class GameScreen extends InputAdapter implements Screen {
         if (destination != null) {
             updateMapPixelCoords();
             movementCursor.reset();
-            lastClickedWinch = null;
+            lastClickedControl = null;
             log("Moongate to " + destination.name + ".");
         }
     }

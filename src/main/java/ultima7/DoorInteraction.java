@@ -19,9 +19,11 @@ public final class DoorInteraction {
     }
 
     private final WorldCollision world;
+    private final UsecodeWorld party;
 
-    public DoorInteraction(WorldCollision world) {
+    DoorInteraction(WorldCollision world, UsecodeWorld party) {
         this.world = world;
+        this.party = party;
     }
 
     static int pairedShape(int shape) {
@@ -78,7 +80,8 @@ public final class DoorInteraction {
     Result toggle(ObjectEntry door, int x, int y, int lift, int actorHeight) {
         int state = door.frameIndex % 4;
         if (state == 2) {
-            return Result.LOCKED;
+            if (party == null || !party.unlock(door)) return Result.LOCKED;
+            state = door.frameIndex % 4;
         }
         if (state == 3) {
             return Result.MAGIC_LOCKED;

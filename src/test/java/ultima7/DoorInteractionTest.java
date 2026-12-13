@@ -19,7 +19,7 @@ public class DoorInteractionTest {
         doorShape(376, 1, 4);
         doorShape(432, 4, 1);
         doorShape(433, 1, 4);
-        doors = new DoorInteraction(world.collision);
+        doors = new DoorInteraction(world.collision, null);
     }
 
     @Test

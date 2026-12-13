@@ -16,6 +16,7 @@ final class MovementCursor implements com.badlogic.gdx.utils.Disposable {
 
     private final Map<Direction, Cursor> arrows = new EnumMap<>(Direction.class);
     private Cursor hand;
+    private Cursor greenSelect;
     private Cursor active;
 
     MovementCursor(Path file, Palette palette) throws IOException {
@@ -24,6 +25,7 @@ final class MovementCursor implements com.badlogic.gdx.utils.Disposable {
         pointers.decodeFrames();
         try {
             hand = create(pointers.frames[0], palette);
+            greenSelect = create(pointers.frames[2], palette);
             for (Direction direction : Direction.values()) {
                 arrows.put(direction, create(pointers.frames[8 + direction.compassIndex], palette));
             }
@@ -63,12 +65,12 @@ final class MovementCursor implements com.badlogic.gdx.utils.Disposable {
         }
     }
 
-    void show(Direction direction, boolean insideMap) {
+    void show(Direction direction, boolean insideMap, boolean canGrab) {
         if (!insideMap) {
             reset();
             return;
         }
-        Cursor next = direction == null ? hand : arrows.get(direction);
+        Cursor next = canGrab ? greenSelect : direction == null ? hand : arrows.get(direction);
         if (next != active) {
             Gdx.graphics.setCursor(next);
             active = next;
@@ -89,6 +91,10 @@ final class MovementCursor implements com.badlogic.gdx.utils.Disposable {
             cursor.dispose();
         }
         arrows.clear();
+        if (greenSelect != null) {
+            greenSelect.dispose();
+            greenSelect = null;
+        }
         if (hand != null) {
             hand.dispose();
             hand = null;
