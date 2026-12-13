@@ -53,7 +53,8 @@ public class GameScreen extends InputAdapter implements Screen {
     private final Batch batch;
     private final GameFrame frame;
     private final Label clock = new Label("", Ultima7.SKIN, "hud");
-    private int displayedMinute = -1;
+    private int displayedMinute = -1, displayedWeather = -1;
+    private static final String[] WEATHER_LABELS = {"", "Snow", "Storm", "Magical sparkles", "Fog", "Overcast", "Clouds"};
     private final Label characterName = new Label("", Ultima7.SKIN, "hud");
     private final ConversationPanel conversation;
     private final UsecodeScheduler scripts;
@@ -156,11 +157,8 @@ public class GameScreen extends InputAdapter implements Screen {
         addMapButton("open-save", new Image(new DiskIcon()), MAP_SCREEN_X, () -> requestSave(Keys.F2));
         addMapButton("open-inventory", new Image(game.records.get(801).frame(0).texture), MAP_SCREEN_X + BUTTON_SPACING, this::openInventory);
         addMapButton("open-goto", new Image(game.records.get(178).frame(0).texture), MAP_SCREEN_X + 2 * BUTTON_SPACING, this::openGoTo);
-        TextButton statsButton = new TextButton("Z", Ultima7.SKIN, "default-24");
-        statsButton.setName("open-stats");
-        statsButton.setBounds(MAP_SCREEN_X + 3 * BUTTON_SPACING, 8, 46, 46);
-        addMapButton(statsButton, this::openStats);
-        stage.addActor(musicVolume(Ultima7.SKIN, new Image(game.records.get(692).frame(0).texture), music));
+        addMapButton("open-stats", new Image(game.records.get(675).frame(11).texture), MAP_SCREEN_X + 3 * BUTTON_SPACING, this::openStats);
+        stage.addActor(musicVolume(Ultima7.SKIN, new Image(game.records.get(745).frame(0).texture), music));
         try {
             conversation = new ConversationPanel(game.dayPalette(), Ultima7.SKIN, stage, game.staticDir,
                     scripts, usecodeWorld);
@@ -350,10 +348,11 @@ public class GameScreen extends InputAdapter implements Screen {
         }
     }
 
-    static String clockText(int minute) {
+    static String clockText(int minute, int weather) {
         int hour = minute / 60 % 24;
-        return String.format(java.util.Locale.ROOT, "%d:%02d %s", hour % 12 == 0 ? 12 : hour % 12,
+        String time = String.format(java.util.Locale.ROOT, "%d:%02d %s", hour % 12 == 0 ? 12 : hour % 12,
                 minute % 60, hour < 12 ? "AM" : "PM");
+        return weather == WorldWeather.CLEAR ? time : time + "   |   " + WEATHER_LABELS[weather];
     }
 
     @Override
@@ -402,9 +401,11 @@ public class GameScreen extends InputAdapter implements Screen {
 
         renderer.setObserver(movement.getX(), movement.getY(), movement.getLift());
         int minute = npcSimulation.gameMinutes();
-        if (minute != displayedMinute) {
-            clock.setText(clockText(minute));
+        int weather = usecodeWorld.weather.type();
+        if (minute != displayedMinute || weather != displayedWeather) {
+            clock.setText(clockText(minute, weather));
             displayedMinute = minute;
+            displayedWeather = weather;
         }
         renderer.setAtmosphere(usecodeWorld.weather, minute, npcSimulation.elapsedSeconds());
         renderer.render();

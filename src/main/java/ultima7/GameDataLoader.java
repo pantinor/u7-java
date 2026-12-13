@@ -143,6 +143,7 @@ final class GameDataLoader {
         }
 
         Equipment.load(game.staticDir, game.records);
+        MonsterData.load(game.staticDir.resolve("MONSTERS.DAT"), game.records);
 
         BitSet occludingShapes = BitSet.valueOf(occludes);
         for (ShapeRecord record : game.records) {

@@ -87,7 +87,7 @@ final class ActorMotion {
         return footprintLift(x, y, lift, frame, door);
     }
 
-    private int footprintLift(int x, int y, int lift, int frame, ObjectEntry door) {
+    int footprintLift(int x, int y, int lift, int frame, ObjectEntry door) {
         ShapeRecord r = world.record(actor.shapeIndex);
         if (r == null) {
             return -1;

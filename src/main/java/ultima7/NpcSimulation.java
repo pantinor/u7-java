@@ -91,6 +91,25 @@ final class NpcSimulation extends Action {
         paused = predicate;
     }
 
+    void registerCreature(ObjectEntry actor) {
+        State state = new State(world, actor);
+        roster.add(actor);
+        byActor.put(actor, state);
+        states.add(state);
+        activationAt = 0;
+    }
+
+    void unregisterCreature(ObjectEntry actor) {
+        State state = byActor.remove(actor);
+        if (state == null) return;
+        cancel(state);
+        states.remove(state);
+        partyFollowers.remove(state);
+        roster.removeIf(o -> o == actor);
+        if (pathCursor >= states.size()) pathCursor = 0;
+        if (justDismissed == state) justDismissed = null;
+    }
+
     double elapsedSeconds() {
         return seconds;
     }
@@ -317,6 +336,13 @@ final class NpcSimulation extends Action {
             s.walking = false;
             s.retries = 0;
         }
+        if (s.actor.npc.spawnEgg != null && s.type != SLEEP) {
+            MonsterData info = world.record(s.actor.shapeIndex).monster;
+            if (info != null && info.stationary()) {
+                enqueue(s, 5);
+                return;
+            }
+        }
         if (s.walking) {
             walk(s);
             return;
@@ -337,6 +363,12 @@ final class NpcSimulation extends Action {
         }
         switch (s.type) {
             case COMBAT:
+                if (s.actor.npc.spawnEgg != null) {
+                    // Keep encounters local until pursuit and combat are implemented.
+                    roam(s, 4);
+                    return;
+                }
+                // Fall through for the original stationary NPCs.
             case WAIT:
             case 10:
             case 24:
@@ -354,6 +386,12 @@ final class NpcSimulation extends Action {
                 startWalk(s, s.ax + (s.type == 1 ? direction : 0), s.ay + (s.type == 2 ? direction : 0), s.az, 0);
                 return;
             case SLEEP:
+                if (s.actor.npc.spawnEgg != null) {
+                    usecode.sleeping(s.actor, true);
+                    s.motion.frame((s.actor.frameIndex & 48) + 13);
+                    enqueue(s, 5);
+                    return;
+                }
             case 16:
             case 26:
             case 30:
@@ -365,6 +403,19 @@ final class NpcSimulation extends Action {
             case 4:
                 s.motion.frame(PlayerMovement.standingFrame(Direction.values()[s.phase++ % 8]) + 15);
                 enqueue(s, .5);
+                return;
+            case 17: // Graze, occasionally surfacing for fish.
+                int phase = s.phase++ % 4;
+                if (phase == 0) {
+                    roam(s, 5);
+                } else {
+                    if (phase == 3 || (s.actor.shapeIndex == 509 && s.random.nextInt(12) != 0)) {
+                        s.motion.stand();
+                    } else {
+                        s.motion.frame((s.actor.frameIndex & 48) + 13 + phase);
+                    }
+                    enqueue(s, .5 + s.random.nextDouble());
+                }
                 return;
             case 20:
                 int dx = ActorMotion.x(s.actor) - ActorMotion.x(avatar),
@@ -380,7 +431,6 @@ final class NpcSimulation extends Action {
             case 6:
             case 8:
             case 13:
-            case 17:
             case 18:
             case 19:
             case 21:
@@ -537,11 +587,11 @@ final class NpcSimulation extends Action {
             s.motion.face(x, y);
         } else if (s.phase % 4 == 0) {
             s.phase++;
-            roam(s, s.type == 6 || s.type == 17 ? 5 : 2);
+            roam(s, s.type == 6 ? 5 : 2);
             return;
         }
         s.phase++;
-        int pose = s.type == 5 ? 3 : s.type == 6 || s.type == 17 ? 12 : s.type == 28 ? 14 : s.phase % 2 == 0 ? 4 : 6;
+        int pose = s.type == 5 ? 3 : s.type == 6 ? 12 : s.type == 28 ? 14 : s.phase % 2 == 0 ? 4 : 6;
         if (!s.motion.frame((s.actor.frameIndex & 48) + pose)) {
             s.motion.stand();
         }

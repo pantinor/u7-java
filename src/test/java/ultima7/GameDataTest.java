@@ -74,6 +74,7 @@ public class GameDataTest {
                 checkScriptedGates(game);
                 checkWallControls(game);
                 checkFountains(game);
+                checkWolfEncounter(game);
                 Chunk last = game.regions[11][11].chunks[15][15];
                 ByteBuffer map = ByteBuffer.wrap(java.nio.file.Files.readAllBytes(root.resolve("U7MAP")))
                         .order(ByteOrder.LITTLE_ENDIAN);
@@ -232,10 +233,18 @@ public class GameDataTest {
 
     @Test
     public void clockRollsOverAtNoonAndMidnight() {
-        assertEquals(GameScreen.clockText(359), "5:59 AM");
-        assertEquals(GameScreen.clockText(720), "12:00 PM");
-        assertEquals(GameScreen.clockText(1439), "11:59 PM");
-        assertEquals(GameScreen.clockText(1440), "12:00 AM");
+        assertEquals(GameScreen.clockText(359, WorldWeather.CLEAR), "5:59 AM");
+        assertEquals(GameScreen.clockText(720, WorldWeather.CLEAR), "12:00 PM");
+        assertEquals(GameScreen.clockText(1439, WorldWeather.CLEAR), "11:59 PM");
+        assertEquals(GameScreen.clockText(1440, WorldWeather.CLEAR), "12:00 AM");
+    }
+
+    @Test
+    public void clockShowsActiveWeatherBesideTheTime() {
+        String[] labels = {"Snow", "Storm", "Magical sparkles", "Fog", "Overcast", "Clouds"};
+        for (int type = 1; type <= labels.length; type++) {
+            assertEquals(GameScreen.clockText(720, type), "12:00 PM   |   " + labels[type - 1]);
+        }
     }
 
     private void checkLighting(GameData game) throws Exception {
@@ -320,6 +329,82 @@ public class GameDataTest {
         assertTrue(pending[0].choices().containsAll(List.of("Yes", "No")));
         pending[0] = null;
         checkSave(game, world, sim, scripts);
+    }
+
+    private void checkWolfEncounter(GameData game) throws Exception {
+        WorldCollision map = new WorldCollision(game.regions, game.records);
+        UsecodeWorld world = new UsecodeWorld(game.regions, game.records);
+        NpcSchedules schedules = NpcSchedules.load(game.staticDir.resolve("SCHEDULE.DAT"));
+        NpcSimulation sim = new NpcSimulation(map, schedules, world);
+        Usecode code = new Usecode(game.staticDir.resolve("USECODE"));
+        UsecodeScheduler scripts = new UsecodeScheduler(code, game.flags, world, map,
+                (actor, session) -> fail("Unexpected wolf dialogue"), line -> fail(line));
+        ObjectEntry egg = map.chunkAt(1071 / 16, 2373 / 16).objects.stream()
+                .filter(o -> o.egg != null && o.egg.type() == 1 && (o.egg.data2 & 1023) == 537)
+                .findFirst().orElseThrow();
+        assertEquals(egg.egg.probability, 65);
+        // Force the probability roll to succeed without changing the original pack size.
+        egg.egg = new GameData.EggData(egg.egg.typeWord, 100, egg.egg.data1, egg.egg.data2);
+        ActorMotion avatar = new ActorMotion(map, world.actor(-356));
+        assertTrue(avatar.move(1071, 2360, 0));
+        sim.act(.05f);
+        List<ObjectEntry> pack = new java.util.ArrayList<>();
+        for (ObjectEntry actor : world.actors()) if (actor.npc.spawnEgg == egg) pack.add(actor);
+        assertTrue(pack.size() >= 1 && pack.size() <= 3);
+        java.util.Set<String> tiles = new java.util.HashSet<>();
+        for (ObjectEntry wolf : pack) {
+            assertEquals(wolf.shapeIndex, 537);
+            assertEquals(sim.scheduleType(wolf), NpcSimulation.COMBAT);
+            assertEquals(world.intrinsic(0x3c, new Object[]{wolf}, wolf), 2);
+            int[] stats = world.actorProperties(wolf);
+            assertTrue(stats[0] >= 9 && stats[0] <= 17);
+            assertEquals(stats[3], stats[0]);
+            assertTrue(tiles.add(ActorMotion.x(wolf) + "," + ActorMotion.y(wolf)));
+        }
+        ObjectEntry wolf = pack.get(0);
+        int x = ActorMotion.x(wolf), y = ActorMotion.y(wolf);
+        boolean moved = false;
+        for (int i = 0; i < 160; i++) {
+            sim.act(.05f);
+            moved |= ActorMotion.x(wolf) != x || ActorMotion.y(wolf) != y;
+        }
+        assertTrue(moved, "A wolf should roam near its encounter");
+        world.intrinsic(0x21, new Object[]{wolf, 3, -2}, wolf);
+        Path file = java.nio.file.Files.createTempFile("wolf-encounter", ".u7save");
+        try {
+            SaveGame.capture(game, world, sim, scripts, "Wolves", null).write(file);
+            SaveGame loaded = SaveGame.read(file);
+            GameData copy = GameDataLoader.savedGame(game.staticDir, loaded);
+            try {
+                WorldCollision terrain = new WorldCollision(copy.regions, copy.records);
+                UsecodeWorld next = new UsecodeWorld(copy.regions, copy.records);
+                NpcSimulation clock = new NpcSimulation(terrain, schedules, next);
+                UsecodeScheduler resumed = new UsecodeScheduler(code, copy.flags, next, terrain,
+                        (actor, session) -> fail("Unexpected dialogue"), line -> fail(line));
+                loaded.restore(next, clock, resumed);
+                ObjectEntry restored = next.actor(-wolf.npc.id);
+                assertSame(restored.npc.spawnEgg, loaded.object(egg.objectId));
+                assertEquals(next.actorProperties(restored), world.actorProperties(wolf));
+                assertEquals(ActorMotion.x(restored), ActorMotion.x(wolf));
+                assertEquals(ActorMotion.y(restored), ActorMotion.y(wolf));
+                clock.act(.05f);
+                assertEquals(next.actors().size(), world.actors().size());
+                ActorMotion traveler = new ActorMotion(terrain, next.actor(-356));
+                assertTrue(traveler.move(1071, 2300, 0));
+                clock.act(.05f);
+                assertNull(restored.currentChunk);
+                assertNull(clock.state(restored));
+                assertFalse(next.actors().stream().anyMatch(o -> o == restored));
+                assertEquals(restored.npc.spawnEgg.egg.typeWord & EggActivation.HATCHED, 0);
+                assertTrue(traveler.move(1071, 2360, 0));
+                clock.act(.05f);
+                assertTrue(next.actors().stream().anyMatch(o -> o.npc.spawnEgg == restored.npc.spawnEgg));
+            } finally {
+                copy.dispose();
+            }
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+        }
     }
 
     private void checkFountains(GameData game) throws Exception {

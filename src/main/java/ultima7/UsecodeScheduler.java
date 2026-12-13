@@ -21,6 +21,7 @@ final class UsecodeScheduler {
     private final UsecodeWorld world;
     private final WorldCollision map;
     private final EggActivation eggs;
+    private final MonsterSpawner creatures;
     private final ObjectEntry avatar;
     private final List<ObjectEntry> actors;
     private final ArrayDeque<Event> events = new ArrayDeque<>();
@@ -138,7 +139,7 @@ final class UsecodeScheduler {
                     case 0x2c:
                         continue; // Finish-on-removal marker.
                     case 0x2d:
-                        if (target.npc == null) {
+                        if (target.npc == null || target.npc.spawnEgg != null) {
                             world.remove(target);
                         }
                         cancelled = true;
@@ -152,7 +153,7 @@ final class UsecodeScheduler {
                         break;
                     case 0x48:
                         if (target.egg != null) {
-                            enqueue(target, target.egg.data2, Usecode.EGG_PROXIMITY);
+                            eggs.activate(target);
                         }
                         break;
                     case 0x4d:
@@ -228,7 +229,8 @@ final class UsecodeScheduler {
         this.output = output;
         avatar = world.actor(-356);
         actors = world.actors();
-        eggs = new EggActivation(map, this);
+        creatures = world.encounters(map);
+        eggs = new EggActivation(map, this, creatures);
         world.bindScripts(this);
         // Black Gate starts with the Avatar hidden until the arrival sequence reveals them.
         if (avatar != null && flags.length > 0x3b && flags[0x3b] == 0) {
@@ -335,6 +337,19 @@ final class UsecodeScheduler {
         return true;
     }
 
+    void registerCreature(ObjectEntry creature) {
+        actors.add(creature);
+    }
+
+    void unregisterCreature(ObjectEntry creature) {
+        creatures.forget(creature);
+        eggs.forget(creature);
+        actors.removeIf(actor -> actor == creature);
+        events.removeIf(event -> event.caller == creature);
+        scripts.removeIf(script -> script.motion.actor == creature);
+        if (running != null && running.motion.actor == creature) running.cancelled = true;
+    }
+
     void halt(ObjectEntry target) {
         scripts.removeIf(s -> s.motion.actor == target && !s.protectedScript);
         if (running != null && running.motion.actor == target && !running.protectedScript) {
@@ -366,7 +381,8 @@ final class UsecodeScheduler {
             return;
         }
         eggs.update(avatar, true, hour);
-        for (ObjectEntry actor : actors) {
+        for (int i = 0, size = actors.size(); i < size; i++) {
+            ObjectEntry actor = actors.get(i);
             if (actor != avatar && world.isParty(actor) && actor.currentChunk != null) {
                 eggs.update(actor, false, hour);
             }
@@ -376,7 +392,7 @@ final class UsecodeScheduler {
             for (int n = 0; n < actors.size(); n++) {
                 ObjectEntry actor = actors.get(proximityIndex++ % actors.size());
                 if (actor != avatar && actor.currentChunk != null && distance(actor) <= 8
-                        && !world.cannotAct(actor, false) && !controls(actor)) {
+                        && !world.cannotAct(actor, false) && !controls(actor) && code.hasFunction(functionFor(actor))) {
                     enqueue(actor, functionFor(actor), Usecode.NPC_PROXIMITY);
                     break;
                 }

@@ -204,6 +204,7 @@ public final class NpcLoader {
         public final int id, x, y, lift, shape, frame, status, schedule;
         public final String name;
         public final boolean used, dead;
+        ObjectEntry spawnEgg;
         int usecode = -1;
         boolean met;
         final int[] properties = new int[12];

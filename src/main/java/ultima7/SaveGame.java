@@ -38,7 +38,7 @@ final class SaveGame {
 
     static final class ActorState {
 
-        int object;
+        int object, spawnEgg;
         Integer alignment, schedule;
         int[] properties;
     }
@@ -224,6 +224,8 @@ final class SaveGame {
         require(world.nextId > world.count && world.nextId <= LIMIT && world.count > 0, "Invalid object count");
         index = new ObjectEntry[world.nextId];
         game.nextObjectId = world.nextId;
+        Map<Integer, Integer> creatures = new HashMap<>();
+        BitSet creatureIds = new BitSet();
         Map<Integer, NpcLoader.Npc> roster = new HashMap<>();
         for (NpcLoader.Npc npc : game.npcs) {
             npc.inventory.clear();
@@ -257,7 +259,11 @@ final class SaveGame {
             require(o.shapeIndex >= 0 && o.shapeIndex < game.records.size() && o.frameIndex >= 0
                     && o.frameIndex < 256 && o.tz >= 0 && o.tz <= 255, "Invalid object shape or lift");
             ShapeRecord shape = game.records.get(o.shapeIndex);
-            if (npc >= 0) {
+            if (npc >= MonsterSpawner.FIRST_ID) {
+                require(npc < 32768 && owner == 0 && !creatureIds.get(npc), "Invalid creature ID");
+                creatureIds.set(npc);
+                creatures.put(id, npc);
+            } else if (npc >= 0) {
                 o.npc = roster.remove(npc);
                 require(o.npc != null && owner == 0, "Invalid NPC");
             }
@@ -284,7 +290,21 @@ final class SaveGame {
             }
             index[id] = o;
         }
-        require(input.read() == -1 && roster.isEmpty(), "Incomplete world");
+
+        for (ActorState state : world.actors) {
+            if (state.spawnEgg == 0) continue;
+            Integer id = creatures.remove(state.object);
+            ObjectEntry actor = object(state.object), egg = object(state.spawnEgg);
+            require(id != null && egg != null && egg.egg != null && egg.egg.type() == 1
+                    && egg.currentChunk != null, "Invalid creature source");
+            ShapeRecord source = game.records.get(egg.egg.data2 & 1023);
+            require(source.isNpc() && source.monster != null, "Invalid creature shape");
+            actor.npc = MonsterSpawner.actor(id, actor.shapeIndex, actor.frameIndex,
+                    ActorMotion.x(actor), ActorMotion.y(actor), actor.tz, egg, source.monster);
+            require(state.properties.length == actor.npc.properties.length, "Invalid creature attributes");
+            System.arraycopy(state.properties, 0, actor.npc.properties, 0, state.properties.length);
+        }
+        require(input.read() == -1 && roster.isEmpty() && creatures.isEmpty(), "Incomplete world");
     }
 
     void restore(UsecodeWorld state, NpcSimulation simulation, UsecodeScheduler scheduler) {

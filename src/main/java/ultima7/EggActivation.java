@@ -12,7 +12,9 @@ import static ultima7.ActorMotion.y;
 
 final class EggActivation {
 
-    private static final int MUSIC = 2, USECODE = 5, WEATHER = 8, NIGHT = 0x80, ONCE = 0x100, HATCHED = 0x200, RESET = 0x8000;
+    static final int ONCE = 0x100, HATCHED = 0x200;
+    private static final int MONSTER = 1, MUSIC = 2, USECODE = 5, WEATHER = 8, NIGHT = 0x80, RESET = 0x8000;
+    private final MonsterSpawner creatures;
     private final WorldCollision map;
     private final UsecodeScheduler scripts;
     private final Map<ObjectEntry, Position> previous = new IdentityHashMap<>();
@@ -24,9 +26,34 @@ final class EggActivation {
         int x = -100, y = -100, lift = -1;
     }
 
-    EggActivation(WorldCollision map, UsecodeScheduler scripts) {
+    EggActivation(WorldCollision map, UsecodeScheduler scripts, MonsterSpawner creatures) {
+        this.creatures = creatures;
         this.map = map;
         this.scripts = scripts;
+    }
+
+    void activate(ObjectEntry egg) {
+        EggData data = egg.egg;
+        if (data.type() == MONSTER) {
+            if (creatures.creature(data) && (data.typeWord & (ONCE | HATCHED)) != (ONCE | HATCHED)) {
+                hatchCreature(egg, true);
+            }
+        } else {
+            scripts.enqueue(egg, data.data2, Usecode.EGG_PROXIMITY);
+        }
+    }
+
+    private void hatchCreature(ObjectEntry egg, boolean success) {
+        EggData data = egg.egg;
+        // A failed roll consumes this visit, but does not permanently spend a one-shot encounter.
+        int word = data.typeWord | HATCHED;
+        if (!success && (word & ONCE) != 0) return;
+        egg.egg = new EggData(word, data.probability, data.data1, data.data2);
+        creatures.hatch(egg, success);
+    }
+
+    void forget(ObjectEntry actor) {
+        previous.remove(actor);
     }
 
     void update(ObjectEntry actor, boolean avatar, int hour) {
@@ -35,6 +62,7 @@ final class EggActivation {
         if (old.x == tx && old.y == ty && old.lift == actor.tz) {
             return;
         }
+        if (avatar) creatures.unloadDistant(actor);
         if (avatar && loopingEgg != null && Math.max(Math.abs(tx - x(loopingEgg)), Math.abs(ty - y(loopingEgg)))
                 > ((loopingEgg.egg.typeWord >>> 10) & 31) + 1) {
             scripts.endLoop(loopingEgg.egg.data1 & 255);
@@ -47,12 +75,16 @@ final class EggActivation {
                 if (chunk == null) {
                     continue;
                 }
-                for (ObjectEntry egg : chunk.objects) {
+                // A hatch can append actors to this chunk. Only visit the original entries.
+                for (int i = 0, size = chunk.objects.size(); i < size; i++) {
+                    ObjectEntry egg = chunk.objects.get(i);
                     EggData data = egg.egg;
-                    if (data == null || (data.type() != USECODE && data.type() != MUSIC && data.type() != WEATHER) || data.probability <= 0
+                    if (data == null || data.probability <= 0
                             || egg.shapeIndex == 776 || egg.shapeIndex == 777) {
                         continue; // Moongates owns these.
                     }
+                    boolean creature = data.type() == MONSTER && creatures.creature(data);
+                    if (!creature && data.type() != USECODE && data.type() != MUSIC && data.type() != WEATHER) continue;
                     int word = data.typeWord;
                     if ((word & HATCHED) != 0 && ((word & RESET) == 0 || (word & ONCE) != 0)) {
                         continue;
@@ -61,8 +93,13 @@ final class EggActivation {
                         continue;
                     }
                     if (crossed(egg, actor, avatar, old)) {
+                        boolean success = random.nextInt(100) < data.probability;
+                        if (creature) {
+                            hatchCreature(egg, success);
+                            continue;
+                        }
                         egg.egg = new EggData(word | HATCHED, data.probability, data.data1, data.data2);
-                        if (random.nextInt(100) < data.probability) {
+                        if (success) {
                             if (data.type() == WEATHER) {
                                 scripts.weatherEgg(egg);
                             } else if (data.type() == MUSIC) {

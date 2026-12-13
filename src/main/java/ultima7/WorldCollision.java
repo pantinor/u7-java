@@ -63,8 +63,15 @@ public final class WorldCollision {
                 return -1;
             }
         }
-        if (lift == 0 && (terrain.isWater() || terrain.isSolid())) {
-            return -1;
+        if (lift == 0) {
+            int modes = MonsterData.WALK;
+            if (actor != null && actor.npc != null && actor.npc.spawnEgg != null) {
+                MonsterData monster = record(actor.shapeIndex).monster;
+                // Stationary creatures still need a valid landing tile.
+                if (monster != null && !monster.stationary()) modes = monster.movement;
+            }
+            int required = terrain.isWater() ? MonsterData.SWIM : MonsterData.WALK;
+            if (terrain.isSolid() || (modes & (required | MonsterData.FLY | MonsterData.ETHEREAL)) == 0) return -1;
         }
         return lift;
     }

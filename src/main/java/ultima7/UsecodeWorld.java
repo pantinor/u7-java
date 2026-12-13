@@ -94,7 +94,35 @@ final class UsecodeWorld implements Usecode.World {
         if (scripts != null) scripts.enqueue(actor, scripts.functionFor(actor), event);
     }
 
+    MonsterSpawner encounters(WorldCollision map) {
+        return new MonsterSpawner(map, this, objects);
+    }
+
+    int nextCreatureId() {
+        int id = MonsterSpawner.FIRST_ID;
+        while (actors.containsKey(id)) id++;
+        return id;
+    }
+
+    void registerCreature(ObjectEntry creature) {
+        actors.put(creature.npc.id, creature);
+        properties.put(creature, creature.npc.properties.clone());
+        objects.add(creature);
+        if (simulation != null) simulation.registerCreature(creature);
+        scripts.registerCreature(creature);
+    }
+
     void remove(ObjectEntry object) {
+        if (object.npc != null && object.npc.spawnEgg != null) {
+            if (simulation != null) simulation.unregisterCreature(object);
+            scripts.unregisterCreature(object);
+            actors.remove(object.npc.id);
+            flags.remove(object);
+            properties.remove(object);
+            schedules.remove(object);
+            alignments.remove(object);
+            if (lastCreated == object) lastCreated = null;
+        }
         Inventory.detach(object);
         objects.removeIf(entry -> entry == object);
     }
@@ -542,6 +570,7 @@ final class UsecodeWorld implements Usecode.World {
         for (ObjectEntry actor : actors()) {
             SaveGame.ActorState saved = new SaveGame.ActorState();
             saved.object = SaveGame.id(actor, visited);
+            saved.spawnEgg = SaveGame.id(actor.npc.spawnEgg, visited);
             saved.properties = properties.get(actor).clone();
             saved.alignment = alignments.get(actor);
             saved.schedule = schedules.get(actor);

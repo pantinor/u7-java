@@ -257,6 +257,7 @@ public final class GameData implements Disposable {
 
     public static class ShapeRecord {
 
+        MonsterData monster;
         int readyType = -1, armor = -1, damage = -1;
         boolean readySpell;
         int weight, volume;
