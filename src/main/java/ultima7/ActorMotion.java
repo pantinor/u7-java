@@ -49,6 +49,13 @@ final class ActorMotion {
         return true;
     }
 
+    void danceFrame(int facing) {
+        // Some actors, including Kissme, have transparent placeholders for pose 15.
+        if (!frame(facing + 15) || !actor.frame.hasVisiblePixels()) {
+            frame(facing);
+        }
+    }
+
     void face(int x, int y) {
         if (x != x(actor) || y != y(actor)) {
             frame(PlayerMovement.standingFrame(direction(x - x(actor), y - y(actor))));

@@ -14,6 +14,7 @@ final class Inventory {
 
     private static final int LOCKPICKS = 627;
     private static final int GOLD = 644;
+    static final int TORCH = 595, LIT_TORCH = 701;
     private static final int MAX_STACK = 127;
 
     final List<ShapeRecord> records;
@@ -440,6 +441,27 @@ final class Inventory {
             }
         }
         return total;
+    }
+
+    static boolean isTorch(ObjectEntry item) {
+        return item != null && (item.shapeIndex == TORCH || item.shapeIndex == LIT_TORCH);
+    }
+
+    static boolean inHand(ObjectEntry item) {
+        return item.inventorySlot == Equipment.Slot.HAND.id || item.inventorySlot == Equipment.Slot.OTHER_HAND.id;
+    }
+
+    String readyTorch(ObjectEntry item) {
+        if (!carried(item) || insideLocked(item.owner)) return "That torch is inaccessible.";
+        if (readied(item) && inHand(item)) return null;
+        int occupied = 0;
+        for (ObjectEntry other : holder.contents) {
+            occupied |= Equipment.occupied(other, record(other));
+        }
+        for (Equipment.Slot slot : new Equipment.Slot[]{Equipment.Slot.OTHER_HAND, Equipment.Slot.HAND}) {
+            if ((occupied & (1 << slot.id)) == 0) return ready(item, slot);
+        }
+        return "Free a hand to light the torch.";
     }
 
     String ready(ObjectEntry item, Equipment.Slot slot) {

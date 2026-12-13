@@ -41,6 +41,10 @@ final class InventoryDialog extends Dialog {
 
         boolean unlock(ObjectEntry item);
 
+        String useTorch(Inventory source, ObjectEntry item);
+
+        void chooseEater(ObjectEntry item);
+
         String dropNear(Inventory source, ObjectEntry item);
 
         String dropAt(Inventory source, ObjectEntry item, float stageX, float stageY);
@@ -316,6 +320,11 @@ final class InventoryDialog extends Dialog {
         return button;
     }
 
+    void foodResult(String message) {
+        status.setText(message);
+        refresh();
+    }
+
     private void refresh() {
         updateRoster();
         float position = scroll.getScrollY();
@@ -580,6 +589,15 @@ final class InventoryDialog extends Dialog {
                 refresh();
                 return;
             }
+            if (UsecodeWorld.isFood(item)) {
+                world.chooseEater(item);
+                return;
+            }
+            if (Inventory.isTorch(item)) {
+                status.setText(world.useTorch(inventory, item));
+                refresh();
+                return;
+            }
             if (item.shapeIndex == 178) {
                 updateSelectionTint();
                 showDetails();
@@ -627,6 +645,14 @@ final class InventoryDialog extends Dialog {
         details.add(title).padBottom(12);
         details.row();
         detail("Quantity: " + inventory.quantity(item));
+        if (UsecodeWorld.isFood(item)) detail("Double-click to choose a party member.");
+        if (Inventory.isTorch(item)) {
+            if (item.shapeIndex == Inventory.LIT_TORCH) {
+                detail("Double-click to extinguish.");
+            } else {
+                detail(item.quality == 255 ? "Spent" : "Double-click to ready and light.");
+            }
+        }
         detail(String.format(Locale.ROOT, "Weight: %.1f stones", inventory.weight(item) / 10f));
         if (shape != null && shape.armor >= 0) {
             detail("Protection: " + shape.armor);

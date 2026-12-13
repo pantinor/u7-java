@@ -210,6 +210,13 @@ public final class GameData implements Disposable {
             }
         }
 
+        boolean hasVisiblePixels() {
+            for (int i = 0; i < pixels.capacity(); i++) {
+                if ((pixels.get(i) & 255) != Palette.TRANSPARENT_INDEX) return true;
+            }
+            return false;
+        }
+
         boolean hasTranslucentPixels() {
             for (int i = 0; i < pixels.capacity(); i++) {
                 int color = pixels.get(i) & 255;

@@ -18,7 +18,7 @@ final class NpcSimulation extends Action {
     static final int EVENT_BUDGET = 64, PATH_BUDGET = 256, PATH_SLICE = 32;
     static final int ACTIVE_RADIUS = 40, INACTIVE_RADIUS = 48;
     static final double STEP_SECONDS = .2, GAME_MINUTE_SECONDS = 5;
-    static final int COMBAT = 0, LOITER = 11, SLEEP = 14, WAIT = 15, FOLLOW = 31;
+    static final int COMBAT = 0, DANCE = 4, LOITER = 11, SLEEP = 14, WAIT = 15, FOLLOW = 31;
 
     // Exult party.cc, flattened into (right, behind) tiles for independent NPC ticks.
     private static final int[][] FORMATION = {
@@ -93,6 +93,7 @@ final class NpcSimulation extends Action {
 
     void advanceTime(int ticks) {
         // Usecode supplies 25 ticks per minute. Keep real-time script deadlines intact.
+        // The bed script already deducts food for skipped hours.
         initialMinutes += (Math.max(0, ticks) / 25 + 7) / 15 * 15;
         usecode.weather.update(gameMinutes(), avatar);
     }
@@ -329,7 +330,9 @@ final class NpcSimulation extends Action {
         }
         justDismissed = null;
         // Long stalls do not build an unbounded simulation catch-up backlog.
+        int oldHour = gameMinutes() / 60;
         seconds += Math.min(delta, .25f);
+        if (gameMinutes() / 60 != oldHour) usecode.useFood();
         updateSleep(Math.min(delta, .25f));
         int period = gameMinutes() / 180;
         if (period != previousPeriod) {
@@ -613,8 +616,8 @@ final class NpcSimulation extends Action {
             case 29:
                 patrol(s);
                 return;
-            case 4:
-                s.motion.frame(PlayerMovement.standingFrame(Direction.values()[s.phase++ % 8]) + 15);
+            case DANCE:
+                s.motion.danceFrame(PlayerMovement.standingFrame(Direction.values()[s.phase++ % 8]));
                 enqueue(s, .5);
                 return;
             case 17: // Graze, occasionally surfacing for fish.
@@ -1098,6 +1101,9 @@ final class NpcSimulation extends Action {
             seen.set(a.actor);
             s.daily = schedules.at(s.actor.npc.id, previousPeriod % 8);
             s.type = a.type;
+            if (s.type == DANCE && (s.actor.frameIndex & 15) == 15) {
+                s.motion.danceFrame(s.actor.frameIndex & 48);
+            }
             s.ax = a.x;
             s.ay = a.y;
             s.az = a.z;

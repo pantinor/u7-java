@@ -66,7 +66,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private SignView sign;
     private Usecode.Session readingSession;
     private ObjectEntry lastClickedItem;
-    private ObjectEntry pendingFountain;
+    private PartyChoiceDialog partyChoice;
     private float lastItemClickTime;
     private final ObjectEntry avatar;
     private final Inventory inventory;
@@ -332,6 +332,9 @@ public class GameScreen extends InputAdapter implements Screen {
     public void resize(int width, int height) {
         viewport.update(width, height, true);
         mapViewPort.update(width, height, false);
+        if (partyChoice != null) {
+            partyChoice.centerOn(stage);
+        }
         if (stats != null) {
             stats.centerOn(stage);
         }
@@ -412,7 +415,7 @@ public class GameScreen extends InputAdapter implements Screen {
             displayedWeather = weather;
         }
         renderer.setAtmosphere(usecodeWorld.weather, minute, npcSimulation.elapsedSeconds());
-        renderer.render();
+        renderer.render(Gdx.input.isKeyPressed(Keys.TAB) && !worldPaused());
         updateMapHover(Gdx.input.getX(), Gdx.input.getY());
         conversation.fit(GameFrame.panelBounds(viewport.getWorldWidth(), viewport.getWorldHeight(),
                 MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM));
@@ -448,9 +451,9 @@ public class GameScreen extends InputAdapter implements Screen {
             }
             return true;
         }
-        if (pendingFountain != null) {
+        if (partyChoice != null) {
             if (keycode == Keys.ESCAPE) {
-                cancelFountain();
+                cancelChoice();
             }
             return true;
         }
@@ -753,7 +756,7 @@ public class GameScreen extends InputAdapter implements Screen {
                 status.add("Charmed");
             }
             if (p[9] <= 9) {
-                status.add("Hungry");
+                status.add(UsecodeWorld.hunger(p[9]));
             }
             if ((flags & 1L << 9) != 0) {
                 status.add("Protected");
@@ -770,12 +773,11 @@ public class GameScreen extends InputAdapter implements Screen {
             if ((flags & 1L << 12) != 0) {
                 status.add("Might");
             }
-            conditions.setText(status.length() == 0 ? "No active conditions" : status.toString());
+            conditions.setText("Food " + p[9] + " / 31     " + (status.length() == 0 ? "No active conditions" : status.toString()));
         }
     }
 
     private void openGoTo() {
-        pendingFountain = null;
         cancelDrag();
         conversation.close();
         peek.dismiss();
@@ -805,7 +807,6 @@ public class GameScreen extends InputAdapter implements Screen {
     }
 
     private void openInventory(ObjectEntry container) {
-        pendingFountain = null;
         if (container != null && !canAccessContainer(container)) {
             log("That container is out of reach.");
             return;
@@ -823,6 +824,16 @@ public class GameScreen extends InputAdapter implements Screen {
         characterName.setVisible(false);
         try {
             inventoryDialog = new InventoryDialog(game, Ultima7.SKIN, usecodeWorld.partyMembers(), itemNames, new InventoryDialog.WorldActions() {
+                @Override
+                public void chooseEater(ObjectEntry item) {
+                    openPartyChoice(item);
+                }
+
+                @Override
+                public String useTorch(Inventory source, ObjectEntry item) {
+                    return scripts.useTorch(source, item);
+                }
+
                 @Override
                 public boolean unlock(ObjectEntry item) {
                     return usecodeWorld.unlock(item);
@@ -1051,7 +1062,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private void updateMouseAim(int screenX, int screenY) {
         mouseUi.set(screenX, screenY);
         viewport.unproject(mouseUi);
-        mouseInMap = stats == null && !scriptControlsAvatar() && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
+        mouseInMap = partyChoice == null && stats == null && !scriptControlsAvatar() && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
                 && mouseUi.y >= MAP_SCREEN_Y && mouseUi.y < MAP_SCREEN_Y + MAP_VIEWPORT_DIM;
         if (mouseInMap) {
             // Aim from the center of the Avatar's bottom-right hotspot pixel (its feet).
@@ -1081,7 +1092,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private void updateMapHover(int screenX, int screenY) {
         ObjectEntry hovered = objectAt(screenX, screenY);
         boolean showCursor = mouseInMap && !conversation.isOpen() && dragCandidate == null && saveRequest == 0;
-        boolean canGrab = pendingFountain == null && showCursor && !movement.isMouseWalking() && canStartDrag(hovered);
+        boolean canGrab = showCursor && !movement.isMouseWalking() && canStartDrag(hovered);
         movementCursor.show(movement.getPointerDirection(), showCursor, canGrab);
         characterName.setVisible(hovered != null && !dragging);
         if (!characterName.isVisible()) {
@@ -1111,7 +1122,11 @@ public class GameScreen extends InputAdapter implements Screen {
         if (scriptControlsAvatar() && !conversation.isOpen()) {
             return false; // Allow the stage to receive volume slider input.
         }
-        if (stats != null || goTo != null || inventoryDialog != null) {
+        if (partyChoice != null && button == Buttons.RIGHT) {
+            cancelChoice();
+            return true;
+        }
+        if (partyChoice != null || stats != null || goTo != null || inventoryDialog != null) {
             return false;
         }
         if (peek.isVisible()) {
@@ -1122,19 +1137,6 @@ public class GameScreen extends InputAdapter implements Screen {
             return mouseInMap;
         }
         ObjectEntry clicked = button == Buttons.LEFT && mouseInMap ? objectAt(screenX, screenY) : null;
-        if (pendingFountain != null) {
-            if (button == Buttons.RIGHT) {
-                cancelFountain();
-            } else if (button == Buttons.LEFT && mouseInMap) {
-                if (clicked == null || clicked.npc == null || usecodeWorld.isDead(clicked)) {
-                    log("Choose a living character or press Esc to cancel.");
-                } else {
-                    log(usecodeWorld.useFountain(pendingFountain, clicked));
-                    pendingFountain = null;
-                }
-            }
-            return mouseInMap;
-        }
         if (clicked != null && clicked.npc != null && clicked.npc.id != 0) {
             cancelDrag();
             movement.clearInput();
@@ -1154,25 +1156,27 @@ public class GameScreen extends InputAdapter implements Screen {
         }
         if (button == Buttons.LEFT && mouseInMap) {
             ObjectEntry object = clicked;
-            if (UsecodeWorld.isBed(object) || UsecodeWorld.isFountain(object) || ReadingView.readable(object) || inventory.container(object)) {
+            if (UsecodeWorld.isFood(object) || Inventory.isTorch(object) || UsecodeWorld.isBed(object) || UsecodeWorld.isFountain(object)
+                    || ReadingView.readable(object) || inventory.container(object)) {
                 boolean twice = lastClickedItem == object && time - lastItemClickTime <= .35f;
                 lastClickedItem = twice ? null : object;
                 lastItemClickTime = time;
                 if (twice) {
                     cancelDrag();
-                    if (UsecodeWorld.isBed(object)) {
+                    if (Inventory.isTorch(object)) {
+                        log(scripts.useTorch(inventory, object));
+                    } else if (UsecodeWorld.isBed(object)) {
                         movement.clearInput();
                         Usecode.Session session = scripts.interact(object);
                         if (session != null && session.waiting() != Usecode.Wait.DONE) {
                             presentScript(object, session);
                         }
-                    } else if (UsecodeWorld.isFountain(object)) {
+                    } else if (UsecodeWorld.isFountain(object) || UsecodeWorld.isFood(object)) {
                         movement.clearInput();
                         if (collision.canReach(avatar, object)) {
-                            pendingFountain = object;
-                            log("Who will drink? Click a character or press Esc to cancel.");
+                            openPartyChoice(object);
                         } else {
-                            log("Move closer to the fountain.");
+                            log(UsecodeWorld.isFood(object) ? "Move closer to the food." : "Move closer to the fountain.");
                         }
                     } else if (ReadingView.readable(object)) {
                         openReading(object);
@@ -1318,13 +1322,76 @@ public class GameScreen extends InputAdapter implements Screen {
         stage.dispose();
     }
 
-    private void cancelFountain() {
-        pendingFountain = null;
-        log("Cancelled.");
+    private void openPartyChoice(ObjectEntry item) {
+        movement.clearInput();
+        movementCursor.reset();
+        characterName.setVisible(false);
+        useKeyHeld = false;
+        boolean food = UsecodeWorld.isFood(item);
+        partyChoice = new PartyChoiceDialog(Ultima7.SKIN, usecodeWorld, item, member -> {
+            partyChoice.hide(null);
+            partyChoice = null;
+            String result = member == null ? "Cancelled." : food
+                    ? usecodeWorld.feed(item, member) : usecodeWorld.useFountain(item, member);
+            if (inventoryDialog != null) inventoryDialog.foodResult(result);
+            else log(result);
+        });
+        partyChoice.show(stage, null);
+        partyChoice.centerOn(stage);
+    }
+
+    private void cancelChoice() {
+        partyChoice.choose.accept(null);
+    }
+
+    static final class PartyChoiceDialog extends Dialog {
+        private final java.util.function.Consumer<ObjectEntry> choose;
+
+        PartyChoiceDialog(Skin skin, UsecodeWorld world, ObjectEntry item,
+                java.util.function.Consumer<ObjectEntry> choose) {
+            super("", skin, "dialog");
+            this.choose = choose;
+            boolean food = UsecodeWorld.isFood(item);
+            String prefix = food ? "food-" : "fountain-";
+            setName(prefix + "dialog");
+            setModal(true);
+            setMovable(false);
+            getTitleTable().setVisible(false);
+            setBackground(skin.newDrawable("white", new Color(0x302e2bff)));
+            pad(22);
+            Table body = getContentTable();
+            body.add(new Label(item.shapeIndex == 377 ? "Who will eat?" : "Who will drink?", skin, "default-24")).padBottom(14).row();
+            for (ObjectEntry member : world.partyMembers()) {
+                String name = member.npc.id == 0 ? "Avatar" : UsecodeWorld.name(member);
+                int[] stats = world.actorProperties(member);
+                if (food) name += "  -  " + UsecodeWorld.hunger(stats[9]) + " (" + stats[9] + "/31)";
+                TextButton button = option(skin, name, prefix + "member-" + member.npc.id, member);
+                button.setDisabled(world.isDead(member) || food && (world.cannotAct(member, false) || stats[3] <= 0));
+                body.add(button).minWidth(280).growX().height(38).padBottom(6).row();
+            }
+            body.add(option(skin, "Cancel", prefix + "cancel", null)).width(140).height(36).padTop(8);
+        }
+
+        private TextButton option(Skin skin, String text, String name, ObjectEntry member) {
+            TextButton button = new TextButton(text, skin);
+            button.setName(name);
+            button.addListener(new ChangeListener() {
+                @Override
+                public void changed(ChangeEvent event, Actor actor) {
+                    choose.accept(member);
+                }
+            });
+            return button;
+        }
+
+        void centerOn(Stage stage) {
+            setPosition(Math.round((stage.getWidth() - getWidth()) / 2),
+                    Math.round((stage.getHeight() - getHeight()) / 2));
+        }
     }
 
     private boolean worldPaused() {
-        return stats != null || pendingFountain != null || saves != null || saveRequest != 0 || worldSuspended || goTo != null || inventoryDialog != null || clothMap != null || reading != null || sign != null || dragCandidate != null
+        return stats != null || partyChoice != null || saves != null || saveRequest != 0 || worldSuspended || goTo != null || inventoryDialog != null || clothMap != null || reading != null || sign != null || dragCandidate != null
                 || peek.isVisible() || conversation.isOpen();
     }
 

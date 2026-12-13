@@ -116,7 +116,11 @@ public class U7MapRenderer implements MapRenderer, Disposable {
 
     @Override
     public void render() {
-        renderWorld(false);
+        render(false);
+    }
+
+    void render(boolean highlightItems) {
+        renderWorld(false, highlightItems);
     }
 
     // Native map pixels are already top-down, before the frame and Scene2D overlays.
@@ -138,10 +142,10 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     }
 
     void renderPeek() {
-        renderWorld(true);
+        renderWorld(true, false);
     }
 
-    private void renderWorld(boolean peek) {
+    private void renderWorld(boolean peek, boolean highlightItems) {
         try {
             beginRender();
 
@@ -236,7 +240,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                     peek ? WorldVisibility.NO_CUTOFF : visibility.getCutoffLift());
             drawnObjects.removeIf(object -> object == draggedObject || object.owner != null);
             for (ObjectEntry object : drawnObjects) {
-                drawObject(object);
+                drawObject(object, highlightItems);
             }
             if (weather != null) drawAtmosphere(peek);
             if (!peek) drawDungeonMask(worldView);
@@ -258,9 +262,14 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         }
         int lights = 0;
         for (ObjectEntry item : drawnObjects) {
-            if (game.records.get(item.shapeIndex).isLightSource()
-                    && Math.abs(ActorMotion.x(item) - observerX) <= 8
-                    && Math.abs(ActorMotion.y(item) - observerY) <= 8) lights++;
+            if (Math.abs(ActorMotion.x(item) - observerX) > 8
+                    || Math.abs(ActorMotion.y(item) - observerY) > 8) continue;
+            if (game.records.get(item.shapeIndex).isLightSource()) lights++;
+            if (item.npc != null) {
+                for (ObjectEntry held : item.contents) {
+                    if (Inventory.inHand(held) && game.records.get(held.shapeIndex).isLightSource()) lights++;
+                }
+            }
         }
         boolean dungeon = !peek && visibility.getDungeonLift() > 0;
         boolean inside = !peek && (isObserverInside() || dungeon);
@@ -278,7 +287,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         if (mapPixels != null) mapPixels.dispose();
     }
 
-    private void drawObject(ObjectEntry e) {
+    private void drawObject(ObjectEntry e, boolean highlightItems) {
 
         ShapeRecord rec = game.records.get(e.shapeIndex);
 
@@ -303,7 +312,8 @@ public class U7MapRenderer implements MapRenderer, Disposable {
 
         int worldX = hotspotX - frame.xleft;
         int worldY = hotspotY - frame.yabove;
-        indexedSurface.draw(frame, worldX, worldY, rec.isTranslucent());
+        indexedSurface.draw(frame, worldX, worldY, rec.isTranslucent(),
+                highlightItems && Inventory.movable(e, rec));
         if (weather != null) return;
         if (rec.isTranslucent() && frame.hasTranslucentPixels()) {
             ResolvedSprite resolved = resolvedSprites.computeIfAbsent(frame, ResolvedSprite::new);

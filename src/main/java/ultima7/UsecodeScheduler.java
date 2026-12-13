@@ -334,6 +334,26 @@ final class UsecodeScheduler {
         return caller.npc != null && caller.npc.usecode >= 0 ? caller.npc.usecode : caller.shapeIndex;
     }
 
+    String useTorch(Inventory source, ObjectEntry torch) {
+        if (!Inventory.isTorch(torch)) return "That is not a torch.";
+        if (torch.owner == null) {
+            if (!map.canReach(avatar, torch)) return "Move closer to the torch.";
+        } else if (!source.carried(torch)) {
+            return "That torch is inaccessible.";
+        }
+        if (torch.shapeIndex == Inventory.TORCH) {
+            if (torch.quality == 255) return "That torch is spent.";
+            if (torch.owner != null) {
+                String error = source.readyTorch(torch);
+                if (error != null) return error;
+            }
+        }
+        Usecode.Session session = interact(torch);
+        if (session == null) return "Torch script unavailable.";
+        if (session.waiting() == Usecode.Wait.ERROR) return session.error();
+        return torch.shapeIndex == Inventory.LIT_TORCH ? "Torch lit." : "Torch extinguished.";
+    }
+
     Usecode.Session interact(ObjectEntry caller) {
         return interact(caller, world);
     }
@@ -377,7 +397,9 @@ final class UsecodeScheduler {
     }
 
     void halt(ObjectEntry target) {
-        scripts.removeIf(s -> s.motion.actor == target && !s.protectedScript);
+        // A torch's first fuel tick is protected against interruption by movement.
+        // Explicitly extinguishing it must still cancel that tick.
+        scripts.removeIf(s -> s.motion.actor == target && (!s.protectedScript || Inventory.isTorch(target)));
         if (running != null && running.motion.actor == target && !running.protectedScript) {
             running.cancelled = true;
         }

@@ -13,6 +13,8 @@ final class IndexedSurface {
     final int width;
     final int height;
     private final byte[] pixels;
+    private boolean[] highlighted;
+    private boolean hasHighlights;
     private final List<Xform> transforms;
     private int originX;
     private int originY;
@@ -28,9 +30,19 @@ final class IndexedSurface {
         originX = worldX;
         originY = worldY;
         Arrays.fill(pixels, (byte) 0);
+        hasHighlights = false;
     }
 
     void draw(Frame frame, int worldX, int worldY, boolean translucent) {
+        draw(frame, worldX, worldY, translucent, false);
+    }
+
+    void draw(Frame frame, int worldX, int worldY, boolean translucent, boolean highlight) {
+        if (highlight && !hasHighlights) {
+            if (highlighted == null) highlighted = new boolean[pixels.length];
+            else Arrays.fill(highlighted, false);
+            hasHighlights = true;
+        }
         int left = Math.max(0, originX - worldX);
         int top = Math.max(0, originY - worldY);
         int right = Math.min(frame.width, originX + width - worldX);
@@ -52,13 +64,23 @@ final class IndexedSurface {
                 } else {
                     pixels[dest] = (byte) color;
                 }
+                // Opaque foreground sprites cover items, but glass leaves them visible.
+                if (hasHighlights && (highlight || !translucent || color < FIRST_TRANSLUCENT)) {
+                    highlighted[dest] = highlight;
+                }
             }
         }
     }
 
     void writeColors(int[] colors, java.nio.IntBuffer destination) {
         destination.clear();
-        for (byte index : pixels) destination.put(colors[index & 255]);
+        if (!hasHighlights) {
+            for (byte index : pixels) destination.put(colors[index & 255]);
+            return;
+        }
+        for (int i = 0; i < pixels.length; i++) {
+            destination.put(highlighted[i] ? 0x39ff14ff : colors[pixels[i] & 255]);
+        }
     }
 
     int pixelAt(int worldX, int worldY) {

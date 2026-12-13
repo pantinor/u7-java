@@ -30,6 +30,25 @@ public class IndexedSurfaceTest {
     }
 
     @Test
+    public void highlightFollowsVisibleItemPixelsAndClearsOnRelease() {
+        IndexedSurface surface = new IndexedSurface(4, 1, transforms());
+        Frame item = frame(4, 1, 5, 255, 6, 254);
+        int[] colors = new int[256];
+        colors[5] = 0x112233ff;
+        colors[6] = 0x223344ff;
+        java.nio.IntBuffer output = java.nio.IntBuffer.allocate(4);
+        surface.reset(0, 0);
+        surface.draw(item, 0, 0, true, true);
+        surface.draw(frame(1, 1, 6), 2, 0, false);
+        surface.writeColors(colors, output);
+        assertEquals(output.array(), new int[]{0x39ff14ff, 0, colors[6], 0x39ff14ff});
+        surface.reset(0, 0);
+        surface.draw(item, 0, 0, true);
+        surface.writeColors(colors, output);
+        assertEquals(output.array(), new int[]{colors[5], 0, colors[6], 0});
+    }
+
+    @Test
     public void specialColorsUseReverseArchiveOrderForAllSeventeenTables() {
         List<Xform> transforms = transforms();
         for (int i = 0; i < 17; i++) {

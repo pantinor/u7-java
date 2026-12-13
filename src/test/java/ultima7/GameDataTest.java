@@ -68,8 +68,9 @@ public class GameDataTest {
                         .anyMatch(item -> item.egg != null && item.egg.data2 == 0x401),
                         "New games include the Trinsic opening trigger");
                 assertNotNull(game.dayPalette());
-                checkLighting(game);
+                checkKissmeDance(game);
                 checkOpening(game);
+                checkLighting(game);
                 checkPartyInventory(game);
                 checkScriptedGates(game);
                 checkWallControls(game);
@@ -275,6 +276,7 @@ public class GameDataTest {
             renderer.setAtmosphere(weather, 1380, 0);
             renderer.render();
             assertFalse(java.util.Arrays.equals(SaveGameDialog.screenshot(renderer), original));
+            checkTorch(game, renderer);
             weather.set(WorldWeather.STORM, 15, 720, null);
             renderer.setAtmosphere(weather, 720, 0);
             renderer.render();
@@ -285,6 +287,43 @@ public class GameDataTest {
         } finally {
             renderer.dispose();
         }
+    }
+
+    private void checkTorch(GameData game, U7MapRenderer renderer) throws Exception {
+        UsecodeWorld world = new UsecodeWorld(game.regions, game.records);
+        ObjectEntry avatar = world.actor(-356);
+        Inventory inventory = new Inventory(game.records, avatar);
+        byte[] flags = game.flags.clone();
+        flags[0x3b] = 1;
+        UsecodeScheduler scripts = new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")),
+                flags, world, new WorldCollision(game.regions, game.records),
+                (actor, session) -> fail("Unexpected torch dialogue"), line -> fail(line));
+        renderer.setObserver(ActorMotion.x(avatar), ActorMotion.y(avatar), avatar.tz);
+        renderer.render();
+        byte[] dark = SaveGameDialog.screenshot(renderer);
+        ObjectEntry torch = inventory.create(Inventory.TORCH, 2, 0);
+        assertTrue(inventory.transfer(torch, avatar));
+        scripts.useTorch(inventory, torch);
+        assertTrue(Inventory.inHand(torch));
+        assertEquals(torch.shapeIndex, Inventory.LIT_TORCH);
+        renderer.render();
+        assertFalse(java.util.Arrays.equals(SaveGameDialog.screenshot(renderer), dark));
+        assertNull(inventory.unready(torch));
+        renderer.render();
+        assertEquals(SaveGameDialog.screenshot(renderer), dark);
+        scripts.useTorch(inventory, torch);
+        scripts.update(6, 12);
+        assertEquals(torch.shapeIndex, Inventory.TORCH);
+        assertEquals(torch.quality, 2, "Extinguished torches retain fuel");
+        scripts.useTorch(inventory, torch);
+        scripts.update(11, 12);
+        assertEquals(torch.quality, 1);
+        scripts.update(16, 12);
+        assertEquals(torch.shapeIndex, Inventory.TORCH);
+        assertEquals(torch.quality, 255);
+        scripts.useTorch(inventory, torch);
+        assertEquals(torch.shapeIndex, Inventory.TORCH);
+        Inventory.detach(torch);
     }
 
     private void checkOpening(GameData game) throws Exception {
@@ -542,6 +581,21 @@ public class GameDataTest {
         }
     }
 
+    private void checkKissmeDance(GameData game) {
+        ObjectEntry kissme = new UsecodeWorld(game.regions, game.records).actor(-151);
+        assertEquals(kissme.shapeIndex, 382);
+        assertEquals(kissme.npc.schedule, NpcSimulation.DANCE);
+        ActorMotion motion = new ActorMotion(new WorldCollision(game.regions, game.records), kissme);
+        int original = kissme.frameIndex;
+        for (Direction direction : Direction.values()) {
+            int facing = PlayerMovement.standingFrame(direction);
+            motion.danceFrame(facing);
+            assertEquals(kissme.frameIndex, facing);
+            assertTrue(kissme.frame.hasVisiblePixels());
+        }
+        motion.frame(original);
+    }
+
     private void checkPartyInventory(GameData game) throws Exception {
         com.badlogic.gdx.Input input = Gdx.input;
         com.badlogic.gdx.Files files = Gdx.files;
@@ -595,7 +649,45 @@ public class GameDataTest {
                     panel.dispose();
                 }
                 world.intrinsic(0x1e, new Object[]{companion}, companion);
+                List<ObjectEntry> drinks = new java.util.ArrayList<>();
                 Inventory inventory = new Inventory(game.records, world.actor(-356));
+                GameScreen.PartyChoiceDialog fountain = new GameScreen.PartyChoiceDialog(skin, world,
+                        inventory.create(893, 0, 0), drinks::add);
+                fountain.show(stage, null);
+                fountain.centerOn(stage);
+                fountain.validate();
+                assertNull(fountain.findActor("fountain-member-" + world.actors().stream()
+                        .filter(a -> "Petre".equals(UsecodeWorld.name(a))).findFirst().orElseThrow().npc.id));
+                click(fountain.findActor("fountain-member-0"));
+                click(fountain.findActor("fountain-member-1"));
+                click(fountain.findActor("fountain-cancel"));
+                assertEquals(drinks.size(), 3);
+                assertSame(drinks.get(0), world.actor(-356));
+                assertSame(drinks.get(1), companion);
+                assertNull(drinks.get(2));
+                fountain.hide(null);
+                ObjectEntry bread = inventory.create(377, 0, 0);
+                assertTrue(inventory.transfer(bread, inventory.holder));
+                int originalFood = world.actorProperties(companion)[9];
+                world.intrinsic(0x21, new Object[]{companion, 9, 6 - originalFood}, companion);
+                GameScreen.PartyChoiceDialog eat = new GameScreen.PartyChoiceDialog(skin, world, bread,
+                        member -> world.feed(bread, member));
+                eat.show(stage, null);
+                eat.validate();
+                TextButton iolo = eat.findActor("food-member-1");
+                assertTrue(iolo.getText().toString().contains("Hungry"));
+                click(iolo);
+                assertEquals(world.actorProperties(companion)[9], 10);
+                assertNull(bread.owner);
+                assertFalse(inventory.holder.contents.stream().anyMatch(o -> o == bread));
+                eat.hide(null);
+                world.intrinsic(0x21, new Object[]{companion, 9, 31}, companion);
+                assertEquals(world.actorProperties(companion)[9], 31);
+                assertTrue(inventory.transfer(bread, inventory.holder));
+                world.feed(bread, companion);
+                assertSame(bread.owner, inventory.holder);
+                Inventory.detach(bread);
+                world.intrinsic(0x21, new Object[]{companion, 9, originalFood - 31}, companion);
                 assertTrue(inventory.add(companion, 5, 644, 0, 0));
                 for (int shape : new int[]{802, 800}) {
                     ObjectEntry container = inventory.create(shape, 0, 0);

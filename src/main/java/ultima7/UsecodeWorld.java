@@ -53,9 +53,18 @@ final class UsecodeWorld implements Usecode.World {
 
     private Usecode.Session interactWithTarget(ObjectEntry item, ObjectEntry target) {
         // Only this invocation sees the preselected click_on_item result.
-        return scripts.interact(item, (id, args, caller) -> id == 0x33
-                ? List.of(target, x(target), y(target), target.tz)
-                : intrinsic(id, args, caller));
+        return scripts.interact(item, (id, args, caller) -> {
+            if (id == 0x33) return List.of(target, x(target), y(target), target.tz);
+            // Black Gate checks okay_to_take before eating. Carried provisions
+            // belong to the party. Ground food stores this flag in quality bit 3.
+            if (id == 0x88 && isFood(item) && actor(args[0]) == item && integer(args[1]) == 11
+                    && (item.owner != null || item.shapeIndex == 377 && (item.quality & 8) != 0)) {
+                return 1;
+            }
+            // The port has no guard response for taking food yet.
+            if (id == 0x7a && isFood(item)) return 0;
+            return intrinsic(id, args, caller);
+        });
     }
 
     static boolean isBed(ObjectEntry item) {
@@ -68,6 +77,56 @@ final class UsecodeWorld implements Usecode.World {
 
     void message(String text) {
         scripts.say(avatar, text);
+    }
+
+    static boolean isFood(ObjectEntry item) {
+        return item != null && (item.shapeIndex == 377 || item.shapeIndex == 616);
+    }
+
+    static String hunger(int food) {
+        if (food == 0) return "Starving";
+        if (food <= 4) return "Very hungry";
+        if (food <= 9) return "Hungry";
+        return "Fed";
+    }
+
+    void useFood() {
+        useFood(random);
+    }
+
+    void useFood(Random rolls) {
+        for (ObjectEntry member : partyMembers()) {
+            if (isDead(member)) continue;
+            int[] stats = properties.get(member);
+            stats[9] = Math.max(0, stats[9] - rolls.nextInt(4));
+            int food = stats[9];
+            if (food > 9 || scripts == null || cannotAct(member, false) || stats[3] <= 0) continue;
+            // Exult Actor::say_hunger_message: 1/2, 2/3 and 3/4 as hunger grows.
+            if (rolls.nextInt(food == 0 ? 4 : food <= 4 ? 3 : 2) != 0) {
+                scripts.say(member, food == 0 ? "I am starving!" : food <= 4
+                        ? "I must have food!" : "I am hungry.");
+            }
+        }
+    }
+
+    String feed(ObjectEntry item, ObjectEntry member) {
+        if (!isFood(item) || scripts == null || member == null || member.npc == null
+                || member != avatar && !isParty(member)) return "Choose a party member.";
+        if (cannotAct(member, false) || properties.get(member)[3] <= 0) {
+            return name(member) + " cannot eat right now.";
+        }
+        if (item.owner == null && item.currentChunk == null) return "That item is no longer available.";
+        int[] stats = properties.get(member);
+        int before = stats[9];
+        Usecode.Session result = interactWithTarget(item, member);
+        if (result == null) return "That cannot be eaten.";
+        for (int i = 0; i < 64 && result.waiting() == Usecode.Wait.TEXT; i++) result.advance();
+        boolean consumed = item.owner == null && item.currentChunk == null;
+        // Black Gate can still send a food increment after a refusal.
+        if (!consumed) stats[9] = before;
+        if (result.waiting() == Usecode.Wait.ERROR) return result.error();
+        if (!consumed) return name(member) + " declined.";
+        return name(member) + " - Food " + stats[9] + " / 31";
     }
 
     static boolean isFountain(ObjectEntry item) {
@@ -380,6 +439,8 @@ final class UsecodeWorld implements Usecode.World {
                 }
                 return 0;
             case 0x0f:
+            case 0x82: // set_light and set_time_palette are derived every frame
+            case 0x84: // from the current shape, hand slots and clock.
             case 0x7e:
             case 0x80:
             case 0x86:
@@ -460,7 +521,9 @@ final class UsecodeWorld implements Usecode.World {
                 return object != null && properties.containsKey(object) && value >= 0 && value < 12 ? properties.get(object)[value] : 0;
             case 0x21:
                 if (object != null && properties.containsKey(object) && value >= 0 && value < 12) {
-                    properties.get(object)[value] += integer(args[2]);
+                    int[] stats = properties.get(object);
+                    stats[value] += integer(args[2]);
+                    if (value == 9) stats[9] = Math.max(0, Math.min(31, stats[9]));
                 }
                 return 1;
             case 0x22:

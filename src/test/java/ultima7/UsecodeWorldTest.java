@@ -13,6 +13,36 @@ public class UsecodeWorldTest {
         world.chunk(0, 0).objects.add(o); return o;
     }
 
+    @Test public void hungerComplaintsFollowFoodLevelAndSkipSleepingCompanions() {
+        CollisionTestWorld data = new CollisionTestWorld();
+        ObjectEntry avatar = person(data, 0, 1, 1);
+        ObjectEntry companion = person(data, 1, 2, 1);
+        ObjectEntry stranger = person(data, 2, 3, 1);
+        for (ObjectEntry actor : List.of(avatar, companion, stranger)) {
+            actor.npc.properties[3] = 18;
+            actor.npc.properties[9] = 12;
+        }
+        UsecodeWorld world = new UsecodeWorld(data.regions, data.records);
+        world.setFlag(companion, 6, true);
+        world.setFlag(companion, 1, true);
+        List<String> lines = new java.util.ArrayList<>();
+        new UsecodeScheduler(new Usecode(new byte[0]), new byte[0], world, data.collision,
+                (actor, session) -> fail("Unexpected dialogue"), lines::add);
+        java.util.Random high = new java.util.Random() {
+            @Override public int nextInt(int bound) { return bound - 1; }
+        };
+        world.useFood(high);
+        assertEquals(world.actorProperties(avatar)[9], 9);
+        assertEquals(world.actorProperties(companion)[9], 9);
+        assertEquals(world.actorProperties(stranger)[9], 12);
+        assertEquals(lines, List.of("Avatar: I am hungry."));
+        world.setFlag(companion, 1, false);
+        for (int i = 0; i < 4; i++) world.useFood(high);
+        assertTrue(lines.contains("Test Person: I must have food!"));
+        assertTrue(lines.contains("Test Person: I am starving!"));
+        assertEquals(world.actorProperties(companion)[9], 0);
+    }
+
     @Test public void combineGoldIncludesJoinedMembersAndTheirBagsOnly() {
         CollisionTestWorld data = new CollisionTestWorld();
         ObjectEntry avatar = person(data, 0, 1, 1);
