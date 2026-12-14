@@ -607,8 +607,15 @@ public class GameDataTest {
         ObjectEntry book = inventory.create(Spellbook.SHAPE, 0, 0);
         assertTrue(inventory.transfer(book, avatar));
         SpellCasting magic = new SpellCasting(inventory, world, scripts, book);
-        assertSame(SpellCasting.firstBook(inventory, world.partyMembers()), book);
+        ObjectEntry other = inventory.create(Spellbook.SHAPE, 0, 0);
+        assertTrue(inventory.transfer(other, companion));
+        other.spellbook.learn(14);
+        var books = SpellCasting.books(inventory, world.partyMembers());
+        assertSame(books.get(0), book);
+        assertSame(books.get(1), other);
+        assertEquals(SpellCatalog.DESCRIPTIONS.length, SpellCatalog.NAMES.length);
         for (int id = 0; id < 72; id++) {
+            assertFalse(SpellCatalog.DESCRIPTIONS[id].isBlank(), SpellCatalog.NAMES[id]);
             assertTrue(scripts.hasSpell(id));
             assertFalse(scripts.incantation(id).isEmpty());
             assertNotNull(magic.blocked(id, magic.counts(avatar)));
@@ -620,23 +627,52 @@ public class GameDataTest {
         assertTrue(inventory.add(avatar, 3, 842, 0, 4));
         assertTrue(inventory.add(avatar, 3, 842, 0, 5));
         assertTrue(inventory.add(companion, 4, 842, 0, 7));
-        SpellbookDialog dialog = new SpellbookDialog(game, skin, magic, () -> {});
+        other.spellbook.bookmark = 3;
+        SpellbookDialog dialog = new SpellbookDialog(game, skin, inventory, world, scripts, books, () -> {});
         try {
-            dialog.open(stage);
+            dialog.open(stage, 1);
+            dialog.validate();
+            assertNull(dialog.findActor("spell-bookmark"));
+            com.badlogic.gdx.scenes.scene2d.ui.Label description = dialog.findActor("spell-description");
+            assertEquals(description.getText().toString(), SpellCatalog.DESCRIPTIONS[14]);
+            dialog.keyDown(com.badlogic.gdx.Input.Keys.NUM_1);
+            com.badlogic.gdx.scenes.scene2d.ui.Label availability = dialog.findActor("spell-availability");
+            assertEquals(availability.getText().toString(), "Not learned in this book");
+            dialog.validate();
+            click(dialog.findActor("spell-tab-0"));
+            dialog.validate();
+            click(dialog.findActor("circle-8"));
+            dialog.validate();
+            description = dialog.findActor("spell-description");
+            assertEquals(description.getText().toString(), SpellCatalog.DESCRIPTIONS[64]);
+            availability = dialog.findActor("spell-availability");
+            assertEquals(availability.getText().toString(), "Learned, casting not yet supported");
+            com.badlogic.gdx.scenes.scene2d.ui.Table unsupported = dialog.findActor("spell-65");
+            assertNotNull(unsupported.getBackground());
+            assertEquals(unsupported.getChildren().first().getColor(), com.badlogic.gdx.graphics.Color.WHITE);
+            assertTrue(description.getHeight() >= description.getPrefHeight());
+            assertEquals(magic.blocked(64, magic.counts(avatar)), "Casting not yet supported.");
             dialog.validate();
             assertTrue(dialog.getWidth() <= stage.getWidth());
             assertTrue(dialog.getHeight() <= stage.getHeight());
             click(dialog.findActor("circle-1"));
             dialog.validate();
-            com.badlogic.gdx.scenes.scene2d.ui.ImageButton spell = dialog.findActor("spell-9");
+            com.badlogic.gdx.scenes.scene2d.ui.Table spell = dialog.findActor("spell-9");
             spell.validate();
-            spell.getImage().validate();
-            assertEquals(spell.getImage().getImageWidth(), 88f);
-            assertEquals(spell.getImage().getImageHeight(), 32f);
+            assertEquals(spell.getChildren().size, 1);
+            var glyph = (com.badlogic.gdx.scenes.scene2d.ui.Image) spell.getChildren().first();
+            glyph.validate();
+            assertEquals(glyph.getImageWidth(), 88f);
+            assertEquals(glyph.getImageHeight(), 32f);
+            assertSame(spell.hit(2, 2, true), spell);
             click(spell);
             dialog.validate();
-            click(dialog.findActor("spell-bookmark"));
-            assertEquals(book.spellbook.bookmark, 9);
+            spell = dialog.findActor("spell-9");
+            assertNotNull(spell.getBackground());
+            availability = dialog.findActor("spell-availability");
+            assertEquals(availability.getText().toString(), "Ready to cast");
+            dialog.keyDown(com.badlogic.gdx.Input.Keys.PAGE_DOWN);
+            dialog.keyDown(com.badlogic.gdx.Input.Keys.PAGE_UP);
             dialog.keyDown(com.badlogic.gdx.Input.Keys.ENTER);
             dialog.validate();
             assertNotNull(dialog.findActor("spell-target-1"));
@@ -669,6 +705,7 @@ public class GameDataTest {
         } finally {
             dialog.dismiss();
             Inventory.detach(book);
+            Inventory.detach(other);
         }
     }
 

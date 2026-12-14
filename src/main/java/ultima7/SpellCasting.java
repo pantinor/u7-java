@@ -21,13 +21,10 @@ final class SpellCasting {
         return 32 - Integer.numberOfLeadingZeros(Math.max(1, experience / 50));
     }
 
-    static ObjectEntry firstBook(Inventory inventory, List<ObjectEntry> party) {
-        for (ObjectEntry item : inventory.find(party, Spellbook.SHAPE, -1, -1)) {
-            if (item.spellbook != null && !inventory.insideLocked(item.owner)) {
-                return item;
-            }
-        }
-        return null;
+    static List<ObjectEntry> books(Inventory inventory, List<ObjectEntry> party) {
+        List<ObjectEntry> books = inventory.find(party, Spellbook.SHAPE, -1, -1);
+        books.removeIf(item -> item.spellbook == null || inventory.insideLocked(item.owner));
+        return books;
     }
 
     private List<ObjectEntry> ingredients(ObjectEntry owner) {
@@ -58,7 +55,7 @@ final class SpellCasting {
         if (book.spellbook == null || !book.spellbook.knows(spell)) {
             return "Not learned in this book.";
         }
-        if (SpellCatalog.description(spell) == null || !scripts.hasSpell(spell)) {
+        if (!SpellCatalog.supported(spell) || !scripts.hasSpell(spell)) {
             return "Casting not yet supported.";
         }
         ObjectEntry caster = inventory.holder;
@@ -81,8 +78,7 @@ final class SpellCasting {
     String cast(int spell, ObjectEntry target) {
         ObjectEntry caster = inventory.holder;
         List<ObjectEntry> party = world.partyMembers();
-        if (inventory.insideLocked(book.owner) || inventory.find(party, Spellbook.SHAPE, -1, -1)
-                .stream().noneMatch(item -> item == book)) {
+        if (books(inventory, party).stream().noneMatch(item -> item == book)) {
             return "Spellbook is no longer accessible.";
         }
         String reason = blocked(spell, counts(caster));

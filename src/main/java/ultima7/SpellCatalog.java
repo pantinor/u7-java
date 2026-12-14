@@ -35,26 +35,91 @@ final class SpellCatalog {
         return id == 0 || id == 9;
     }
 
-    static String description(int id) {
-        switch (id) {
-            case 0:
-                return "Wake a sleeping party member.";
-            case 4:
-                return "Briefly illuminate your surroundings.";
-            case 8:
-                return "Create a meal for each party member.";
-            case 9:
-                return "Cure a party member of poison.";
-            case 13:
-                return "Illuminate dark places.";
-            case 14:
-                return "Learn your coordinates in Britannia.";
-            case 15:
-                return "Wake nearby sleepers.";
-            case 19:
-                return "Sustain magical light for longer.";
-            default:
-                return null;
-        }
+    static boolean supported(int id) {
+        return id == 0 || id == 4 || id == 8 || id == 9 || id == 13 || id == 14 || id == 15 || id == 19;
     }
+
+    static final String[] DESCRIPTIONS = {
+        // Linear
+        "Wake a sleeping companion. Choose the party member who should rise and rejoin the group.",
+        "Call down a storm under clear skies, or calm the weather if a storm is already raging.",
+        "Snuff out a single small, ordinary flame. Enchanted fires resist this spell.",
+        "Send sparks of many colors dancing through the air. The display is harmless to onlookers.",
+        "Cast a brief glow around the party, enough to find your bearings in the dark.",
+        "Return the party to Lord British's castle for healing and revival. This plea for aid can be used only once.",
+        "Send a spark to a flammable object. Use it to light a torch, candle or lamp from a distance.",
+        "Make a sudden clap of thunder echo across the land. The sound alone brings neither rain nor lightning.",
+        // Circle 8
+        "Conjure a serving of food for each member of the party. The food can be eaten now or saved for later.",
+        "Cleanse one companion of poison and relieve paralysis. Use Heal to mend wounds.",
+        "Expose nearby traps within sight of the party. Revealing a trap leaves it armed.",
+        "Extinguish ordinary flames throughout the surrounding area in a single casting.",
+        "Kindle nearby lights all at once, illuminating a room without lighting each lamp by hand.",
+        "Surround the party with a steady light that lasts longer than Glimmer.",
+        "Read your latitude and longitude without a sextant. The spell works even beneath the ground.",
+        "Rouse nearby sleepers together, sparing you the need to awaken each companion in turn.",
+        // Circle 16
+        "Disarm one trap you have found. Any other traps nearby remain dangerous.",
+        "Imbue a stack of ordinary arrows or crossbow bolts with magic, enchanting the whole stack at once.",
+        "Hurl a burst of flame at a single foe, burning the creature it strikes.",
+        "Fill the area around the party with lasting light. Its glow outlasts both Light and Glimmer.",
+        "Purge poison and relieve paralysis throughout the party in a single casting.",
+        "Wrap one person in a temporary ward that makes enemy blows less likely to land.",
+        "Use an object from afar. A distant lever or switch can be operated without walking up to it.",
+        "Send your sight ahead to scout beyond walls and other obstacles while the party stays behind.",
+        // Circle 24
+        "Weaken one enemy's defenses for a short time, making it easier for the party to land a blow.",
+        "Restore half the health a wounded person has lost. Great Heal can mend the remaining injuries.",
+        "Call a cloud of biting insects to harry nearby enemies from every direction.",
+        "Extend the ward of Protection to the entire party, making each companion harder to hit.",
+        "Hold a single foe motionless for a short time, giving the party a chance to escape or act.",
+        "View a map of Britannia with your present position marked upon it.",
+        "Afflict one enemy with poison. The victim continues to lose health until the poison wears off or is cured.",
+        "Send one foe into a magical sleep, leaving the creature unable to act until it wakes.",
+        // Circle 32
+        "Call a wild animal to your side. The creature fights against the party's enemies.",
+        "Call a bolt of lightning down upon a chosen foe, striking it with electrical force.",
+        "Bind a virtue stone to your current location. Marking it again replaces its previous destination.",
+        "Weaken the defenses of a group of enemies, making them easier to strike for a short time.",
+        "Travel with the party to the place stored in a virtue stone. First use Mark at the destination.",
+        "Strip away nearby invisibility, bringing hidden creatures and objects back into view.",
+        "Speak with spirits of the recently departed. The power to hear them fades at sunrise.",
+        "Break the enchantment sealing a magically locked door or chest so it can be opened.",
+        // Circle 40
+        "Turn an enemy into a temporary ally, or free someone already under a charm.",
+        "Compel nearby creatures and people to dance. The caster and companions remain free to act.",
+        "Remove a magical barrier at the chosen spot, clearing a path through a field of fire, poison, sleep or energy.",
+        "Launch a fiery orb that bursts at its destination. Anyone close to the impact may be caught in the blast.",
+        "Mend all of one person's wounds, restoring the health that Heal would recover only in part.",
+        "Hide the caster from ordinary senses for a time, allowing passage past watchful foes.",
+        "Raise a wall of flames across a passage. Anyone attempting to cross it risks being burned.",
+        "Send a group of foes into magical sleep, leaving them helpless until they awaken.",
+        // Circle 48
+        "Fill nearby creatures outside the party with terror, driving them to flee from the caster.",
+        "Make a copy of a mortal creature. The copy shares the original's allegiance, so choose an ally carefully.",
+        "Encircle a target with flames. Anyone entering or leaving the ring risks being burned.",
+        "Set the ground ablaze beneath each enemy the caster can see, striking several foes at once.",
+        "Call up a storm of magical energy that lashes out at nearby foes at random.",
+        "Lay down a poisonous barrier. Creatures that touch it become poisoned even if they pass through.",
+        "Place a magical barrier across a path. Creatures entering the field fall asleep.",
+        "Shake the ground beneath nearby enemies, throwing them off balance and disrupting their attack.",
+        // Circle 56
+        "Transmute a single piece of lead into ten gold nuggets.",
+        "Send a bolt of deadly magic at one creature. A susceptible victim dies when the bolt strikes.",
+        "Place an explosive enchantment on a target. The delay gives you time to move the party clear of the blast.",
+        "Raise a barrier of crackling energy that shocks creatures attempting to cross it.",
+        "Release an electrified fog that spreads out from the caster and shocks enemies caught in its path.",
+        "Bring a group of foes under a charm, turning them against their former allies for a time.",
+        "Temporarily double the strength and combat skill of every member of the party.",
+        "Restore the entire party to health, healing wounds and lifting poison, paralysis and harmful enchantments.",
+        // Circle 64
+        "Destroy nearly all life in Britannia, including friends and companions. The devastation is permanent.",
+        "Create a wandering vortex of death. Once released, it moves at random and can kill friend and foe alike.",
+        "Strike down susceptible creatures in sight, sparing the caster and companions but endangering bystanders.",
+        "Veil the entire party from detection for a time, allowing companions to travel unseen together.",
+        "Restore life to a fallen companion by casting the spell on their body.",
+        "Call a powerful creature to aid the party in battle. It fights alongside you against your enemies.",
+        "Send eight spinning magical blades toward a chosen target, cutting through creatures in their path.",
+        "Freeze time for the world around you. The party can move and act while everyone else stands still.",
+    };
 }

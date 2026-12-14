@@ -157,10 +157,13 @@ public class GameScreen extends InputAdapter implements Screen {
         clock.setAlignment(com.badlogic.gdx.utils.Align.center);
         clock.setBounds(MAP_SCREEN_X, MAP_SCREEN_Y + MAP_VIEWPORT_DIM + 18, MAP_VIEWPORT_DIM, 46);
         stage.addActor(clock);
+
         addMapButton("open-save", new Image(new DiskIcon()), MAP_SCREEN_X, () -> requestSave(Keys.F2));
         addMapButton("open-inventory", new Image(game.records.get(801).frame(0).texture), MAP_SCREEN_X + BUTTON_SPACING, this::openInventory);
         addMapButton("open-goto", new Image(game.records.get(178).frame(0).texture), MAP_SCREEN_X + 2 * BUTTON_SPACING, this::openGoTo);
         addMapButton("open-stats", new Image(game.records.get(675).frame(11).texture), MAP_SCREEN_X + 3 * BUTTON_SPACING, this::openStats);
+        addMapButton("open-spellbook", new Image(game.records.get(Spellbook.SHAPE).frame(0).texture), MAP_SCREEN_X + 4 * BUTTON_SPACING, this::openSpellbook);
+
         stage.addActor(musicVolume(Ultima7.SKIN, new Image(game.records.get(745).frame(0).texture), music));
         try {
             conversation = new ConversationPanel(game.dayPalette(), Ultima7.SKIN, stage, game.staticDir,
@@ -519,7 +522,7 @@ public class GameScreen extends InputAdapter implements Screen {
             return true;
         }
         if (keycode == Keys.B && !worldPaused()) {
-            openSpellbook(SpellCasting.firstBook(inventory, usecodeWorld.partyMembers()));
+            openSpellbook();
             return true;
         }
         if (keycode == Keys.I) {
@@ -817,8 +820,15 @@ public class GameScreen extends InputAdapter implements Screen {
         }
     }
 
+    private void openSpellbook() {
+        openSpellbook(null);
+    }
+
     private void openSpellbook(ObjectEntry book) {
-        if (book == null || book.spellbook == null) {
+        var books = SpellCasting.books(inventory, usecodeWorld.partyMembers());
+        int initial = 0;
+        while (initial < books.size() && book != null && books.get(initial) != book) initial++;
+        if (initial == books.size()) {
             log("No accessible spellbook in the party.");
             return;
         }
@@ -828,9 +838,9 @@ public class GameScreen extends InputAdapter implements Screen {
         lastClickedItem = lastClickedControl = null;
         useKeyHeld = false;
         try {
-            spellbook = new SpellbookDialog(game, Ultima7.SKIN, new SpellCasting(inventory, usecodeWorld, scripts, book), () -> spellbook = null);
+            spellbook = new SpellbookDialog(game, Ultima7.SKIN, inventory, usecodeWorld, scripts, books, () -> spellbook = null);
             dismissInventory();
-            spellbook.open(stage);
+            spellbook.open(stage, initial);
         } catch (IOException ex) {
             log("Unable to load spellbook artwork.");
         }
