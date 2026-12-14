@@ -70,6 +70,7 @@ final class GameDataLoader {
             if (save == null) loadObjects();
             loadNpcs();
             if (save != null) save.populate(game);
+            if (save != null && save.metadata.formatVersion == 1) recoverSpellbooks();
             return game;
         } catch (IOException | RuntimeException | Error failure) {
             game.dispose();
@@ -194,6 +195,49 @@ final class GameDataLoader {
         }
     }
 
+    // Version 1 skipped loose books entirely and kept only the shell of
+    // container books. Recover the original records without resetting the world.
+    private void recoverSpellbooks() throws IOException {
+        List<Spellbook> contained = new ArrayList<>();
+        for (Region[] row : game.regions) for (Region region : row) {
+            byte[] data = requiredFile(initialFiles, String.format("U7IREG%02X", region.id));
+            boolean found = false;
+            for (int i = 0; i + 18 < data.length; i++) {
+                if (data[i] == 18 && ((data[i + 3] & 255) | (data[i + 4] & 3) << 8) == Spellbook.SHAPE) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) continue;
+            Region original = new Region(region.id);
+            for (int y = 0; y < CHUNKS_PER_REGION; y++) for (int x = 0; x < CHUNKS_PER_REGION; x++) {
+                original.chunks[y][x] = new Chunk(region.id % REGIONS_PER_AXIS, region.id / REGIONS_PER_AXIS, x, y, 0, null);
+            }
+            readIRegObjects(game.records, original, ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN));
+            for (Chunk[] chunks : original.chunks) for (Chunk chunk : chunks) {
+                for (ObjectEntry item : chunk.objects) {
+                    collectBooks(item.contents, contained);
+                    if (item.spellbook == null) continue;
+                    Chunk destination = region.chunks[chunk.cy][chunk.cx];
+                    if (destination.objects.stream().noneMatch(o -> o.shapeIndex == Spellbook.SHAPE
+                            && o.tx == item.tx && o.ty == item.ty && o.tz == item.tz)) {
+                        item.currentChunk = destination;
+                        destination.objects.add(item);
+                    }
+                }
+            }
+        }
+        // Black Gate has one container book. Its owner may have changed since pickup.
+        if (contained.size() == 1) save.restoreLegacyBook(contained.get(0));
+    }
+
+    private static void collectBooks(List<ObjectEntry> items, List<Spellbook> result) {
+        for (ObjectEntry item : items) {
+            if (item.spellbook != null) result.add(item.spellbook);
+            collectBooks(item.contents, result);
+        }
+    }
+
     private void loadObjects() throws IOException {
         for (Region[] row : game.regions) {
             for (Region region : row) {
@@ -299,7 +343,7 @@ final class GameDataLoader {
                 len = bb.get() & 0xff;
             }
 
-            if (len != 6 && len != 10 && len != 12) {
+            if (len != 6 && len != 10 && len != 12 && len != 18) {
                 continue;
             }
 
@@ -333,7 +377,12 @@ final class GameDataLoader {
                 e.frame = rec.frames[rec.frames.length - 1];
             }
 
-            if (len == 6) {
+            if (len == 18) {
+                int start = bb.position() - 4;
+                if (e.shapeIndex == Spellbook.SHAPE) e.spellbook = Spellbook.read(bb, start);
+                e.tz = (bb.get(start + 9) & 255) >>> 4;
+                bb.position(start + len);
+            } else if (len == 6) {
                 e.tz = (bb.get() >> 4) & 0xf;
                 e.quality = bb.get() & 0xff;
             } else if (len == 10) {

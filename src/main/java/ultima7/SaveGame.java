@@ -129,6 +129,16 @@ final class SaveGame {
         return object.objectId;
     }
 
+    void restoreLegacyBook(Spellbook original) {
+        ObjectEntry match = null;
+        for (ObjectEntry entry : index) {
+            if (entry == null || entry.shapeIndex != Spellbook.SHAPE) continue;
+            if (match != null) return;
+            match = entry;
+        }
+        if (match != null) match.spellbook = original;
+    }
+
     ObjectEntry object(int id) {
         if (id == 0) {
             return null;
@@ -147,7 +157,7 @@ final class SaveGame {
             UsecodeScheduler scheduler, String name, byte[] screenshot) throws IOException {
         SaveGame save = new SaveGame();
         Metadata m = save.metadata;
-        m.formatVersion = 1;
+        m.formatVersion = 2;
         m.game = "BLACK_GATE";
         m.name = name;
         m.savedAt = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
@@ -205,6 +215,11 @@ final class SaveGame {
         out.writeInt(o.frameIndex);
         out.writeInt(o.quality);
         out.writeInt(o.inventorySlot);
+        if (o.shapeIndex == Spellbook.SHAPE) {
+            Spellbook book = o.spellbook == null ? new Spellbook() : o.spellbook;
+            out.write(book.circles);
+            out.writeByte(book.bookmark);
+        }
         out.writeLong(state.objectFlags(o));
         out.writeByte((o.fixed ? 1 : 0) | (o.flat ? 2 : 0) | (o.hidden ? 4 : 0) | (o.egg != null ? 8 : 0));
         if (o.egg != null) {
@@ -247,6 +262,14 @@ final class SaveGame {
             o.frameIndex = input.readInt();
             o.quality = input.readInt();
             o.inventorySlot = input.readInt();
+            if (o.shapeIndex == Spellbook.SHAPE) {
+                o.spellbook = new Spellbook();
+                if (metadata.formatVersion >= 2) {
+                    input.readFully(o.spellbook.circles);
+                    o.spellbook.bookmark = input.readByte();
+                    require(o.spellbook.bookmark >= -1 && o.spellbook.bookmark < 72, "Invalid spell bookmark");
+                }
+            }
             long bits = input.readLong();
             if (bits != 0 || npc >= 0) {
                 objectFlags.put(o, bits);
@@ -386,7 +409,7 @@ final class SaveGame {
 
     private static Metadata metadata(ZipFile zip) throws IOException {
         Metadata m = json().fromJson(Metadata.class, new String(bytes(zip, "metadata.json"), UTF_8));
-        if (m.formatVersion != 1 || !"BLACK_GATE".equals(m.game) || m.name == null || m.name.length() > 64) {
+        if ((m.formatVersion != 1 && m.formatVersion != 2) || !"BLACK_GATE".equals(m.game) || m.name == null || m.name.length() > 64) {
             throw new IOException("Unsupported save format");
         }
         return m;

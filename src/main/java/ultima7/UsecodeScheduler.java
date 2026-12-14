@@ -74,7 +74,7 @@ final class UsecodeScheduler {
         final List<Object> commands;
         final long order = sequence++;
         int ip;
-        boolean protectedScript, cancelled;
+        boolean protectedScript, cancelled, casting;
         double due;
 
         Script(ObjectEntry target, List<Object> commands, int ticks) {
@@ -334,6 +334,33 @@ final class UsecodeScheduler {
         return caller.npc != null && caller.npc.usecode >= 0 ? caller.npc.usecode : caller.shapeIndex;
     }
 
+    boolean hasSpell(int spell) {
+        return code.hasFunction(SpellCatalog.BASE + spell);
+    }
+
+    String incantation(int spell) {
+        return code.incantation(spell);
+    }
+
+    String castSpell(int spell, ObjectEntry caster, ObjectEntry target) {
+        Usecode.Session session = code.start(SpellCatalog.BASE + spell, caster, flags, (id, args, caller) -> {
+            if (id == 0x33 && target != null) return List.of(target, x(target), y(target), target.tz);
+            if (id == 1 && world.actor(args[0]) == caster) {
+                // The casting sequence ends in a gesture. Restore the standing pose
+                // and hold movement until the callback has run.
+                List<Object> commands = new java.util.ArrayList<>(Usecode.list(args[1]));
+                commands.add(0x61);
+                Script gesture = new Script(caster, commands, 1);
+                gesture.casting = true;
+                scripts.add(gesture);
+                return 1;
+            }
+            return world.intrinsic(id, args, caller);
+        });
+        if (session.waiting() == Usecode.Wait.ERROR) return session.error();
+        return session.waiting() == Usecode.Wait.DONE ? null : "Unexpected spell prompt.";
+    }
+
     String useTorch(Inventory source, ObjectEntry torch) {
         if (!Inventory.isTorch(torch)) return "That is not a torch.";
         if (torch.owner == null) {
@@ -407,7 +434,7 @@ final class UsecodeScheduler {
 
     boolean controls(ObjectEntry actor) {
         for (Script script : scripts) {
-            if (script.motion.actor == actor && !script.protectedScript) {
+            if (script.motion.actor == actor && (script.casting || !script.protectedScript)) {
                 return true;
             }
         }

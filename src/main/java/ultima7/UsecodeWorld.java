@@ -90,6 +90,22 @@ final class UsecodeWorld implements Usecode.World {
         return "Fed";
     }
 
+    void spendMana(ObjectEntry caster, int cost) {
+        int[] stats = properties.get(caster);
+        if (cost < 0 || cost > stats[5]) throw new IllegalArgumentException("Invalid mana cost");
+        stats[5] -= cost;
+    }
+
+    void recoverMana() {
+        for (ObjectEntry member : partyMembers()) {
+            int[] stats = properties.get(member);
+            if (isDead(member) || stats[9] <= 9 || (objectFlags(member) & (1L << 8)) != 0) continue;
+            if (stats[5] < stats[6]) {
+                stats[5] = Math.min(stats[6], stats[5] + 1 + random.nextInt(Math.max(1, stats[6] / 3)));
+            }
+        }
+    }
+
     void useFood() {
         useFood(random);
     }
@@ -480,6 +496,7 @@ final class UsecodeWorld implements Usecode.World {
                 ObjectEntry other = actor(args[1]);
                 return object == null || other == null ? 0 : Math.max(Math.abs(x(object) - x(other)), Math.abs(y(object) - y(other)));
             }
+            case 0x87:
             case 0x1a: {
                 ObjectEntry other = actor(args[1]);
                 if (object == null || other == null) {
@@ -523,6 +540,7 @@ final class UsecodeWorld implements Usecode.World {
                 if (object != null && properties.containsKey(object) && value >= 0 && value < 12) {
                     int[] stats = properties.get(object);
                     stats[value] += integer(args[2]);
+                    if (value == 5 || value == 6) stats[5] = Math.max(0, Math.min(stats[5], stats[6]));
                     if (value == 9) stats[9] = Math.max(0, Math.min(31, stats[9]));
                 }
                 return 1;
@@ -575,7 +593,7 @@ final class UsecodeWorld implements Usecode.World {
             case 0x31:
                 return bool(object != null && object.npc != null);
             case 0x35:
-                return nearby(object, value, integer(args[2]), args.length > 3 && (integer(args[3]) & 8) != 0);
+                return nearby(object, value, integer(args[2]), args.length > 3 && (integer(args[3]) & 12) != 0);
             case 0x37:
                 return bool(object != null && object.npc != null && object.npc.dead);
             case 0x38:
@@ -612,6 +630,10 @@ final class UsecodeWorld implements Usecode.World {
             case 0x45:
                 weather.set(integer(args[0]), 15, gameMinutes(), null);
                 return 0;
+            case 0x52: {
+                ObjectEntry book = actor(args[2]);
+                return bool(book != null && book.spellbook != null && book.spellbook.learn(integer(args[0])));
+            }
             case 0x57:
                 weather.addLight(integer(args[0]), gameMinutes());
                 return 0;
@@ -786,7 +808,9 @@ final class UsecodeWorld implements Usecode.World {
             ObjectEntry actor = save.object(saved.object);
             SaveGame.require(actor.npc != null && !seen.get(saved.object) && saved.properties.length == 12, "Invalid actor");
             seen.set(saved.object);
-            properties.put(actor, saved.properties.clone());
+            int[] stats = saved.properties.clone();
+            stats[5] = Math.max(0, Math.min(stats[5], stats[6]));
+            properties.put(actor, stats);
             if (saved.alignment != null) {
                 alignments.put(actor, saved.alignment);
             }

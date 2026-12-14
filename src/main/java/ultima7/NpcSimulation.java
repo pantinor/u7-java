@@ -332,7 +332,10 @@ final class NpcSimulation extends Action {
         // Long stalls do not build an unbounded simulation catch-up backlog.
         int oldHour = gameMinutes() / 60;
         seconds += Math.min(delta, .25f);
-        if (gameMinutes() / 60 != oldHour) usecode.useFood();
+        if (gameMinutes() / 60 != oldHour) {
+            usecode.recoverMana();
+            usecode.useFood();
+        }
         updateSleep(Math.min(delta, .25f));
         int period = gameMinutes() / 180;
         if (period != previousPeriod) {

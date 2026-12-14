@@ -75,6 +75,11 @@ final class Usecode {
         }
     }
 
+    String incantation(int spell) {
+        Function function = functions.get(SpellCatalog.BASE + spell);
+        return function == null || function.text.length == 0 ? "" : function.string(0).replace("@", "").trim();
+    }
+
     boolean hasFunction(int id) {
         return functions.containsKey(id);
     }

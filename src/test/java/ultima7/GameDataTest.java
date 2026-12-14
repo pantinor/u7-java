@@ -68,6 +68,11 @@ public class GameDataTest {
                         .anyMatch(item -> item.egg != null && item.egg.data2 == 0x401),
                         "New games include the Trinsic opening trigger");
                 assertNotNull(game.dayPalette());
+                ObjectEntry originalBook = GameData.chunkAt(game.regions, 885 / 16, 1127 / 16).objects.stream()
+                        .filter(o -> o.shapeIndex == Spellbook.SHAPE).findFirst().orElseThrow();
+                assertTrue(originalBook.spellbook.knows(13));
+                assertFalse(originalBook.spellbook.knows(8));
+                assertEquals(originalBook.spellbook.bookmark, 3);
                 checkKissmeDance(game);
                 checkOpening(game);
                 checkLighting(game);
@@ -596,6 +601,77 @@ public class GameDataTest {
         motion.frame(original);
     }
 
+    private void checkMagic(GameData game, Skin skin, Stage stage, UsecodeWorld world,
+            Inventory inventory, UsecodeScheduler scripts, ObjectEntry companion) throws Exception {
+        ObjectEntry avatar = inventory.holder;
+        ObjectEntry book = inventory.create(Spellbook.SHAPE, 0, 0);
+        assertTrue(inventory.transfer(book, avatar));
+        SpellCasting magic = new SpellCasting(inventory, world, scripts, book);
+        assertSame(SpellCasting.firstBook(inventory, world.partyMembers()), book);
+        for (int id = 0; id < 72; id++) {
+            assertTrue(scripts.hasSpell(id));
+            assertFalse(scripts.incantation(id).isEmpty());
+            assertNotNull(magic.blocked(id, magic.counts(avatar)));
+            assertTrue(book.spellbook.learn(id));
+            assertFalse(book.spellbook.learn(id));
+        }
+        assertNotNull(magic.cast(18, companion));
+        int mana = world.actorProperties(avatar)[5];
+        assertTrue(inventory.add(avatar, 3, 842, 0, 4));
+        assertTrue(inventory.add(avatar, 3, 842, 0, 5));
+        assertTrue(inventory.add(companion, 4, 842, 0, 7));
+        SpellbookDialog dialog = new SpellbookDialog(game, skin, magic, () -> {});
+        try {
+            dialog.open(stage);
+            dialog.validate();
+            assertTrue(dialog.getWidth() <= stage.getWidth());
+            assertTrue(dialog.getHeight() <= stage.getHeight());
+            click(dialog.findActor("circle-1"));
+            dialog.validate();
+            com.badlogic.gdx.scenes.scene2d.ui.ImageButton spell = dialog.findActor("spell-9");
+            spell.validate();
+            spell.getImage().validate();
+            assertEquals(spell.getImage().getImageWidth(), 88f);
+            assertEquals(spell.getImage().getImageHeight(), 32f);
+            click(spell);
+            dialog.validate();
+            click(dialog.findActor("spell-bookmark"));
+            assertEquals(book.spellbook.bookmark, 9);
+            dialog.keyDown(com.badlogic.gdx.Input.Keys.ENTER);
+            dialog.validate();
+            assertNotNull(dialog.findActor("spell-target-1"));
+            dialog.keyDown(com.badlogic.gdx.Input.Keys.ESCAPE);
+            assertEquals(world.actorProperties(avatar)[5], mana);
+            assertNull(dialog.findActor("spell-target-1"));
+            click(dialog.findActor("spell-reagents"));
+            dialog.validate();
+            com.badlogic.gdx.scenes.scene2d.Actor first = dialog.findActor("spell-supplies-0");
+            com.badlogic.gdx.scenes.scene2d.Actor second = dialog.findActor("spell-supplies-1");
+            assertEquals(first.getY(), second.getY());
+            assertTrue(first.getX() + first.getWidth() < second.getX());
+            click(second);
+            dialog.validate();
+            click(dialog.findActor("spell-pool"));
+            assertTrue(magic.counts(avatar)[7] >= 4);
+            dialog.keyDown(com.badlogic.gdx.Input.Keys.ESCAPE);
+            world.setFlag(companion, 8, true);
+            int[] before = magic.counts(avatar);
+            dialog.keyDown(com.badlogic.gdx.Input.Keys.ENTER);
+            dialog.validate();
+            click(dialog.findActor("spell-target-1"));
+            assertNull(dialog.getStage());
+            assertEquals(world.actorProperties(avatar)[5], mana - 1);
+            assertEquals(magic.counts(avatar)[4], before[4] - 1);
+            assertEquals(magic.counts(avatar)[5], before[5] - 1);
+            for (int i = 1; i < 16; i++) scripts.update(i * .1, 12);
+            assertEquals(world.objectFlags(companion) & 256, 0L);
+            assertEquals(avatar.frameIndex & 15, 0);
+        } finally {
+            dialog.dismiss();
+            Inventory.detach(book);
+        }
+    }
+
     private void checkPartyInventory(GameData game) throws Exception {
         com.badlogic.gdx.Input input = Gdx.input;
         com.badlogic.gdx.Files files = Gdx.files;
@@ -756,6 +832,7 @@ public class GameDataTest {
                 } finally {
                     view.dismiss();
                 }
+                checkMagic(game, skin, stage, world, inventory, scripts, companion);
             } finally {
                 stage.dispose();
                 skin.dispose();
@@ -1178,8 +1255,13 @@ public class GameDataTest {
         try {
             world.weather.set(WorldWeather.FOG, 15, sim.gameMinutes(), null);
             world.setFlag(mayor, 1, true);
+            ObjectEntry book = inventory.create(Spellbook.SHAPE, 0, 0);
+            assertTrue(inventory.transfer(book, bag));
+            assertTrue(book.spellbook.learn(71));
+            book.spellbook.bookmark = 71;
             SaveGame snapshot = SaveGame.capture(game, world, sim, scripts, "Trinsic", null);
             snapshot.write(file);
+            Inventory.detach(book);
             item.quality = 1;
             Inventory.detach(dropped);
             assertEquals(SaveGame.metadata(file).name, "Trinsic");
@@ -1193,6 +1275,8 @@ public class GameDataTest {
                 UsecodeScheduler resumed = new UsecodeScheduler(new Usecode(copy.staticDir.resolve("USECODE")),
                         copy.flags, next, map, (actor, session) -> fail("Unexpected dialogue"), lines::add);
                 loaded.restore(next, clock, resumed);
+                assertTrue(loaded.object(book.objectId).spellbook.knows(71));
+                assertEquals(loaded.object(book.objectId).spellbook.bookmark, 71);
                 assertEquals(copy.flags, game.flags);
                 assertEquals(loaded.object(chest.objectId).shapeIndex, 800);
                 assertEquals(loaded.object(door.objectId).frameIndex, 9);

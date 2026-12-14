@@ -45,6 +45,8 @@ final class InventoryDialog extends Dialog {
 
         void chooseEater(ObjectEntry item);
 
+        void readSpellbook(ObjectEntry book);
+
         String dropNear(Inventory source, ObjectEntry item);
 
         String dropAt(Inventory source, ObjectEntry item, float stageX, float stageY);
@@ -589,6 +591,10 @@ final class InventoryDialog extends Dialog {
                 refresh();
                 return;
             }
+            if (item.spellbook != null) {
+                world.readSpellbook(item);
+                return;
+            }
             if (UsecodeWorld.isFood(item)) {
                 world.chooseEater(item);
                 return;
@@ -645,6 +651,7 @@ final class InventoryDialog extends Dialog {
         details.add(title).padBottom(12);
         details.row();
         detail("Quantity: " + inventory.quantity(item));
+        if (item.spellbook != null) detail("Double-click to open the spellbook (B).");
         if (UsecodeWorld.isFood(item)) detail("Double-click to choose a party member.");
         if (Inventory.isTorch(item)) {
             if (item.shapeIndex == Inventory.LIT_TORCH) {

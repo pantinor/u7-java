@@ -57,11 +57,21 @@ final class Inventory {
     }
 
     int poolGold(List<ObjectEntry> party) {
+        return pool(party, GOLD, -1);
+    }
+
+    int poolReagents(List<ObjectEntry> party) {
+        int moved = 0;
+        for (int frame = 0; frame < 8; frame++) moved += pool(party, SpellCatalog.REAGENT, frame);
+        return moved;
+    }
+
+    private int pool(List<ObjectEntry> party, int shape, int frame) {
         List<ObjectEntry> own = new ArrayList<>();
         List<ObjectEntry> donors = new ArrayList<>();
         int available = 0, held = 0;
         long room = (long) capacity(holder) - weight(holder);
-        for (ObjectEntry stack : find(party, GOLD, -1, -1)) {
+        for (ObjectEntry stack : find(party, shape, -1, frame)) {
             if (!stackable(stack)) continue;
             available += quantity(stack);
             if (outermost(stack) == holder) {
@@ -77,9 +87,9 @@ final class Inventory {
         int target = 0;
         while (target < available) {
             int amount = Math.min(MAX_STACK, available - target);
-            while (amount > 0 && weight(create(GOLD, amount, 0)) > room) amount--;
+            while (amount > 0 && weight(create(shape, amount, frame)) > room) amount--;
             if (amount == 0) break;
-            room -= weight(create(GOLD, amount, 0));
+            room -= weight(create(shape, amount, frame));
             target += amount;
             if (amount < MAX_STACK) break;
         }
@@ -94,7 +104,7 @@ final class Inventory {
                 needed -= amount;
             } else {
                 setQuantity(stack, amount - needed);
-                own.add(create(GOLD, needed, 0));
+                own.add(create(shape, needed, frame));
                 break;
             }
         }
@@ -106,7 +116,8 @@ final class Inventory {
         Map<Integer, List<ObjectEntry>> groups = new LinkedHashMap<>();
         for (ObjectEntry item : find(Collections.singletonList(holder), -1, -1, -1)) {
             if (item.shapeIndex == GOLD || !stackable(item)) continue;
-            groups.computeIfAbsent(item.shapeIndex, key -> new ArrayList<>()).add(item);
+            int key = item.shapeIndex == SpellCatalog.REAGENT ? 1024 + item.frameIndex : item.shapeIndex;
+            groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(item);
         }
         groups.values().removeIf(group -> group.size() < 2);
         if (groups.isEmpty()) return "No matching items to combine.";
@@ -193,7 +204,7 @@ final class Inventory {
         return container != null && (container.shapeIndex == 522 || container.shapeIndex == 798);
     }
 
-    private boolean insideLocked(ObjectEntry item) {
+    boolean insideLocked(ObjectEntry item) {
         for (ObjectEntry owner = item; owner != null; owner = owner.owner) {
             if (locked(owner)) {
                 return true;
@@ -371,6 +382,7 @@ final class Inventory {
         }
         ObjectEntry item = new ObjectEntry();
         item.shapeIndex = shape;
+        if (shape == Spellbook.SHAPE) item.spellbook = new Spellbook();
         item.quality = Math.max(0, quality);
         item.frameIndex = Math.max(0, frame);
         return item;

@@ -57,8 +57,8 @@ public final class NpcLoader {
             npc.properties[2] = data.get(start + 20) & 31;
             npc.properties[3] = data.get(start + 10);
             npc.properties[4] = data.get(start + 21) & 127;
-            npc.properties[5] = id == 0 ? data.get(start + 28) & 31 : 0;
             npc.properties[6] = id == 0 ? data.get(start + 27) & 31 : 0;
+            npc.properties[5] = Math.min(npc.properties[6], data.get(start + 28) & 31);
             npc.properties[7] = data.get(start + 36) & 255;
             npc.properties[8] = data.getInt(start + 32);
             npc.properties[9] = 18;
@@ -100,6 +100,7 @@ public final class NpcLoader {
             int shape = word(data, start + 2) & 1023;
             ObjectEntry item = new ObjectEntry();
             item.shapeIndex = shape;
+            if (length == 18 && shape == Spellbook.SHAPE) item.spellbook = Spellbook.read(data, start);
             item.frameIndex = (data.get(start + 3) & 255) >>> 2;
             item.tx = data.get(start) & 255;
             item.ty = data.get(start + 1) & 255;

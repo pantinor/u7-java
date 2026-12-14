@@ -1,0 +1,108 @@
+package ultima7;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.testng.SkipException;
+import org.testng.annotations.Test;
+import ultima7.GameData.ObjectEntry;
+import static org.testng.Assert.*;
+
+public class MagicTest {
+    private NpcSimulationTest.Fixture fixture() {
+        return new NpcSimulationTest.Fixture(10, 8, 15, NpcSimulationTest.timetable(new int[0][]));
+    }
+
+    @Test public void regenerateOncePerHourUnlessHungryOrPoisoned() {
+        try (var f = fixture()) {
+            f.world.intrinsic(0x21, new Object[]{f.avatar, 6, 3}, f.avatar);
+            f.world.intrinsic(0x21, new Object[]{f.avatar, 9, 31}, f.avatar);
+            f.sim.setGameMinutes(419);
+            f.run(4);
+            assertEquals(f.world.actorProperties(f.avatar)[5], 0);
+            f.run(2);
+            assertEquals(f.world.actorProperties(f.avatar)[5], 1);
+            f.world.setFlag(f.avatar, 8, true);
+            f.world.recoverMana();
+            assertEquals(f.world.actorProperties(f.avatar)[5], 1);
+            f.world.setFlag(f.avatar, 8, false);
+            f.world.intrinsic(0x21, new Object[]{f.avatar, 9, -31}, f.avatar);
+            f.world.recoverMana();
+            assertEquals(f.world.actorProperties(f.avatar)[5], 1);
+            f.world.intrinsic(0x21, new Object[]{f.avatar, 9, 18}, f.avatar);
+            for (int i = 0; i < 5; i++) f.world.recoverMana();
+            assertEquals(f.world.actorProperties(f.avatar)[5], 3);
+        }
+    }
+
+    @Test public void combineAndPoolPreserveReagentFramesAndLocks() {
+        try (var f = fixture()) {
+            f.data.shape(842, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+            f.data.shape(522, false, false, 1, 1, 1).tfa[1] = Shapes.container;
+            Inventory inventory = new Inventory(f.data.records, f.avatar);
+            assertTrue(inventory.add(f.avatar, 8, 842, 0, 4));
+            assertTrue(inventory.add(f.avatar, 5, 842, 0, 5));
+            assertTrue(inventory.add(f.avatar, 3, 842, 0, 4));
+            assertNull(inventory.combineItems());
+            assertEquals(f.avatar.contents.size(), 2);
+            assertTrue(inventory.add(f.npc, 2, 842, 0, 5));
+            assertTrue(inventory.add(f.npc, 1, 522, 0, 0));
+            ObjectEntry locked = f.npc.contents.get(1);
+            assertTrue(inventory.add(locked, 7, 842, 0, 5));
+            assertEquals(inventory.poolReagents(List.of(f.avatar, f.npc)), 2);
+            assertEquals(inventory.count(List.of(f.avatar), 842, -1, 4), 11);
+            assertEquals(inventory.count(List.of(f.avatar), 842, -1, 5), 7);
+            assertEquals(inventory.count(List.of(locked), 842, -1, 5), 7);
+        }
+    }
+
+    @Test public void originalSpellCallbacksAndCastingLimits() throws Exception {
+        String directory = System.getProperty("ultima7.staticDir");
+        if (directory == null) throw new SkipException("Set ultima7.staticDir to original game data");
+        try (var f = fixture()) {
+            f.data.shape(761, false, false, 1, 1, 1).tfa[1] = Shapes.spellbook;
+            f.data.shape(842, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+            f.data.shape(377, false, false, 1, 1, 1).frames = f.data.records.get(100).frames;
+            List<String> lines = new ArrayList<>();
+            byte[] flags = new byte[2048];
+            flags[0x3b] = 1;
+            UsecodeScheduler scripts = new UsecodeScheduler(new Usecode(Path.of(directory, "USECODE")),
+                    flags, f.world, f.data.collision, (actor, session) -> fail(session.error()), lines::add);
+            f.world.setFlag(f.npc, 6, true);
+            Inventory inventory = new Inventory(f.data.records, f.avatar);
+            ObjectEntry book = inventory.create(761, 0, 0);
+            assertTrue(inventory.transfer(book, f.avatar));
+            SpellCasting magic = new SpellCasting(inventory, f.world, scripts, book);
+            for (int id : new int[]{0, 4, 8, 9, 13, 14, 15, 19}) book.spellbook.learn(id);
+            assertNotNull(magic.cast(13, null));
+            f.world.intrinsic(0x21, new Object[]{f.avatar, 6, 10}, f.avatar);
+            f.world.intrinsic(0x21, new Object[]{f.avatar, 5, 10}, f.avatar);
+            assertNotNull(magic.cast(13, null));
+            assertEquals(f.world.actorProperties(f.avatar)[5], 10);
+            for (int i = 0; i < 8; i++) assertTrue(inventory.add(f.avatar, 8, 842, 0, i));
+            assertNotNull(magic.cast(19, null), "Level too low");
+            f.world.intrinsic(0x21, new Object[]{f.avatar, 8, 200}, f.avatar);
+            assertNotNull(magic.cast(9, null));
+            assertEquals(f.world.actorProperties(f.avatar)[5], 10);
+            assertEquals(magic.counts(f.avatar)[4], 8);
+            int time = 0;
+            for (int id : new int[]{0, 4, 8, 9, 13, 14, 15, 19}) {
+                if (id == 0 || id == 15) f.world.setFlag(f.npc, 1, true);
+                if (id == 9) f.world.setFlag(f.npc, 8, true);
+                assertNull(magic.cast(id, f.npc), SpellCatalog.NAMES[id]);
+                for (int i = 0; i < 16; i++) scripts.update(++time * .1, 12);
+                if (id == 0 || id == 15) assertFalse(f.world.asleep(f.npc));
+                if (id == 9) assertEquals(f.world.objectFlags(f.npc) & 256, 0L);
+                if (id == 8) assertEquals(f.avatar.currentChunk.objects.stream().filter(o -> o.shapeIndex == 377).count(), 2L);
+                assertEquals(f.avatar.frameIndex & 15, 0);
+            }
+            assertEquals(f.world.actorProperties(f.avatar)[5], 3);
+            assertEquals(magic.counts(f.avatar)[7], 6);
+            assertTrue(lines.stream().anyMatch(s -> s.contains("North")), lines.toString());
+            SaveGame.World saved = new SaveGame.World();
+            f.world.weather.capture(saved);
+            assertTrue(saved.lightUntil > f.sim.gameMinutes());
+            assertFalse(lines.stream().anyMatch(s -> s.contains("failed") || s.contains("not implemented")), lines.toString());
+        }
+    }
+}

@@ -67,6 +67,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private Usecode.Session readingSession;
     private ObjectEntry lastClickedItem;
     private PartyChoiceDialog partyChoice;
+    private SpellbookDialog spellbook;
     private float lastItemClickTime;
     private final ObjectEntry avatar;
     private final Inventory inventory;
@@ -299,6 +300,9 @@ public class GameScreen extends InputAdapter implements Screen {
 
     private void suspendWorld() {
         worldSuspended = true;
+        if (spellbook != null) {
+            spellbook.dismiss();
+        }
         dismissReading();
         dismissClothMap();
         cancelDrag();
@@ -332,6 +336,9 @@ public class GameScreen extends InputAdapter implements Screen {
     public void resize(int width, int height) {
         viewport.update(width, height, true);
         mapViewPort.update(width, height, false);
+        if (spellbook != null) {
+            spellbook.centerOn(stage);
+        }
         if (partyChoice != null) {
             partyChoice.centerOn(stage);
         }
@@ -442,6 +449,10 @@ public class GameScreen extends InputAdapter implements Screen {
 
     @Override
     public boolean keyDown(int keycode) {
+        if (spellbook != null) {
+            spellbook.keyDown(keycode);
+            return true;
+        }
         if (stats != null) {
             if (keycode == Keys.ESCAPE) {
                 dismissStats();
@@ -505,6 +516,10 @@ public class GameScreen extends InputAdapter implements Screen {
             return conversation.keyDown(keycode);
         }
         if (scriptControlsAvatar() && !conversation.isOpen()) {
+            return true;
+        }
+        if (keycode == Keys.B && !worldPaused()) {
+            openSpellbook(SpellCasting.firstBook(inventory, usecodeWorld.partyMembers()));
             return true;
         }
         if (keycode == Keys.I) {
@@ -738,7 +753,7 @@ public class GameScreen extends InputAdapter implements Screen {
             values[5].setColor(p[3] * 3 <= p[0] ? new Color(0xff867aff) : new Color(0xa9e7acff));
             values[6].setText(p[5] + " / " + p[6]);
             values[7].setText(Integer.toString(p[8]));
-            values[8].setText(Integer.toString(32 - Integer.numberOfLeadingZeros(Math.max(1, p[8] / 50))));
+            values[8].setText(Integer.toString(SpellCasting.level(p[8])));
             values[9].setText(Integer.toString(p[7]));
             StringJoiner status = new StringJoiner(", ");
             if (dead) {
@@ -802,6 +817,25 @@ public class GameScreen extends InputAdapter implements Screen {
         }
     }
 
+    private void openSpellbook(ObjectEntry book) {
+        if (book == null || book.spellbook == null) {
+            log("No accessible spellbook in the party.");
+            return;
+        }
+        movement.clearInput();
+        movementCursor.reset();
+        characterName.setVisible(false);
+        lastClickedItem = lastClickedControl = null;
+        useKeyHeld = false;
+        try {
+            spellbook = new SpellbookDialog(game, Ultima7.SKIN, new SpellCasting(inventory, usecodeWorld, scripts, book), () -> spellbook = null);
+            dismissInventory();
+            spellbook.open(stage);
+        } catch (IOException ex) {
+            log("Unable to load spellbook artwork.");
+        }
+    }
+
     private void openInventory() {
         openInventory(null);
     }
@@ -824,6 +858,11 @@ public class GameScreen extends InputAdapter implements Screen {
         characterName.setVisible(false);
         try {
             inventoryDialog = new InventoryDialog(game, Ultima7.SKIN, usecodeWorld.partyMembers(), itemNames, new InventoryDialog.WorldActions() {
+                @Override
+                public void readSpellbook(ObjectEntry book) {
+                    openSpellbook(book);
+                }
+
                 @Override
                 public void chooseEater(ObjectEntry item) {
                     openPartyChoice(item);
@@ -1062,7 +1101,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private void updateMouseAim(int screenX, int screenY) {
         mouseUi.set(screenX, screenY);
         viewport.unproject(mouseUi);
-        mouseInMap = partyChoice == null && stats == null && !scriptControlsAvatar() && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
+        mouseInMap = spellbook == null && partyChoice == null && stats == null && !scriptControlsAvatar() && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
                 && mouseUi.y >= MAP_SCREEN_Y && mouseUi.y < MAP_SCREEN_Y + MAP_VIEWPORT_DIM;
         if (mouseInMap) {
             // Aim from the center of the Avatar's bottom-right hotspot pixel (its feet).
@@ -1126,7 +1165,7 @@ public class GameScreen extends InputAdapter implements Screen {
             cancelChoice();
             return true;
         }
-        if (partyChoice != null || stats != null || goTo != null || inventoryDialog != null) {
+        if (spellbook != null || partyChoice != null || stats != null || goTo != null || inventoryDialog != null) {
             return false;
         }
         if (peek.isVisible()) {
@@ -1333,8 +1372,11 @@ public class GameScreen extends InputAdapter implements Screen {
             partyChoice = null;
             String result = member == null ? "Cancelled." : food
                     ? usecodeWorld.feed(item, member) : usecodeWorld.useFountain(item, member);
-            if (inventoryDialog != null) inventoryDialog.foodResult(result);
-            else log(result);
+            if (inventoryDialog != null) {
+                inventoryDialog.foodResult(result);
+            } else {
+                log(result);
+            }
         });
         partyChoice.show(stage, null);
         partyChoice.centerOn(stage);
@@ -1345,6 +1387,7 @@ public class GameScreen extends InputAdapter implements Screen {
     }
 
     static final class PartyChoiceDialog extends Dialog {
+
         private final java.util.function.Consumer<ObjectEntry> choose;
 
         PartyChoiceDialog(Skin skin, UsecodeWorld world, ObjectEntry item,
@@ -1364,7 +1407,9 @@ public class GameScreen extends InputAdapter implements Screen {
             for (ObjectEntry member : world.partyMembers()) {
                 String name = member.npc.id == 0 ? "Avatar" : UsecodeWorld.name(member);
                 int[] stats = world.actorProperties(member);
-                if (food) name += "  -  " + UsecodeWorld.hunger(stats[9]) + " (" + stats[9] + "/31)";
+                if (food) {
+                    name += "  -  " + UsecodeWorld.hunger(stats[9]) + " (" + stats[9] + "/31)";
+                }
                 TextButton button = option(skin, name, prefix + "member-" + member.npc.id, member);
                 button.setDisabled(world.isDead(member) || food && (world.cannotAct(member, false) || stats[3] <= 0));
                 body.add(button).minWidth(280).growX().height(38).padBottom(6).row();
@@ -1391,7 +1436,7 @@ public class GameScreen extends InputAdapter implements Screen {
     }
 
     private boolean worldPaused() {
-        return stats != null || partyChoice != null || saves != null || saveRequest != 0 || worldSuspended || goTo != null || inventoryDialog != null || clothMap != null || reading != null || sign != null || dragCandidate != null
+        return spellbook != null || stats != null || partyChoice != null || saves != null || saveRequest != 0 || worldSuspended || goTo != null || inventoryDialog != null || clothMap != null || reading != null || sign != null || dragCandidate != null
                 || peek.isVisible() || conversation.isOpen();
     }
 

@@ -670,6 +670,7 @@ public final class GameData implements Disposable {
         public int frameIndex;
         public int quality;
         public EggData egg;
+        Spellbook spellbook;
         public NpcLoader.Npc npc;
         public boolean fixed;
         public ObjectEntry owner;
