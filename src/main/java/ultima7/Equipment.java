@@ -68,6 +68,7 @@ final class Equipment {
         read(Files.readAllBytes(directory.resolve("READY.DAT")), 9, records, 0);
         read(Files.readAllBytes(directory.resolve("ARMOR.DAT")), 10, records, 1);
         read(Files.readAllBytes(directory.resolve("WEAPONS.DAT")), 21, records, 2);
+        read(Files.readAllBytes(directory.resolve("AMMO.DAT")), 13, records, 3);
     }
 
     static void read(byte[] bytes, int size, List<ShapeRecord> records, int kind) {
@@ -96,6 +97,8 @@ final class Equipment {
                 } else if (kind == 1) {
                     info.armor = data.get() & 255;
                     info.armorImmunity = data.get(start + 4) & 255;
+                } else if (kind == 3) {
+                    info.ammunition = new Ammunition(data, start);
                 } else {
                     info.damage = data.get(start + 6) & 255;
                     int flags = data.get(start + 7) & 255;
@@ -110,7 +113,17 @@ final class Equipment {
                     info.attackAnimation = data.get(start + 10) & 3;
                     info.attackSound = data.getShort(start + 15) - 1;
                     info.ammo = data.getShort(start + 2);
-                    info.noDamage = (data.get(start + 11) & 128) != 0;
+                    info.projectile = data.getShort(start + 4);
+                    info.explodes = (flags & 2) != 0;
+                    info.noBlocking = (flags & 4) != 0;
+                    info.deleteDepleted = (flags & 8) != 0;
+                    int missile = data.get(start + 9) & 255;
+                    info.returns = (missile & 1) != 0;
+                    info.rotation = missile >>> 4;
+                    int speed = (data.get(start + 10) & 255) >>> 5;
+                    info.missileSpeed = (missile & 12) != 0 ? 4 : speed == 0 ? 3 : speed < 3 ? 2 : 1;
+                    info.weaponPowers = data.get(start + 11) & 255;
+                    info.noDamage = (info.weaponPowers & 128) != 0;
                 }
             }
             data.position(start + size);

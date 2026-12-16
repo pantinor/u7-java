@@ -100,7 +100,7 @@ final class GameDataLoader {
                 if (entry.length != 256) {
                     throw new IllegalArgumentException("Invalid transform length at index " + i);
                 }
-                xform = new Xform(i);
+                xform = new Xform();
                 System.arraycopy(entry, 0, xform.outputIndices, 0, 256);
             }
             game.xforms.add(xform);
@@ -226,59 +226,30 @@ final class GameDataLoader {
     }
 
     private void getFixedObjects(Region region, String prefix) throws IOException {
-
         String fname = String.format("%s%02X", prefix, region.id);
+        readFixedObjects(game.records, region, readFile(game.staticDir.resolve(fname)));
+    }
 
-        ByteBuffer bb = readFile(game.staticDir.resolve(fname));
-
-        bb.position(0x54);
-        int num = read4(bb);
-
-        if (num < 1) {
-            return;
-        }
-
-        ObjectEntries[] entries = new ObjectEntries[num];
-
-        bb.position(0x80);
-        for (int i = 0; i < num; i++) {
-            int offset = read4(bb);
-            int len = read4(bb);
-            if (len > 0) {
-                byte[] data = new byte[len];
-                ObjectEntries obj = new ObjectEntries(i, offset, len, data, true);
-                entries[i] = obj;
+    static void readFixedObjects(List<ShapeRecord> records, Region region, ByteBuffer archive) {
+        List<byte[]> chunks = readFlex(archive);
+        for (int i = 0; i < Math.min(chunks.size(), CHUNKS_PER_REGION * CHUNKS_PER_REGION); i++) {
+            byte[] data = chunks.get(i);
+            if (data == null) continue;
+            Chunk chunk = region.chunks[i / CHUNKS_PER_REGION][i % CHUNKS_PER_REGION];
+            // Each IFIX entry packs local tile, lift, shape and frame into four bytes.
+            for (int p = 0; p + 3 < data.length; p += 4) {
+                ObjectEntry object = new ObjectEntry();
+                object.fixed = true;
+                object.tx = (data[p] & 0xff) >>> 4;
+                object.ty = data[p] & 15;
+                object.tz = data[p + 1] & 15;
+                object.shapeIndex = (data[p + 2] & 255) | ((data[p + 3] & 3) << 8);
+                object.frameIndex = (data[p + 3] >> 2) & 31;
+                object.frame = records.get(object.shapeIndex).frames[object.frameIndex];
+                object.currentChunk = chunk;
+                chunk.objects.add(object);
             }
         }
-
-        for (ObjectEntries obj : entries) {
-            if (obj == null) {
-                continue;
-            }
-            bb.position(obj.offset);
-            bb.get(obj.data);
-            obj.decode(game.records);
-        }
-
-        for (int cy = 0; cy < CHUNKS_PER_REGION; cy++) {
-            for (int cx = 0; cx < CHUNKS_PER_REGION; cx++) {
-                int idx = cy * CHUNKS_PER_REGION + cx;
-                ObjectEntries obje = entries[idx];
-
-                if (obje == null) {
-                    continue;
-                }
-
-                Chunk chunk = region.chunks[cy][cx];
-
-                for (ObjectEntry obj : obje.entries) {
-                    obj.currentChunk = chunk;
-                    chunk.objects.add(obj);
-                }
-
-            }
-        }
-
     }
 
     private static final int IREG_EXTENDED = 254;
@@ -295,13 +266,10 @@ final class GameDataLoader {
     static void readIRegObjects(List<ShapeRecord> records, Region region, ByteBuffer bb) {
         while (bb.position() < bb.limit()) {
 
-            int index_id = -1;
-            boolean extended = false;
-
             int len = bb.get() & 0xff;
 
             if (len == 2) {
-                index_id = read2(bb); //for containers
+                read2(bb); // Skip the container index.
                 continue;
             }
 
@@ -311,7 +279,6 @@ final class GameDataLoader {
             }
 
             if (len == IREG_EXTENDED) {
-                extended = true;
                 len = bb.get() & 0xff;
             }
 

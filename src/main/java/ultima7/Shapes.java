@@ -30,12 +30,9 @@ public class Shapes {
                 || sid == 396 || sid == 931 || sid == 959;
     }
 
-    // TFA Shape Classes 
-    public static final int unusable = 0;
+    // TFA shape classes used by the engine
     public static final int quality = 2;
     public static final int quantity = 3;
-    public static final int breakable = 4;
-    public static final int quality_flags = 5;
     public static final int container = 6;
     public static final int hatchable = 7;
     public static final int spellbook = 8;

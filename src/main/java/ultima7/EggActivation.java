@@ -20,7 +20,7 @@ final class EggActivation {
     private final UsecodeScheduler scripts;
     private final Map<ObjectEntry, Position> previous = new IdentityHashMap<>();
     private ObjectEntry loopingEgg;
-    private final Random random = new Random();
+    private final Random random;
 
     private static final class Position {
 
@@ -28,6 +28,11 @@ final class EggActivation {
     }
 
     EggActivation(WorldCollision map, UsecodeScheduler scripts, MonsterSpawner creatures) {
+        this(map, scripts, creatures, new Random());
+    }
+
+    EggActivation(WorldCollision map, UsecodeScheduler scripts, MonsterSpawner creatures, Random random) {
+        this.random = random;
         this.creatures = creatures;
         this.map = map;
         this.scripts = scripts;
@@ -203,6 +208,10 @@ final class EggActivation {
         int criteria = egg.egg.criteria();
         switch (criteria) {
             case 0:
+                // A cached monster egg can first become eligible inside the area (e.g. at dusk).
+                if (egg.egg.type() == MONSTER && (egg.egg.typeWord & HATCHED) == 0) {
+                    return avatar && cached(dx, dy) && !creatures.attempted(egg);
+                }
                 return avatar && cached(dx, dy) && !cached(ox, oy);
             case 1:
             case 2:

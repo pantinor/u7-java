@@ -196,6 +196,12 @@ public final class WorldCollision {
 
         // Trace from shoulder height to the item, including vertical obstructions.
         int z = actor.tz + Math.max(0, body.get3dHeight() - 1);
+        return clearFlight(actor, target, x, y, z, endX, endY, targetLift, wallMounted);
+    }
+
+    boolean clearFlight(ObjectEntry actor, ObjectEntry target, int x, int y, int z,
+            int endX, int endY, int targetLift, boolean wallMounted) {
+        int dx = endX - x, dy = endY - y;
         int dz = targetLift - z;
         int steps = Math.max(Math.max(Math.abs(dx), Math.abs(dy)), Math.abs(dz));
         int previousX = x, previousY = y;

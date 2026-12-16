@@ -15,6 +15,10 @@ final class Progression {
         return 32 - Integer.numberOfLeadingZeros(Math.max(1, experience / 50));
     }
 
+    static int nextLevelXp(int level) {
+        return 100 << (level - 1);
+    }
+
     static int award(int[] stats, int amount) {
         if (amount <= 0 || stats[EXPERIENCE] >= MAX_XP) {
             return 0;

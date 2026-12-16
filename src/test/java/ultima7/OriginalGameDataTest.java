@@ -438,19 +438,8 @@ public class OriginalGameDataTest {
         throw new SkipException("Scene check requires region save data");
     }
     GameDataLoader.readIRegObjects(game.records, region, read(savedObjects));
-    List<byte[]> fixed = GameDataLoader.readFlex(read(root.resolve(String.format("U7IFIX%02X", regionId))));
-    for (int i = 0; i < fixed.size(); i++) {
-        if (fixed.get(i) == null) {
-            continue;
-        }
-        GameData.ObjectEntries entries = new GameData.ObjectEntries(i, 0, fixed.get(i).length, fixed.get(i), true);
-        entries.decode(game.records);
-        Chunk chunk = region.chunks[i / 16][i % 16];
-        for (ObjectEntry object : entries.entries) {
-            object.currentChunk = chunk;
-            chunk.objects.add(object);
-        }
-    }
+    GameDataLoader.readFixedObjects(game.records, region,
+            read(root.resolve(String.format("U7IFIX%02X", regionId))));
         return region;
     }
 
@@ -460,7 +449,7 @@ public class OriginalGameDataTest {
         for (int i = 0; i < entries.size(); i++) {
             GameData.Xform transform = null;
             if (entries.get(i) != null) {
-                transform = new GameData.Xform(i);
+                transform = new GameData.Xform();
                 System.arraycopy(entries.get(i), 0, transform.outputIndices, 0, 256);
             }
             transforms.add(transform);

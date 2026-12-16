@@ -376,6 +376,14 @@ final class NpcSimulation extends Action {
         return s == null || !s.active || s.fleeing || combatAI.fleeing(actor) ? null : s.opponent;
     }
 
+    void interruptCombat(ObjectEntry actor, boolean changedSides) {
+        combat.interrupt(actor);
+        if (changedSides && controls != null) controls.dropOrdersFor(actor);
+        State s = byActor.get(actor);
+        if (s != null && (s.opponent != null || s.walking)) changeOpponent(s, null);
+        activationAt = 0;
+    }
+
     void knockDown(ObjectEntry actor) {
         combat.leave(actor);
         if (controls != null && !usecode.canTakeCombatDamage(actor)) {
@@ -513,6 +521,8 @@ final class NpcSimulation extends Action {
         int oldHour = gameMinutes() / 60;
         double elapsed = Math.min(delta, .25f);
         seconds += elapsed;
+        usecode.effects.update(elapsed);
+        if (avatar != null && usecode.isDead(avatar)) return false;
         combat.update(elapsed);
         if (gameMinutes() / 60 != oldHour) {
             usecode.recoverMana();
@@ -972,8 +982,7 @@ final class NpcSimulation extends Action {
             s.retries = 0;
         }
         s.fleeing = retreat;
-        if (stationary || !retreat && NpcPathfinder.adjacent(world, s.actor, target,
-                ActorMotion.x(s.actor), ActorMotion.y(s.actor), s.actor.tz)) {
+        if (stationary || !retreat && combat.inReach(world, s.actor, target)) {
             s.walking = false;
             s.path = null;
             s.motion.face(tx, ty);

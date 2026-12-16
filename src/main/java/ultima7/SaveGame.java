@@ -42,6 +42,7 @@ final class SaveGame {
         int object, spawnEgg, body;
         Integer alignment, schedule;
         double wakeAt;
+        StatusEffects.Timers effects;
         int[] properties;
     }
 
@@ -209,7 +210,7 @@ final class SaveGame {
             out.write(book.circles);
             out.writeByte(book.bookmark);
         }
-        out.writeLong(state.objectFlags(o));
+        out.writeLong(state.rawFlags(o));
         out.writeByte((o.fixed ? 1 : 0) | (o.flat ? 2 : 0) | (o.hidden ? 4 : 0) | (o.egg != null ? 8 : 0)
                 | (o.defeated ? 16 : 0) | (o.corpse ? 32 : 0));
         if (o.egg != null) {

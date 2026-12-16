@@ -270,7 +270,10 @@ public final class GameData implements Disposable {
         int attackAnimation = 2;
         int attackSound = -1;
         int weaponUse, weaponRange, weaponBonus;
-        int ammo = -1;
+        int ammo = -1, projectile = -1, missileSpeed = 3, rotation;
+        boolean returns, deleteDepleted, noBlocking, explodes;
+        Ammunition ammunition;
+        int weaponPowers;
         boolean lucky, autoHit, noDamage;
         boolean readySpell;
         int weight, volume;
@@ -527,10 +530,6 @@ public final class GameData implements Disposable {
             return (tfa[0] & (1 << 4)) != 0;
         }
 
-        boolean isPoisonous() {
-            return (tfa[1] & (1 << 4)) != 0;
-        }
-
         boolean isField() {
             return (tfa[1] & (1 << 4)) != 0;
         }
@@ -564,11 +563,6 @@ public final class GameData implements Disposable {
             return c == Shapes.building;
         }
 
-        public boolean isUnusable() {
-            int c = getShapeClass();
-            return c == Shapes.unusable;
-        }
-
         public boolean isNpc() {
             int c = getShapeClass();
             return c == Shapes.human || c == Shapes.monster;
@@ -593,27 +587,19 @@ public final class GameData implements Disposable {
         public static final int DAY = 0;
         public static final int DAWN = 1;
         public static final int NIGHT = 2;
-        public static final int INVISIBLE = 3;
         public static final int OVERCAST = 4;
         public static final int FOG = 5;
         public static final int SPELL = 6;
-        public static final int CANDLE = 7;
-        public static final int RED = 8;
         public static final int LIGHTNING = 10;
         public static final int SINGLE_LIGHT = 11;
         public static final int MANY_LIGHTS = 12;
 
-        int num;
-        byte[] data = new byte[768];
-        int[] palette = new int[768];
+        final int[] palette = new int[768];
 
         public Palette(int num, byte[] data) {
             if (data.length != 256 * 3) {
                 throw new IllegalArgumentException("Invalid palette length at index " + num);
             }
-            this.num = num;
-            this.data = data;
-
             for (int i = 0; i < 256; i++) {
                 palette[i * 3] = data[i * 3] << 2;
                 palette[i * 3 + 1] = data[i * 3 + 1] << 2;
@@ -638,12 +624,7 @@ public final class GameData implements Disposable {
 
     public static class Xform {
 
-        int num;
-        byte[] outputIndices = new byte[256];
-
-        public Xform(int num) {
-            this.num = num;
-        }
+        final byte[] outputIndices = new byte[256];
     }
 
     public static final class EggData {
@@ -732,56 +713,6 @@ public final class GameData implements Disposable {
         @Override
         public String toString() {
             return "ObjectEntry{" + "tx=" + tx + ", ty=" + ty + ", tz=" + tz + ", shapeIndex=" + shapeIndex + ", frameIndex=" + frameIndex + ", dependents=" + dependents.size() + " " + frame + '}';
-        }
-
-    }
-
-    public static class ObjectEntries {
-
-        int num;
-        int offset;
-        int len;
-        byte[] data;
-        boolean fixed;
-        ByteBuffer bb;
-        List<ObjectEntry> entries;
-
-        public ObjectEntries(int num, int offset, int len, byte[] data, boolean fixed) {
-            this.num = num;
-            this.offset = offset;
-            this.len = len;
-            this.data = data;
-            this.fixed = fixed;
-            this.bb = ByteBuffer.wrap(data);
-            this.bb.order(ByteOrder.LITTLE_ENDIAN);
-        }
-
-        void decode(List<ShapeRecord> records) {
-            if (this.fixed) {
-                int cnt = len / 4;
-                this.entries = new ArrayList<>();
-                for (int i = 0; i < cnt; i++) {
-                    byte b0 = bb.get();
-                    byte b1 = bb.get();
-                    byte b2 = bb.get();
-                    byte b3 = bb.get();
-
-                    ObjectEntry e = new ObjectEntry();
-                    e.fixed = true;
-                    e.tx = (b0 >> 4) & 0xf;
-                    e.ty = b0 & 0xf;
-                    e.tz = b1 & 0xf;
-                    e.shapeIndex = (b2 & 0xff) + 256 * (b3 & 3);
-                    e.frameIndex = (b3 >> 2) & 0x1f;
-
-                    ShapeRecord rec = records.get(e.shapeIndex);
-
-                    e.frame = rec.frames[e.frameIndex];
-
-                    entries.add(e);
-                }
-            }
-
         }
 
     }

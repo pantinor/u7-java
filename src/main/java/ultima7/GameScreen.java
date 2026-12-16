@@ -14,8 +14,6 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.Vector2;
 import java.io.IOException;
-import java.util.List;
-import java.util.StringJoiner;
 import com.badlogic.gdx.scenes.scene2d.ui.Dialog;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.Actor;
@@ -66,7 +64,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private final Label combatMode = new Label("", Ultima7.SKIN, "section");
     private final Vector3 marker = new Vector3();
     private static final Color WALK_MARKER = new Color(0x39ff14ff);
-    private final GameMusic music;
+
     private final Label[] impacts = new Label[10];
     private final ObjectEntry[] impactTargets = new ObjectEntry[impacts.length];
     private final double[] impactTimes = new double[impacts.length];
@@ -129,7 +127,6 @@ public class GameScreen extends InputAdapter implements Screen {
 
     GameScreen(GameData game, GameMusic music, SaveGame saved, SaveGameDialog.Load loader) {
         this.loader = loader;
-        this.music = music;
         this.game = game;
         collision = new WorldCollision(game.regions, game.records);
         avatar = findAvatar();
@@ -174,7 +171,7 @@ public class GameScreen extends InputAdapter implements Screen {
         clock.setAlignment(com.badlogic.gdx.utils.Align.center);
         clock.setBounds(MAP_SCREEN_X, MAP_SCREEN_Y + MAP_VIEWPORT_DIM + 18, MAP_VIEWPORT_DIM, 46);
         stage.addActor(clock);
-        
+
         for (int i = 0; i < impacts.length; i++) {
             Label label = new Label("", Ultima7.SKIN, "section");
             Label.LabelStyle style = new Label.LabelStyle(label.getStyle());
@@ -185,7 +182,7 @@ public class GameScreen extends InputAdapter implements Screen {
             impacts[i] = label;
             stage.addActor(label);
         }
-        
+
         combatSounds = new CombatSounds(game, Gdx.audio);
         npcSimulation.combat.onSound(id -> combatSounds.play(id, music.effectsVolume()));
         npcSimulation.combat.onImpact(this::showImpact);
@@ -408,7 +405,7 @@ public class GameScreen extends InputAdapter implements Screen {
             partyChoice.centerOn(stage);
         }
         if (stats != null) {
-            stats.centerOn(stage);
+            stats.fit(stage);
         }
         if (goTo != null) {
             goTo.centerOn(stage);
@@ -465,7 +462,7 @@ public class GameScreen extends InputAdapter implements Screen {
             movement.syncFromScript();
             updateMapPixelCoords();
         }
-        // Keep the Avatar's walking tile at the same map position at any window size.
+
         camera.position.set(
                 mapPixelCoords.x + camera.viewportWidth / 2 - POINTER_X,
                 mapPixelCoords.y + camera.viewportHeight / 2 - POINTER_Y,
@@ -487,12 +484,10 @@ public class GameScreen extends InputAdapter implements Screen {
             displayedWeather = weather;
         }
         renderer.setAtmosphere(usecodeWorld.weather, minute, npcSimulation.elapsedSeconds());
-        renderer.selectActors(interfacePaused() || tactics.member == avatar ? null : tactics.member,
-                interfacePaused() ? null : tactics.target);
+        renderer.selectActors(interfacePaused() || tactics.member == avatar ? null : tactics.member, interfacePaused() ? null : tactics.target);
         renderer.render(Gdx.input.isKeyPressed(Keys.TAB) && !worldPaused());
         updateMapHover(Gdx.input.getX(), Gdx.input.getY());
-        conversation.fit(GameFrame.panelBounds(viewport.getWorldWidth(), viewport.getWorldHeight(),
-                MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM));
+        conversation.fit(GameFrame.panelBounds(viewport.getWorldWidth(), viewport.getWorldHeight(), MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM));
 
         batch.setProjectionMatrix(stage.getCamera().combined);
         batch.begin();
@@ -522,11 +517,11 @@ public class GameScreen extends InputAdapter implements Screen {
             return true;
         }
         if (stats != null) {
-            if (keycode == Keys.ESCAPE) {
+            if (keycode != Keys.Z || !statsKeyHeld) {
+                if (keycode == Keys.Z) {
+                    statsKeyHeld = true;
+                }
                 dismissStats();
-            } else if (keycode == Keys.Z && !statsKeyHeld) {
-                statsKeyHeld = true;
-                stats.next();
             }
             return true;
         }
@@ -721,166 +716,14 @@ public class GameScreen extends InputAdapter implements Screen {
         movementCursor.reset();
         useKeyHeld = false;
         lastClickedControl = lastClickedItem = null;
-        stats = new StatsDialog(Ultima7.SKIN, usecodeWorld, this::dismissStats);
+        stats = new StatsDialog(Ultima7.SKIN, usecodeWorld, id -> conversation.portraitTexture(id, 0), this::dismissStats);
         stats.show(stage, null);
-        stats.centerOn(stage);
+        stats.fit(stage);
     }
 
     private void dismissStats() {
         stats.hide(null);
         stats = null;
-    }
-
-    static final class StatsDialog extends Dialog {
-
-        private final UsecodeWorld world;
-        private final List<ObjectEntry> party;
-        private final Label name, page, conditions;
-        private final Label[] values = new Label[10];
-        private int index;
-
-        StatsDialog(Skin skin, UsecodeWorld world, Runnable close) {
-            super("", skin, "dialog");
-            this.world = world;
-            party = world.partyMembers();
-            setName("party-stats");
-            setMovable(false);
-            setModal(true);
-            getTitleTable().setVisible(false);
-            setBackground(skin.newDrawable("white", new Color(0x302e2bff)));
-            pad(22);
-            Table body = getContentTable();
-            name = new Label("", skin, "default-24");
-            name.setName("stats-name");
-            name.setColor(new Color(0xffd679ff));
-            page = new Label("", skin);
-            body.add(name).colspan(3).left();
-            body.add(page).right().row();
-            body.add(new Image(skin.newDrawable("white", new Color(0xa8864aff))))
-                    .colspan(4).growX().height(1).padTop(12).padBottom(12).row();
-            String[] labels = {"Strength", "Dexterity", "Intelligence", "Combat", "Magic",
-                "Health", "Mana", "Experience", "Level", "Training"};
-            for (int row = 0; row < 5; row++) {
-                for (int col = 0; col < 2; col++) {
-                    int i = row + 5 * col;
-                    body.add(new Label(labels[i], skin)).width(112).left().padLeft(col * 32);
-                    values[i] = new Label("", skin, "section");
-                    values[i].setName("stats-" + labels[i]);
-                    body.add(values[i]).width(100).right().padTop(6).padBottom(6);
-                }
-                body.row();
-            }
-            conditions = new Label("", skin);
-            conditions.setName("stats-conditions");
-            conditions.setWrap(true);
-            body.add(conditions).colspan(4).width(456).minHeight(48).padTop(12).left().row();
-            TextButton next = new TextButton("Next (Z)", skin);
-            next.setName("stats-next");
-            next.setDisabled(party.size() == 1);
-            next.addListener(new ChangeListener() {
-                @Override
-                public void changed(ChangeEvent event, Actor actor) {
-                    next();
-                }
-            });
-            TextButton done = new TextButton("Close (Esc)", skin);
-            done.setName("stats-close");
-            done.addListener(new ChangeListener() {
-                @Override
-                public void changed(ChangeEvent event, Actor actor) {
-                    close.run();
-                }
-            });
-            getButtonTable().defaults().size(156, 38).pad(6);
-            getButtonTable().add(next);
-            getButtonTable().add(done);
-            refresh();
-        }
-
-        void centerOn(Stage stage) {
-            setPosition(Math.round((stage.getWidth() - getWidth()) / 2),
-                    Math.round((stage.getHeight() - getHeight()) / 2));
-        }
-
-        void next() {
-            index = (index + 1) % party.size();
-            refresh();
-            pack();
-            if (getStage() != null) {
-                centerOn(getStage());
-            }
-        }
-
-        private void refresh() {
-            ObjectEntry member = party.get(index);
-            name.setText(index == 0 ? "Avatar" : UsecodeWorld.name(member));
-            page.setText((index + 1) + " / " + party.size());
-            int[] p = world.actorProperties(member);
-            long flags = world.objectFlags(member);
-            boolean asleep = (flags & 1L << 1) != 0, charmed = (flags & 1L << 2) != 0;
-            boolean cursed = (flags & 1L << 3) != 0, paralyzed = (flags & 1L << 7) != 0;
-            boolean dead = world.isDead(member);
-
-            int[] attributes = {p[0], p[1], p[2], p[4]};
-            for (int i = 0; i < attributes.length; i++) {
-                int value = attributes[i];
-                if ((i != 0 && dead) || ((i == 1 || i == 3) && (asleep || paralyzed || p[3] <= 0))) {
-                    value = i == 1 ? 0 : 1;
-                } else {
-                    if (i != 0 && (charmed || asleep)) {
-                        value--;
-                    }
-                    if ((flags & 1L << 12) != 0) {
-                        value += Math.min(value, 15);
-                    }
-                    if (cursed) {
-                        value -= 3;
-                    }
-                }
-                values[i].setText(Integer.toString(value));
-            }
-            values[4].setText(Integer.toString(p[6]));
-            values[5].setText(p[3] + " / " + p[0]);
-            values[5].setColor(p[3] * 3 <= p[0] ? new Color(0xff867aff) : new Color(0xa9e7acff));
-            values[6].setText(p[5] + " / " + p[6]);
-            values[7].setText(Integer.toString(p[8]));
-            values[8].setText(Integer.toString(Progression.level(p[8])));
-            values[9].setText(Integer.toString(p[7]));
-            StringJoiner status = new StringJoiner(", ");
-            if (dead) {
-                status.add("Dead");
-            } else if (p[3] <= 0) {
-                status.add("Unconscious");
-            }
-            if (asleep) {
-                status.add("Asleep");
-            }
-            if ((flags & 1L << 8) != 0) {
-                status.add("Poisoned");
-            }
-            if (charmed) {
-                status.add("Charmed");
-            }
-            if (p[9] <= 9) {
-                status.add(UsecodeWorld.hunger(p[9]));
-            }
-            if ((flags & 1L << 9) != 0) {
-                status.add("Protected");
-            }
-            if (cursed) {
-                status.add("Cursed");
-            }
-            if (paralyzed) {
-                status.add("Paralyzed");
-            }
-            if ((flags & 1L) != 0) {
-                status.add("Invisible");
-            }
-            if ((flags & 1L << 12) != 0) {
-                status.add("Might");
-            }
-            conditions.setText("Food " + p[9] + " / 31     " + (status.length() == 0 ? "No active conditions" : status.toString()));
-        }
     }
 
     private void openGoTo() {
@@ -1585,6 +1428,29 @@ public class GameScreen extends InputAdapter implements Screen {
         }
     }
 
+    private void drawProjectiles() {
+        float tile = TILE_DIM * unitScale;
+        for (Projectile p : npcSimulation.combat.projectiles) {
+            float x = POINTER_X - mapPixelCoords.x + (p.x + .5f - p.z / 2) * tile;
+            float y = POINTER_Y - mapPixelCoords.y + (MAP_TILE_HEIGHT - p.y - .5f + p.z / 2) * tile;
+            int sprite = p.shot.sprite;
+            GameData.ShapeRecord shape = sprite >= 0 && sprite < game.records.size() ? game.records.get(sprite) : null;
+            GameData.Frame f = shape != null && shape.frames != null && shape.frames.length >= 24
+                    ? shape.frames[p.frame()] : null;
+            float w = f == null ? 5 : f.width * unitScale, h = f == null ? 5 : f.height * unitScale;
+            float left = x - w / 2, bottom = y - h / 2;
+            if (left < MAP_SCREEN_X || bottom < MAP_SCREEN_Y || left + w > MAP_SCREEN_X + MAP_VIEWPORT_DIM
+                    || bottom + h > MAP_SCREEN_Y + MAP_VIEWPORT_DIM) continue;
+            if (f != null && f.texture != null) {
+                batch.draw(f.texture, left, bottom, w, h);
+            } else {
+                batch.setColor(Color.GOLD);
+                batch.draw(game.whitePixel(), x - 2, y - 2, 5, 5);
+                batch.setColor(Color.WHITE);
+            }
+        }
+    }
+
     private void drawCombat() {
         float saved = batch.getPackedColor();
         drawImpacts();
@@ -1602,6 +1468,7 @@ public class GameScreen extends InputAdapter implements Screen {
         if (dead || interfacePaused()) {
             return;
         }
+        drawProjectiles();
         for (CombatControls.Order order : tactics.orders()) {
             if (order.magic != null) {
                 continue;

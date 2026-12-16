@@ -20,6 +20,7 @@ final class UsecodeWorld implements Usecode.World {
     private final Map<ObjectEntry, Integer> alignments = new IdentityHashMap<>();
     private final Map<Integer, Long> timers = new HashMap<>();
     private final Random random = new Random();
+    final StatusEffects effects = new StatusEffects(this, random);
     private final long started = System.currentTimeMillis();
     private final List<ObjectEntry> objects = new ArrayList<>();
     private final ObjectEntry avatar;
@@ -128,6 +129,22 @@ final class UsecodeWorld implements Usecode.World {
             return "Hungry";
         }
         return "Fed";
+    }
+
+    boolean magebane(ObjectEntry target) {
+        int[] stats = properties.get(target);
+        boolean drained = stats[5] > 0;
+        stats[5] = 0;
+        // Exult's is_spell is bit 0 of READY.DAT, independent of spellbook contents.
+        for (ObjectEntry item : inventory.find(List.of(target), -1, -1, -1)) {
+            GameData.ShapeRecord shape = inventory.record(item);
+            if (shape != null && shape.readySpell) {
+                remove(item);
+                writeFlag(target, 31, true);
+                drained = true;
+            }
+        }
+        return drained;
     }
 
     void spendMana(ObjectEntry caster, int cost) {
@@ -298,6 +315,7 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     void remove(ObjectEntry object) {
+        effects.clear(object);
         if (object.npc != null && object.npc.spawnEgg != null) {
             if (simulation != null) {
                 simulation.unregisterCreature(object);
@@ -369,6 +387,9 @@ final class UsecodeWorld implements Usecode.World {
         }
         avatar = actors.get(0);
         this.inventory = inventory == null ? new Inventory(records, avatar) : inventory;
+        for (ObjectEntry actor : actors.values()) {
+            effects.initialize(actor, rawFlags(actor));
+        }
     }
 
     ObjectEntry actor(Object ref) {
@@ -405,10 +426,8 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     int combatAlignment(ObjectEntry actor) {
-        if (actor == avatar || isParty(actor)) {
-            return CombatAI.GOOD;
-        }
-        return alignment(actor);
+        if (actor == avatar) return CombatAI.GOOD;
+        return effects.alignment(actor, isParty(actor) ? CombatAI.GOOD : alignment(actor));
     }
 
     int[] actorProperties(ObjectEntry actor) {
@@ -416,7 +435,11 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     CombatResolver.Stats combatStats(ObjectEntry actor) {
-        return new CombatResolver.Stats(this, inventory, actor);
+        return combatStats(actor, 1);
+    }
+
+    CombatResolver.Stats combatStats(ObjectEntry actor, int distance) {
+        return new CombatResolver.Stats(this, inventory, actor, distance);
     }
 
     boolean hasCombatant(ObjectEntry actor) {
@@ -439,6 +462,15 @@ final class UsecodeWorld implements Usecode.World {
 
     boolean canTakeCombatDamage(ObjectEntry target) {
         return hasCombatant(target) && (health(target) > 0 || target.npc.spawnEgg != null && target != avatar && !isParty(target));
+    }
+
+    void poisonPulse(ObjectEntry actor, int damage) {
+        CombatResolver.Stats stats = combatStats(actor);
+        // Poison and lightning share damage type 3. Poison bypasses armor.
+        if ((stats.immunity & 8) != 0) return;
+        boolean notify = actor == avatar || isParty(actor);
+        int lost = applyCombatDamage(actor, (stats.vulnerability & 8) != 0 ? damage * 2 : damage);
+        if (notify && lost > 0) progress.accept(name(actor) + "  Poison -" + lost);
     }
 
     int applyCombatDamage(ObjectEntry target, int damage) {
@@ -482,6 +514,7 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     private void leaveBody(ObjectEntry actor) {
+        effects.clear(actor);
         actor.defeated = true;
         actor.hidden = true;
         ObjectEntry body = Corpses.forActor(inventory, actor, actor == avatar || isParty(actor));
@@ -875,7 +908,7 @@ final class UsecodeWorld implements Usecode.World {
                 }
                 return bool(object != null);
             case 0x88:
-                return object == null ? 0 : bool((flags.getOrDefault(object, 0L) & 1L << value) != 0);
+                return object == null ? 0 : bool((objectFlags(object) & 1L << value) != 0);
             case 0x89:
             case 0x8a:
                 if (object != null) {
@@ -890,6 +923,22 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     void setFlag(ObjectEntry object, int bit, boolean on) {
+        setFlag(object, bit, on, CombatAI.GOOD);
+    }
+
+    void setFlag(ObjectEntry object, int bit, boolean on, int allegiance) {
+        if (object.npc != null) {
+            if (on) {
+                GameData.ShapeRecord shape = inventory.record(object);
+                if (shape != null && shape.monster != null
+                        && CombatResolver.Effect.immune(shape.monster.powerImmunity, bit)) return;
+            }
+            effects.change(object, bit, on, allegiance);
+            if (simulation != null && !isDead(object)
+                    && (bit == StatusEffects.CHARM || on && (bit == 1 || bit == StatusEffects.PARALYSIS))) {
+                simulation.interruptCombat(object, bit == StatusEffects.CHARM);
+            }
+        }
         writeFlag(object, bit, on);
         if (bit == 1 && object.npc != null && simulation != null) {
             simulation.timedSleep(object, on);
@@ -994,6 +1043,20 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     long objectFlags(ObjectEntry object) {
+        long value = rawFlags(object);
+        if (object.npc != null) {
+            for (ObjectEntry item : object.contents) {
+                if (item.owner == object && item.frameIndex == 0 && (item.inventorySlot == Equipment.Slot.FINGER.id
+                        || item.inventorySlot == Equipment.Slot.OTHER_FINGER.id)) {
+                    if (item.shapeIndex == 296) value |= 1L << StatusEffects.INVISIBLE;
+                    if (item.shapeIndex == 297) value |= 1L << StatusEffects.PROTECTION;
+                }
+            }
+        }
+        return value;
+    }
+
+    long rawFlags(ObjectEntry object) {
         return flags.getOrDefault(object, 0L);
     }
 
@@ -1011,6 +1074,7 @@ final class UsecodeWorld implements Usecode.World {
                 saved.body = SaveGame.id(actor.body, visited);
             }
             saved.properties = properties.get(actor).clone();
+            saved.effects = effects.snapshot(actor);
             saved.alignment = alignments.get(actor);
             saved.schedule = schedules.get(actor);
             if (simulation != null) {
@@ -1036,6 +1100,7 @@ final class UsecodeWorld implements Usecode.World {
             int[] stats = saved.properties.clone();
             stats[5] = Math.max(0, Math.min(stats[5], stats[6]));
             properties.put(actor, stats);
+            effects.restore(actor, saved.effects);
             if (saved.alignment != null) {
                 alignments.put(actor, saved.alignment);
             }

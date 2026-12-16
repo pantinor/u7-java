@@ -56,6 +56,43 @@ public class MonsterSpawnerTest {
         }
     }
 
+    @Test public void nightEncounterCanActivateWhileAlreadyInsideCache() throws Exception {
+        try (Fixture f = new Fixture(20, 20, 15, NpcSimulationTest.timetable(new int[0][]))) {
+            ObjectEntry source = egg(f, 1 | 0x80, 11);
+            setup(f, MonsterData.WALK);
+            f.run(.2);
+            assertEquals(f.world.actors().size(), 2);
+            f.sim.setGameMinutes(21 * 60);
+            assertTrue(new ActorMotion(f.data.collision, f.avatar).move(9, 8, 0));
+            f.run(.2);
+            assertSame(f.world.actor(-MonsterSpawner.FIRST_ID).npc.spawnEgg, source);
+        }
+    }
+
+    @Test public void failedOneShotRollIsCachedButNotSpent() throws Exception {
+        try (Fixture f = new Fixture(20, 20, 15, NpcSimulationTest.timetable(new int[0][]))) {
+            ObjectEntry source = egg(f, 1 | EggActivation.ONCE, 11);
+            source.egg = new EggData(source.egg.typeWord, 45, source.egg.data1, source.egg.data2);
+            UsecodeScheduler scripts = setup(f, MonsterData.WALK);
+            var eggs = new EggActivation(f.data.collision, scripts, f.world.encounters(f.data.collision),
+                    new java.util.Random() {
+                        int attempts;
+                        @Override public int nextInt(int bound) { return attempts++ == 0 ? 45 : 44; }
+                    });
+            ActorMotion traveler = new ActorMotion(f.data.collision, f.avatar);
+            for (int x : new int[]{8, 9, 45, 8, 48}) {
+                assertTrue(traveler.move(x, 8, 0));
+                eggs.update(f.avatar, true, 12, false);
+                assertEquals(f.world.actors().size(), 2);
+                assertEquals(source.egg.typeWord & EggActivation.HATCHED, 0);
+            }
+            assertTrue(traveler.move(8, 8, 0));
+            eggs.update(f.avatar, true, 12, false);
+            assertEquals(f.world.actors().size(), 3);
+            assertTrue((source.egg.typeWord & EggActivation.HATCHED) != 0);
+        }
+    }
+
     @Test public void oneShotSurvivorPersistsUntilKilled() throws Exception {
         try (Fixture f = new Fixture(20, 20, 15, NpcSimulationTest.timetable(new int[0][]))) {
             ObjectEntry egg = egg(f, 1 | EggActivation.ONCE, NpcSimulation.SLEEP);

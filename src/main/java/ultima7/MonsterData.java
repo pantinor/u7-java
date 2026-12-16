@@ -14,7 +14,7 @@ final class MonsterData {
     final int strength, dexterity, intelligence, combat, alignment, movement;
     final int armor, damage, vulnerable, immune, attackSound;
     final boolean cannotDie;
-    final int traitScore;
+    final int traitScore, powerImmunity;
     private int equipment;
     private byte[] loot;
 
@@ -30,6 +30,10 @@ final class MonsterData {
         movement = data[p + 9] & 255;
 
         int traits = data[p + 6] & 15;
+        // Map the low stat bits to WEAPONS.DAT powers. Power-safe excludes poison.
+        powerImmunity = (data[p + 2] & 3) | ((data[p + 3] & 1) << 2)
+                | ((data[p + 3] & 2) << 3) | ((data[p + 4] & 1) << 3)
+                | ((traits & 4) != 0 ? 0x17 : 0);
         traitScore = Integer.bitCount(data[p + 2] & 3) + Integer.bitCount(data[p + 3] & 3)
                 + Integer.bitCount(data[p + 4] & 3) + ((traits & 8) != 0 ? 1 : 0)
                 + ((traits & 4) != 0 ? 8 : 0) + ((traits & 1) != 0 ? 2 : 0)
@@ -48,7 +52,7 @@ final class MonsterData {
         alignment = armor = damage = vulnerable = immune = 0;
         cannotDie = false;
         movement = WALK;
-        traitScore = 0;
+        traitScore = powerImmunity = 0;
         attackSound = -1;
     }
 

@@ -941,8 +941,6 @@ class EnvelopeGenerator {
 
     protected OPL3 opl3;
 
-    final static double[] INFINITY = null;
-
     enum Stage {
         ATTACK, DECAY, SUSTAIN, RELEASE, OFF
     }

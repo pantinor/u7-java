@@ -46,7 +46,9 @@ final class CombatAI {
         for (State s : states) {
             if (s.active && world.hasCombatant(s.actor) && world.combatAlignment(s.actor) != NEUTRAL) {
                 nearby.add(s.actor);
-                if (s.type == NpcSimulation.COMBAT || s.type == 29 || s.actor.npc.spawnEgg != null && (s.type == NpcSimulation.LOITER || s.type == 12)) {
+                if ((world.objectFlags(s.actor) & (1L << StatusEffects.CHARM)) != 0
+                        || s.type == NpcSimulation.COMBAT || s.type == 29
+                        || s.actor.npc.spawnEgg != null && (s.type == NpcSimulation.LOITER || s.type == 12)) {
                     seekers.add(s.actor);
                 }
             }
@@ -107,7 +109,7 @@ final class CombatAI {
                 || s.type == NpcSimulation.WAIT) {
             return null;
         }
-        boolean party = world.isParty(actor);
+        boolean party = world.isParty(actor) && world.combatAlignment(actor) == GOOD;
         if (party && (s.type != NpcSimulation.FOLLOW || distance(actor, avatar) > PARTY_LEASH)) {
             return null;
         }

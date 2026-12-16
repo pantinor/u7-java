@@ -21,7 +21,7 @@ final class ClothMapView extends Group implements com.badlogic.gdx.utils.Disposa
     private final Texture texture;
     private final Image backdrop, picture;
     private final int imageWidth, imageHeight;
-    final boolean hasMarker;
+
     final int markerX, markerY;
 
     ClothMapView(Path sprites, Skin skin, Palette palette, int tileX, int tileY, boolean showLocation) throws IOException {
@@ -38,7 +38,7 @@ final class ClothMapView extends Group implements com.badlogic.gdx.utils.Disposa
         Frame frame = map.frames[0];
         imageWidth = frame.width;
         imageHeight = frame.height;
-        hasMarker = showLocation;
+
         markerX = (int) Math.round(WorldMapProjection.mapX(tileX));
         markerY = (int) Math.round(WorldMapProjection.mapY(tileY));
         try {

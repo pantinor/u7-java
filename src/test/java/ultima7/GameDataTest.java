@@ -81,6 +81,7 @@ public class GameDataTest {
                 checkWolfEncounter(game);
                 checkDebrisMove(game);
                 checkTeleportEggs(game);
+                checkTrollEncounter(game);
                 Chunk last = game.regions[11][11].chunks[15][15];
                 ByteBuffer map = ByteBuffer.wrap(java.nio.file.Files.readAllBytes(root.resolve("U7MAP")))
                         .order(ByteOrder.LITTLE_ENDIAN);
@@ -272,23 +273,62 @@ public class GameDataTest {
             f.world.setFlag(f.npc, 1, true);
             f.world.setFlag(f.npc, 3, true);
             f.world.setFlag(f.npc, 8, true);
-            var stats = new GameScreen.StatsDialog(skin, f.world, () -> {});
+            Runnable close = mock(Runnable.class);
+            var stats = new StatsDialog(skin, f.world, id -> null, close);
             stats.show(stage, null);
-            stats.centerOn(stage);
-            assertEquals(stats.<Label>findActor("stats-name").getText().toString(), "Avatar");
-            assertEquals(stats.<Label>findActor("stats-Health").getText().toString(), "12 / 18");
-            click(stats.findActor("stats-next"));
-            assertEquals(stats.<Label>findActor("stats-name").getText().toString(), "Test");
-            assertEquals(stats.<Label>findActor("stats-Health").getText().toString(), "18 / 18");
-            assertEquals(stats.<Label>findActor("stats-Strength").getText().toString(), "15");
-            assertEquals(stats.<Label>findActor("stats-Combat").getText().toString(), "1");
-            assertEquals(stats.<Label>findActor("stats-Experience").getText().toString(), "100");
-            assertEquals(stats.<Label>findActor("stats-Level").getText().toString(), "2");
-            assertEquals(stats.<Label>findActor("stats-Training").getText().toString(), "3");
-            assertTrue(stats.<Label>findActor("stats-conditions").getText().toString().contains("Poisoned"));
-            f.world.intrinsic(0x21, new Object[]{f.avatar, 3, 4}, f.avatar);
-            stats.next();
-            assertEquals(stats.<Label>findActor("stats-Health").getText().toString(), "16 / 18");
+            stats.fit(stage);
+            assertEquals(stats.getWidth(), stage.getWidth());
+            assertEquals(stats.getHeight(), stage.getHeight());
+            assertNull(stats.findActor("stats-next"));
+            assertNull(stats.findActor("stats-close"));
+            Label avatar = stats.findActor("stats-name-0");
+            Label companion = stats.findActor("stats-name-1");
+            assertEquals(avatar.getText().toString(), "Avatar");
+            assertEquals(companion.getText().toString(), "Test");
+            assertTrue(avatar.localToStageCoordinates(new Vector2()).x < companion.localToStageCoordinates(new Vector2()).x);
+            Label hp = stats.findActor("stats-Health-0");
+            Label otherHp = stats.findActor("stats-Health-1");
+            assertEquals(hp.getText().toString(), "12 / 18");
+            assertEquals(otherHp.getText().toString(), "18 / 18");
+            assertEquals(hp.getY(), otherHp.getY());
+            assertTrue(hp.getWidth() <= 150 && otherHp.getWidth() <= 150);
+            assertEquals(otherHp.getX() - hp.getRight(), 2f);
+            assertEquals(stats.<Label>findActor("stats-Strength-1").getText().toString(), "15");
+            assertEquals(stats.<Label>findActor("stats-Combat-1").getText().toString(), "1");
+            assertEquals(stats.<Label>findActor("stats-Experience-1").getText().toString(), "100 / 200");
+            assertEquals(stats.<com.badlogic.gdx.scenes.scene2d.ui.ProgressBar>findActor("stats-xp-1").getPercent(), 0f);
+            assertEquals(stats.<Label>findActor("stats-Level-1").getText().toString(), "2");
+            assertEquals(stats.<Label>findActor("stats-Training Points-1").getText().toString(), "3");
+            assertTrue(stats.<Label>findActor("stats-Conditions-1").getText().toString().contains("Poisoned"));
+            click(otherHp);
+            verify(close).run();
+            stats.hide(null);
+
+            for (int i = 2; i < 8; i++) f.person(i, 10 + i, 10, 15);
+            var world = new UsecodeWorld(f.data.regions, f.data.records);
+            for (int i = 1; i < 8; i++) world.intrinsic(0x1e, new Object[]{-i}, f.avatar);
+            world.intrinsic(0x21, new Object[]{f.avatar, 8, 1160}, f.avatar);
+            world.intrinsic(0x21, new Object[]{-7, 8, 2000000}, f.avatar);
+            stats = new StatsDialog(skin, world, id -> null, close);
+            stats.show(stage, null);
+            assertEquals(stats.<Label>findActor("stats-Experience-0").getText().toString(), "580 / 800");
+            assertEquals(stats.<com.badlogic.gdx.scenes.scene2d.ui.ProgressBar>findActor("stats-xp-0").getPercent(), .45f, .001f);
+            assertEquals(stats.<com.badlogic.gdx.scenes.scene2d.ui.ProgressBar>findActor("stats-xp-7").getPercent(), 1f);
+            for (int width : new int[]{1024, 1456}) {
+                stage.getViewport().update(width, width == 1024 ? 768 : 912, true);
+                stats.fit(stage);
+                var grid = stats.<com.badlogic.gdx.scenes.scene2d.ui.ScrollPane>findActor("stats-grid");
+                assertEquals(grid.getMaxX(), 0f, "Party should fit at " + width);
+                assertEquals(grid.getMaxY(), 0f);
+                for (int i = 0; i < 8; i++) {
+                    assertTrue(stats.findActor("stats-xp-" + i).getWidth() >= 80);
+                    assertTrue(stats.findActor("stats-Health-" + i).getWidth() <= 150);
+                }
+                Label last = stats.findActor("stats-Conditions-7");
+                Vector2 bottom = last.localToStageCoordinates(new Vector2());
+                assertTrue(bottom.y >= 0 && bottom.y < 60, "Bottom row at " + bottom);
+                assertTrue(bottom.x + last.getWidth() <= width);
+            }
             stats.hide(null);
         }
     }
@@ -446,6 +486,51 @@ public class GameDataTest {
         assertEquals(debris.tz, 0);
     }
 
+    private void checkTrollEncounter(GameData game) throws Exception {
+        WorldCollision map = new WorldCollision(game.regions, game.records);
+        UsecodeWorld world = new UsecodeWorld(game.regions, game.records);
+        UsecodeScheduler scripts = new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")),
+                game.flags, world, map, (actor, session) -> fail("Unexpected dialogue"), line -> fail(line));
+        ObjectEntry egg = map.chunkAt(449 / 16, 827 / 16).objects.stream()
+                .filter(o -> o.egg != null && o.egg.type() == 1 && ActorMotion.x(o) == 449 && ActorMotion.y(o) == 827)
+                .findFirst().orElseThrow();
+        assertEquals(egg.egg.typeWord, 1);
+        assertEquals(egg.egg.probability, 45);
+        assertEquals(egg.egg.data2 & 1023, 533);
+        assertEquals((egg.egg.data1 & 255) >> 2, 3);
+
+        // 30 N, 48 W. Force rolls 46 and 45 without altering the encounter data.
+        ObjectEntry avatar = world.actor(-356);
+        ActorMotion traveler = new ActorMotion(map, avatar);
+        int[] roll = {46};
+        EggActivation eggs = new EggActivation(map, scripts, world.encounters(map), new java.util.Random() {
+            @Override public int nextInt(int bound) {
+                assertEquals(bound, 100);
+                return roll[0] - 1;
+            }
+        });
+        assertTrue(traveler.move(453, 834, 0));
+        eggs.update(avatar, true, 12, false);
+        assertTrue((egg.egg.typeWord & EggActivation.HATCHED) != 0);
+        assertFalse(world.actors().stream().anyMatch(o -> o.npc.spawnEgg == egg));
+        roll[0] = 45;
+        // Outside the activation square but still inside the chunk cache.
+        assertTrue(traveler.move(495, 834, 0));
+        eggs.update(avatar, true, 12, false);
+        assertTrue(traveler.move(453, 834, 0));
+        eggs.update(avatar, true, 12, false);
+        assertFalse(world.actors().stream().anyMatch(o -> o.npc.spawnEgg == egg));
+        // Chunk 31 is the first eastern chunk outside the cache of chunk 28.
+        assertTrue(traveler.move(496, 834, 0));
+        eggs.update(avatar, true, 12, false);
+        assertEquals(egg.egg.typeWord, 1);
+        assertTrue(traveler.move(453, 834, 0));
+        eggs.update(avatar, true, 12, false);
+        long trolls = world.actors().stream().filter(o -> o.npc.spawnEgg == egg && o.shapeIndex == 533
+                && o.currentChunk != null && !o.hidden).count();
+        assertTrue(trolls >= 1 && trolls <= 3, "Expected one to three visible trolls, got " + trolls);
+    }
+
     private void checkWolfEncounter(GameData game) throws Exception {
         WorldCollision map = new WorldCollision(game.regions, game.records);
         UsecodeWorld world = new UsecodeWorld(game.regions, game.records);
@@ -493,6 +578,9 @@ public class GameDataTest {
         assertTrue(world.asleep(wolf));
         Path file = java.nio.file.Files.createTempFile("wolf-encounter", ".u7save");
         try {
+            world.setFlag(fighter, StatusEffects.CURSE, true);
+            world.setFlag(fighter, StatusEffects.POISON, true);
+            world.effects.update(1.25);
             SaveGame.capture(game, world, sim, scripts, "Wolves", null).write(file);
             SaveGame loaded = SaveGame.read(file);
             GameData copy = GameDataLoader.savedGame(game.staticDir, loaded);
@@ -503,6 +591,9 @@ public class GameDataTest {
                 UsecodeScheduler resumed = new UsecodeScheduler(code, copy.flags, next, terrain,
                         (actor, session) -> fail("Unexpected dialogue"), line -> fail(line));
                 loaded.restore(next, clock, resumed);
+                StatusEffects.Timers timers = next.effects.snapshot(next.actor(-356));
+                assertEquals(timers.remaining, world.effects.snapshot(fighter).remaining);
+                assertEquals(timers.poisonIn, 3.75, .001);
                 assertEquals(next.actorProperties(next.actor(-356))[8], rewarded[8]);
                 assertEquals(next.actorProperties(next.actor(-356))[7], rewarded[7]);
                 ObjectEntry restored = next.actor(-wolf.npc.id);
@@ -836,6 +927,12 @@ public class GameDataTest {
                 ConversationPanel panel = new ConversationPanel(game.dayPalette(), skin, stage, game.staticDir, scripts, world);
                 try {
                     stage.addActor(panel);
+                    var sheet = new StatsDialog(skin, world, id -> panel.portraitTexture(id, 0), () -> {});
+                    sheet.show(stage, null);
+                    sheet.fit(stage);
+                    assertNotNull(sheet.<com.badlogic.gdx.scenes.scene2d.ui.Image>findActor("stats-portrait-0").getDrawable());
+                    assertNotNull(panel.portraitTexture(1, 0));
+                    sheet.hide(null);
                     scripts.say(companion, "First");
                     ObjectEntry petre = world.actors().stream().filter(a -> "Petre".equals(UsecodeWorld.name(a)))
                             .findFirst().orElseThrow();

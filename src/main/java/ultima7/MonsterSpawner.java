@@ -52,6 +52,10 @@ final class MonsterSpawner {
         return npc;
     }
 
+    boolean attempted(ObjectEntry egg) {
+        return encounters.containsKey(egg);
+    }
+
     boolean hatch(ObjectEntry egg, boolean success) {
         List<ObjectEntry> group = encounters.computeIfAbsent(egg, k -> new ArrayList<>());
         if (!success || !group.isEmpty()) {
@@ -125,7 +129,7 @@ final class MonsterSpawner {
         while (it.hasNext()) {
             var encounter = it.next();
             ObjectEntry egg = encounter.getKey();
-            if (near(avatar, egg)) {
+            if (Math.abs(x(avatar) / 16 - x(egg) / 16) <= 2 && Math.abs(y(avatar) / 16 - y(egg) / 16) <= 2) {
                 continue;
             }
             List<ObjectEntry> group = encounter.getValue();

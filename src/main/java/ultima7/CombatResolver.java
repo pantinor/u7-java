@@ -16,11 +16,14 @@ final class CombatResolver {
     static final class Stats {
 
         final int strength, dexterity, intelligence, combat, defense, armor, immunity, vulnerability;
-        final int points, type;
+        final int points, type, powers, powerImmunity, health;
+        final RangedAttack shot;
+        final int reach;
+        final boolean protectedActor, human;
         final int animation, attackSound, hitSound;
         final boolean lucky, autoHit, canAct;
 
-        Stats(UsecodeWorld world, Inventory inventory, ObjectEntry actor) {
+        Stats(UsecodeWorld world, Inventory inventory, ObjectEntry actor, int distance) {
             int[] p = world.actorProperties(actor);
             long flags = world.objectFlags(actor);
             boolean charmed = (flags & (1L << 2)) != 0;
@@ -34,10 +37,15 @@ final class CombatResolver {
 
             ShapeRecord body = inventory.record(actor);
             MonsterData monster = body == null ? null : body.monster;
+            health = p[3];
+            human = body != null && body.getShapeClass() == Shapes.human;
+            protectedActor = (flags & (1L << StatusEffects.PROTECTION)) != 0;
+            powerImmunity = monster == null ? 0 : monster.powerImmunity;
             int protection = monster == null ? 0 : monster.armor;
             int immune = monster == null ? 0 : monster.cannotDie ? -1 : monster.immune;
             vulnerability = monster == null ? 0 : monster.vulnerable;
             ShapeRecord attack = null;
+            ObjectEntry hand = null;
 
             for (ObjectEntry item : actor.contents) {
                 if (item.owner != actor || Equipment.Slot.of(item.inventorySlot) == null) {
@@ -51,6 +59,7 @@ final class CombatResolver {
                 immune |= info.armorImmunity;
                 if (item.inventorySlot == Equipment.Slot.HAND.id && info.damage >= 0) {
                     attack = info;
+                    hand = item;
                 }
             }
             armor = protection;
@@ -59,15 +68,25 @@ final class CombatResolver {
             if (attack == null && spawned && body != null && body.damage >= 0) {
                 attack = body;
             }
+            shot = RangedAttack.select(inventory, actor, hand, attack, strength, combat, distance);
+            if (attack != null && attack.weaponUse == 3 && shot == null) {
+                // Out of ammunition. Close for an unarmed attack.
+                attack = null;
+            }
+            reach = shot != null ? shot.range : attack == null ? 1 : Math.max(1, attack.weaponRange);
+            Ammunition ammo = shot == null ? null : shot.ammo;
             int natural = spawned && monster != null ? monster.damage : 1;
             animation = attack == null ? 2 : attack.attackAnimation + (attack.readyType == 18 ? 4 : 0);
             attackSound = attack != null && attack.attackSound >= 0 ? attack.attackSound
                     : monster != null && monster.attackSound >= 0 ? monster.attackSound : CombatSounds.SWING;
             hitSound = attack != null && attack.num == 604 ? CombatSounds.SPECIAL_HIT : CombatSounds.HIT;
-            points = attack == null ? natural : attack.noDamage ? 0 : attack.damage;
-            type = attack == null ? 0 : attack.damageType;
+            powers = (attack == null ? 0 : attack.weaponPowers) | (ammo == null ? 0 : ammo.powers);
+            points = attack == null ? natural : attack.noDamage || (powers & 128) != 0
+                    ? 0 : attack.damage + (ammo == null ? 0 : ammo.damage);
+            type = ammo != null && ammo.type != 0 ? ammo.type : attack == null ? 0 : attack.damageType;
             lucky = attack != null && attack.lucky;
-            autoHit = attack != null && attack.autoHit;
+            // Explosions affect every combatant inside the blast, even on a missed shot.
+            autoHit = attack != null && attack.autoHit || ammo != null && ammo.autoHit || shot != null && shot.explosive;
         }
 
         private static int modified(int value, long flags) {
@@ -116,13 +135,51 @@ final class CombatResolver {
     }
 
     enum Effect {
-        POISON, PARALYSIS, CURSE, CHARM, SLEEP
+        POISON(8, StatusEffects.POISON, "Poisoned"),
+        CURSE(4, StatusEffects.CURSE, "Cursed"),
+        CHARM(2, StatusEffects.CHARM, "Charmed"),
+        SLEEP(1, 1, "Asleep"),
+        PARALYSIS(16, StatusEffects.PARALYSIS, "Paralyzed");
+
+        final int mask, flag;
+        final String label;
+
+        static boolean immune(int immunities, int flag) {
+            for (Effect effect : values()) {
+                if (effect.flag == flag) return (immunities & effect.mask) != 0;
+            }
+            return false;
+        }
+
+        Effect(int mask, int flag, String label) {
+            this.mask = mask;
+            this.flag = flag;
+            this.label = label;
+        }
     }
 
     boolean effectSucceeds(Effect effect, Stats attacker, Stats defender) {
         int resistance = effect == Effect.POISON || effect == Effect.PARALYSIS
                 ? defender.strength : defender.intelligence;
-        return wins(random.nextInt(30), attacker.intelligence, resistance);
+        return !defender.protectedActor && (defender.powerImmunity & effect.mask) == 0
+                && wins(random.nextInt(30), attacker.points > 0 ? 16 : attacker.intelligence, resistance);
+    }
+
+    String applyPowers(UsecodeWorld world, ObjectEntry actor, ObjectEntry target,
+            Stats a, Stats d, int damage) {
+        if ((a.powers & 63) == 0 || d.protectedActor || damage == 0 && a.points > 0
+                || world.isDead(target) || world.health(target) <= 0) return "";
+        java.util.StringJoiner applied = new java.util.StringJoiner(", ");
+        for (Effect effect : Effect.values()) {
+            if ((a.powers & effect.mask) != 0 && effectSucceeds(effect, a, d)) {
+                world.setFlag(target, effect.flag, true, world.combatAlignment(actor));
+                applied.add(effect.label);
+            }
+        }
+        if ((a.powers & 32) != 0 && world.magebane(target)) {
+            applied.add("Magebane");
+        }
+        return applied.toString();
     }
 
     private int die(int sides) {
@@ -133,12 +190,18 @@ final class CombatResolver {
         if (!a.canAct) {
             throw new IllegalStateException("Actor cannot act");
         }
-        int attack = a.combat + (a.lucky ? 3 : 0);
+        int attack = a.combat + (a.lucky ? 3 : 0) + (a.shot == null ? 0 : a.shot.bonus);
         int roll = a.autoHit ? -1 : random.nextInt(30);
-        if ((!a.autoHit && !wins(roll, attack, d.defense)) || a.points == 0) {
+        if (!a.autoHit && !wins(roll, attack, d.defense)) {
             return new Result(attack, d.defense, roll, 0, 0, 0, 0);
         }
 
+        // Original BG drain (combwpn.cpp) targets human shapes only.
+        if (a.points == 0) {
+            int drain = (a.powers & 64) != 0 && d.human && !d.protectedActor && d.health > 0
+                    ? random.nextInt(d.health + 1) : 0;
+            return new Result(attack, d.defense, roll, 0, 0, 0, drain);
+        }
         boolean fixed = a.points >= 127;
         int strength = fixed || a.type == LIGHTNING ? 0 : die(a.strength / 3);
         int points = fixed ? 127 : die(a.points);

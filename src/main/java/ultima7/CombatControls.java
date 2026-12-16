@@ -119,7 +119,7 @@ final class CombatControls {
     }
 
     boolean ally(ObjectEntry actor) {
-        return actor == avatar || world.isParty(actor);
+        return actor == avatar || world.isParty(actor) && world.combatAlignment(actor) == CombatAI.GOOD;
     }
 
     boolean enemy(ObjectEntry actor, ObjectEntry other) {
@@ -269,7 +269,7 @@ final class CombatControls {
         }
         int tx = foe == null ? o.x : x(foe), ty = foe == null ? o.y : y(foe);
         int tz = foe == null ? o.z : foe.tz;
-        if (foe != null && NpcPathfinder.adjacent(map, avatar, foe, x(avatar), y(avatar), avatar.tz)) {
+        if (foe != null && simulation.combat.inReach(map, avatar, foe)) {
             path = null;
             movement.face(tx, ty);
             return false;

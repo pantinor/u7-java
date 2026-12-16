@@ -41,6 +41,7 @@ final class GoToDialog extends Dialog {
     private final TextField yField;
     private final Label error;
     private final Label destinationInfo;
+    private final Label sextant;
     private final CheckBox manual;
     private final Cell<ScrollPane> moonList;
     private final Cell<ScrollPane> cheatList;
@@ -116,6 +117,9 @@ final class GoToDialog extends Dialog {
         coordinates.add(new Label("Y", labelStyle)).padLeft(20);
         coordinates.add(yField).width(120).height(36);
         controls.add(coordinates).colspan(2).left().row();
+        sextant = new Label(sextantCoordinates(x, y), labelStyle);
+        sextant.setName("goto-sextant");
+        controls.add(sextant).colspan(2).left().row();
         controls.add(new Label("X: 0-" + (GameData.MAP_TILE_WIDTH - 1)
                 + "     Y: 0-" + (GameData.MAP_TILE_HEIGHT - 1), labelStyle)).colspan(2).left().row();
         controls.add(new Label("Moongates", labelStyle)).left();
@@ -247,10 +251,22 @@ final class GoToDialog extends Dialog {
         validate();
     }
 
+    static String sextantCoordinates(int x, int y) {
+        // Black Gate uses ten tiles per degree, truncating offsets toward zero.
+        int latitude = (y - 0x46e) / 10;
+        int longitude = (x - 0x3a5) / 10;
+        return Math.abs(latitude) + (latitude < 0 ? " North, " : " South, ")
+                + Math.abs(longitude) + (longitude < 0 ? " West" : " East");
+    }
+
     private void updateMapTarget() {
         try {
-            map.target(parseCoordinate(xField.getText(), "X", GameData.MAP_TILE_WIDTH), parseCoordinate(yField.getText(), "Y", GameData.MAP_TILE_HEIGHT));
+            int x = parseCoordinate(xField.getText(), "X", GameData.MAP_TILE_WIDTH);
+            int y = parseCoordinate(yField.getText(), "Y", GameData.MAP_TILE_HEIGHT);
+            sextant.setText(sextantCoordinates(x, y));
+            map.target(x, y);
         } catch (IllegalArgumentException invalid) {
+            sextant.setText("");
             map.target(-1, -1);
         }
     }

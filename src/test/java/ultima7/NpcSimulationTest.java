@@ -363,7 +363,6 @@ public class NpcSimulationTest {
                 if (hours >= 0) f.world.setFlag(f.npc, 6, true);
                 f.world.intrinsic(0x21, new Object[]{f.npc, 9, 9 - f.world.actorProperties(f.npc)[9]}, f.npc);
                 f.world.intrinsic(0x21, new Object[]{f.npc, 3, -8}, f.npc);
-                f.world.setFlag(f.avatar, 8, true);
                 f.world.intrinsic(0x21, new Object[]{f.avatar, 3, -16}, f.avatar);
                 f.world.intrinsic(0x21, new Object[]{f.avatar, 9, 18 - f.world.actorProperties(f.avatar)[9]}, f.avatar);
                 int[] prompts = {0};
@@ -387,17 +386,19 @@ public class NpcSimulationTest {
                     assertEquals(bed.shapeIndex, 1011);
                     assertEquals(bed.frameIndex, 17);
                 }
+                // Check the bed cure before the first independent poison pulse at five seconds.
+                f.world.setFlag(f.avatar, 8, true);
                 Usecode.Session start = scripts.interact(bed);
                 assertEquals(start.waiting(), Usecode.Wait.DONE, start.error());
                 assertTrue(f.sim.resting());
                 f.run(2);
                 if (hours != 0) assertEquals(f.sim.darkness(), 1f);
-                f.run(4);
+                f.run(2.8);
                 assertEquals(prompts[0], hours < 0 ? 0 : 1);
                 assertFalse(f.sim.resting());
                 assertFalse(f.world.cannotAct(f.avatar, false));
                 assertEquals(f.avatar.frameIndex & 15, 0);
-                int slept = (f.sim.gameMinutes() - 361) / 60;
+                int slept = (f.sim.gameMinutes() - 360) / 60;
                 if (hours < 0) assertTrue(slept >= 6 && slept <= 15);
                 else {
                     assertEquals(slept, hours);

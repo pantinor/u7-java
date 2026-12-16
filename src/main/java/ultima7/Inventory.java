@@ -533,6 +533,17 @@ final class Inventory {
         return place(item, collision, x, y, lift, true);
     }
 
+    void landProjectile(ObjectEntry item, WorldCollision collision, int x, int y, int lift) {
+        for (int radius = 0; radius <= 1; radius++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dy = -radius; dy <= radius; dy++) {
+                    if (x + dx >= 0 && y + dy >= 0
+                            && place(item, collision, x + dx, y + dy, lift, false) == null) return;
+                }
+            }
+        }
+    }
+
     private String place(ObjectEntry item, WorldCollision collision, int x, int y, int lift, boolean checkReach) {
         int destinationLift = collision.findItemDropLift(item, x, y, lift);
         if (destinationLift < 0) {

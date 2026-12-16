@@ -5,6 +5,14 @@ import org.testng.annotations.Test;
 import static org.testng.Assert.*;
 
 public class GoToDialogTest {
+    @Test public void sextantMatchesBlackGateCoordinates() {
+        assertEquals(GoToDialog.sextantCoordinates(453, 834), "30 North, 48 West");
+        assertEquals(GoToDialog.sextantCoordinates(449, 827), "30 North, 48 West");
+        assertEquals(GoToDialog.sextantCoordinates(933, 1134), "0 South, 0 East");
+        assertEquals(GoToDialog.sextantCoordinates(0, 0), "113 North, 93 West");
+        assertEquals(GoToDialog.sextantCoordinates(3071, 3071), "193 South, 213 East");
+    }
+
     @DataProvider
     public Object[][] validCoordinates() {
         return new Object[][]{{"0", 0}, {"3071", 3071}, {"1069", 1069}, {" 2195 ", 2195}, {"0007", 7}};

@@ -373,8 +373,16 @@ final class ConversationPanel extends Table implements Disposable {
         if (shape == 356) {
             shape = 0;
         }
-        if (shape >= faces.size() || faces.get(shape) == null || faces.get(shape).length == 0) {
-            return;
+        Texture texture = portraitTexture(shape, frame);
+        if (texture != null) {
+            portrait.setDrawable(new TextureRegionDrawable(new TextureRegion(texture)));
+            portrait.setScaling(com.badlogic.gdx.utils.Scaling.fit);
+        }
+    }
+
+    Texture portraitTexture(int shape, int frame) {
+        if (shape < 0 || shape >= faces.size() || faces.get(shape) == null || faces.get(shape).length == 0) {
+            return null;
         }
         int key = shape << 16 | frame & 65535;
         Texture texture = portraits.get(key);
@@ -384,7 +392,7 @@ final class ConversationPanel extends Table implements Disposable {
             face.decodeFrames();
             try {
                 if (frame < 0 || frame >= face.frames.length) {
-                    return;
+                    return null;
                 }
                 Frame image = face.frames[frame];
                 for (int y = 0; y < image.height; y++) {
@@ -400,8 +408,7 @@ final class ConversationPanel extends Table implements Disposable {
                 }
             }
         }
-        portrait.setDrawable(new TextureRegionDrawable(new TextureRegion(texture)));
-        portrait.setScaling(com.badlogic.gdx.utils.Scaling.fit);
+        return texture;
     }
 
     @Override

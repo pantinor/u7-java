@@ -165,7 +165,7 @@ public class IndexedSurfaceTest {
     private List<Xform> transforms() {
         List<Xform> result = new ArrayList<>();
         for (int i = 0; i < 17; i++) {
-            Xform transform = new Xform(i);
+            Xform transform = new Xform();
             for (int color = 0; color < 256; color++) {
                 transform.outputIndices[color] = (byte) color;
             }
