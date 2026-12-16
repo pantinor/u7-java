@@ -205,6 +205,9 @@ final class UsecodeScheduler {
                     case 0x80:
                         enqueue(target, next(), next());
                         break;
+                    case 0x81:
+                        world.resurrect(target);
+                        break;
                     default:
                         if (op >= 0x30 && op <= 0x37) {
                             step(motion, op, 0);

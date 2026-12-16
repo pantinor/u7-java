@@ -384,6 +384,14 @@ final class NpcSimulation extends Action {
         activationAt = 0;
     }
 
+    boolean moveToBody(ObjectEntry actor, ObjectEntry body) {
+        ActorMotion motion = new ActorMotion(world, actor);
+        if (!motion.move(ActorMotion.x(body), ActorMotion.y(body), body.tz)) return false;
+        wakeTimes.remove(actor);
+        motion.stand();
+        return true;
+    }
+
     void knockDown(ObjectEntry actor) {
         combat.leave(actor);
         if (controls != null && !usecode.canTakeCombatDamage(actor)) {
@@ -525,7 +533,7 @@ final class NpcSimulation extends Action {
         if (avatar != null && usecode.isDead(avatar)) return false;
         combat.update(elapsed);
         if (gameMinutes() / 60 != oldHour) {
-            usecode.recoverMana();
+            usecode.recoverHourly();
             usecode.useFood();
         }
         updateSleep(Math.min(delta, .25f));

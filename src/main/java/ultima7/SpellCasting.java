@@ -81,12 +81,16 @@ final class SpellCasting {
         if (reason != null) {
             return reason;
         }
-        if (SpellCatalog.targeted(spell) && (target == null || party.stream().noneMatch(m -> m == target)
+        if (spell == SpellCatalog.RESURRECT) {
+            if (world.deadPartyNear(caster).stream().noneMatch(actor -> actor == target)) {
+                return "Choose a nearby fallen companion.";
+            }
+        } else if (SpellCatalog.targeted(spell) && (target == null || party.stream().noneMatch(m -> m == target)
                 || world.isDead(target))) {
             return "Choose a living party member.";
         }
 
-        String error = scripts.castSpell(spell, caster, target);
+        String error = scripts.castSpell(spell, caster, spell == SpellCatalog.RESURRECT ? target.body : target);
         if (error != null) {
             return error;
         }

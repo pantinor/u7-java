@@ -257,10 +257,13 @@ final class SpellbookDialog extends Dialog {
         status.setText(reason == null ? "Ready to cast.  Use arrows to browse and 1–8 to select." : reason);
         if (targeting) {
             details.add(heading("Choose a target")).padBottom(8).row();
-            for (ObjectEntry member : magic.world.partyMembers()) {
+            boolean revive = selected == SpellCatalog.RESURRECT;
+            List<ObjectEntry> targets = revive ? magic.world.deadPartyNear(magic.inventory.holder) : magic.world.partyMembers();
+            if (targets.isEmpty()) status.setText("No fallen companions nearby. Place their body on the ground.");
+            for (ObjectEntry member : targets) {
                 TextButton target = button(member.npc.id == 0 ? "Avatar" : UsecodeWorld.name(member),
                         "spell-target-" + member.npc.id, () -> commit(member));
-                target.setDisabled(magic.world.isDead(member));
+                target.setDisabled(!revive && magic.world.isDead(member));
                 details.add(target).growX().height(36).padBottom(4).row();
             }
             details.add(button("Cancel", "spell-cancel", () -> select(selected))).height(36).row();

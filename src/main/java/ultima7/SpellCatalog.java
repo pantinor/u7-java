@@ -31,12 +31,14 @@ final class SpellCatalog {
         0xff, 0x8e, 0x3e, 0x0f, 0xf0, 0x1a, 0x0d, 0x1a
     };
 
+    static final int MASS_CURE = 20, HEAL = 25, GREAT_HEAL = 44, RESTORATION = 63, RESURRECT = 68;
+
     static boolean targeted(int id) {
-        return id == 0 || id == 9;
+        return id == 0 || id == 9 || id == HEAL || id == GREAT_HEAL || id == RESURRECT;
     }
 
     static boolean supported(int id) {
-        return id == 0 || id == 4 || id == 8 || id == 9 || id == 13 || id == 14 || id == 15 || id == 19;
+        return targeted(id) || id == 4 || id == 8 || id == 13 || id == 14 || id == 15 || id == 19 || id == MASS_CURE || id == RESTORATION;
     }
 
     static final String[] DESCRIPTIONS = {
@@ -120,6 +122,5 @@ final class SpellCatalog {
         "Restore life to a fallen companion by casting the spell on their body.",
         "Call a powerful creature to aid the party in battle. It fights alongside you against your enemies.",
         "Send eight spinning magical blades toward a chosen target, cutting through creatures in their path.",
-        "Freeze time for the world around you. The party can move and act while everyone else stands still.",
-    };
+        "Freeze time for the world around you. The party can move and act while everyone else stands still.",};
 }
