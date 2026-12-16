@@ -176,7 +176,7 @@ final class CombatSystem {
                 }
                 CombatResolver.Result result = roll(actor, target);
                 boolean conscious = world.health(target) > 0;
-                int damage = world.applyCombatDamage(target, result.damage);
+                int damage = world.applyCombatDamage(actor, target, result.damage);
                 if (result.hit) {
                     sound.accept(damage > 0 ? strike.hitSound : CombatSounds.BLOCK);
                 }

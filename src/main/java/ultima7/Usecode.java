@@ -63,9 +63,20 @@ final class Usecode {
             }
             byte[] code = new byte[body.remaining()];
             body.get(code);
+            if (id == 0x922 && args == 4) {
+                fixTrainingFeeCheck(code);
+            }
             if (functions.put(id, new Function(id, args, locals, text, externs, code)) != null) {
                 throw new IllegalArgumentException("Duplicate Usecode function " + id);
             }
+        }
+    }
+
+    private static void fixTrainingFeeCheck(byte[] code) {
+        byte[] check = {0x38, 0x28, 0, 4, 0x12, 6, 0, 0x21, 6, 0, 0x21, 2, 0, 0x16, 0x10, 5};
+        int start = 28;
+        if (code.length >= start + check.length && Arrays.equals(code, start, start + check.length, check, 0, check.length)) {
+            code[start + 13] = 0x18; // GE
         }
     }
 

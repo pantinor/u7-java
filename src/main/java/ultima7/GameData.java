@@ -269,6 +269,7 @@ public final class GameData implements Disposable {
         int armorImmunity, damageType;
         int attackAnimation = 2;
         int attackSound = -1;
+        int weaponUse, weaponRange, weaponBonus;
         int ammo = -1;
         boolean lucky, autoHit, noDamage;
         boolean readySpell;

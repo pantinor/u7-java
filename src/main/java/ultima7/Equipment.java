@@ -101,7 +101,12 @@ final class Equipment {
                     int flags = data.get(start + 7) & 255;
                     info.damageType = flags >> 4;
                     info.lucky = (flags & 1) != 0;
-                    info.autoHit = (data.get(start + 8) & 1) != 0;
+                    int range = data.get(start + 8) & 255;
+                    info.autoHit = (range & 1) != 0;
+                    info.weaponUse = (range >> 1) & 3;
+                    info.weaponRange = range >> 3;
+                    // Exploding and unblockable weapons add one each, each power adds two.
+                    info.weaponBonus = Integer.bitCount(flags & 6) + 2 * Integer.bitCount(data.get(start + 11) & 255);
                     info.attackAnimation = data.get(start + 10) & 3;
                     info.attackSound = data.getShort(start + 15) - 1;
                     info.ammo = data.getShort(start + 2);

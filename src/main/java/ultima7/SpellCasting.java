@@ -17,10 +17,6 @@ final class SpellCasting {
         this.book = book;
     }
 
-    static int level(int experience) {
-        return 32 - Integer.numberOfLeadingZeros(Math.max(1, experience / 50));
-    }
-
     static List<ObjectEntry> books(Inventory inventory, List<ObjectEntry> party) {
         List<ObjectEntry> books = inventory.find(party, Spellbook.SHAPE, -1, -1);
         books.removeIf(item -> item.spellbook == null || inventory.insideLocked(item.owner));
@@ -63,7 +59,7 @@ final class SpellCasting {
             return "Caster is unable to act.";
         }
         int[] stats = world.actorProperties(caster);
-        if (level(stats[8]) < spell / 8) {
+        if (Progression.level(stats[8]) < spell / 8) {
             return "Requires level " + (spell / 8) + ".";
         }
         if (stats[5] < spell / 8) {

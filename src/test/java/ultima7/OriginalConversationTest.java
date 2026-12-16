@@ -11,7 +11,7 @@ import static org.testng.Assert.*;
 public class OriginalConversationTest {
     // External reference: https://wiki.ultimacodex.com/wiki/Ultima_VII_transcript
     // Fixtures are short identifiers/phrases; all full dialogue comes from local USECODE.
-    private Fixture fixture(int npc) throws Exception {
+    static Fixture fixture(int npc) throws Exception {
         String directory = TestGameData.directory();
         Path root = Path.of(directory);
         Usecode usecode = new Usecode(root.resolve("USECODE"));
@@ -36,7 +36,35 @@ public class OriginalConversationTest {
         }
         assertNotNull(target);
         byte[] flags = Files.readAllBytes(root.resolveSibling("GAMEDAT").resolve("FLAGINIT"));
-        return new Fixture(usecode, new UsecodeWorld(world.regions, new Inventory(records,avatar)), target, flags);
+        return new Fixture(usecode, new UsecodeWorld(world.regions, new Inventory(records,avatar)), target, flags, world);
+    }
+
+    @Test public void sentriTrainsAvatarUsingEarnedPoints() throws Exception {
+        Fixture f = fixture(7);
+        ObjectEntry avatar = f.world.actor(-356);
+        f.world.intrinsic(0x21, new Object[]{avatar, 8, 800}, f.target);
+        int[] before = f.world.actorProperties(avatar);
+        Usecode.Session session = f.start();
+        settle(session);
+        for (String reply : List.of("job", "join")) {
+            session.choose(reply);
+            settle(session);
+        }
+        assertTrue(f.world.isParty(f.target));
+        Object[] coins = {-357, 644, -359, -359};
+        Object gold = f.world.intrinsic(0x28, coins, f.target);
+        for (String reply : List.of("train", "Yes", "Avatar")) {
+            assertTrue(session.choices().contains(reply), session.choices().toString());
+            if (reply.equals("Avatar")) assertFalse(session.choices().contains("Sentri"));
+            session.choose(reply);
+            settle(session);
+        }
+        int[] after = f.world.actorProperties(avatar);
+        assertEquals(f.world.intrinsic(0x28, coins, f.target), gold);
+        assertEquals(after[7], before[7] - 1);
+        assertEquals(after[4], before[4] + 1);
+        assertEquals(after[1], before[1] + 1);
+        assertEquals(after[8], before[8]);
     }
 
     @Test public void petreNameJobAndFarewellFollowOriginalScript() throws Exception {
@@ -97,9 +125,11 @@ public class OriginalConversationTest {
         assertNotEquals(session.waiting(), Usecode.Wait.ERROR, session.error());
     }
 
-    private static final class Fixture {
+    static final class Fixture {
+        final CollisionTestWorld map;
         final Usecode code; final UsecodeWorld world; final ObjectEntry target; final byte[] flags;
-        Fixture(Usecode code, UsecodeWorld world, ObjectEntry target, byte[] flags) {
+        Fixture(Usecode code, UsecodeWorld world, ObjectEntry target, byte[] flags, CollisionTestWorld map) {
+            this.map = map;
             this.code = code; this.world = world; this.target = target; this.flags = flags;
         }
         Usecode.Session start() { return code.start(target.npc.usecode, target, flags, world); }

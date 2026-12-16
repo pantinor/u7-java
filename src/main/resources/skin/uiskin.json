@@ -30,7 +30,12 @@
             "minFilter": "Linear",
             "size": 24,
             "borderWidth": 0.55,
-            "borderColor": { "r": 1, "g": 1, "b": 1, "a": 1 }
+            "borderColor": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+            }
         },
         "medium12": {
             "file": "fonts/AlegreyaSans-Medium.ttf",
@@ -430,6 +435,11 @@
         "error": {
             "background": "clear",
             "fontColor": "error",
+            "font": "font16"
+        },
+        "hud16": {
+            "background": "clear",
+            "fontColor": "black",
             "font": "font16"
         },
         "hud": {

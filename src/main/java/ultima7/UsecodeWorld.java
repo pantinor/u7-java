@@ -28,6 +28,36 @@ final class UsecodeWorld implements Usecode.World {
     private NpcSimulation simulation;
     final WorldWeather weather = new WorldWeather();
     private UsecodeScheduler scripts;
+    private java.util.function.Consumer<String> progress = text -> {
+    };
+
+    void onProgress(java.util.function.Consumer<String> listener) {
+        progress = listener;
+    }
+
+    private void awardExperience(ObjectEntry actor, int amount) {
+        int[] stats = properties.get(actor);
+        if (stats == null) {
+            return;
+        }
+        int oldLevel = Progression.level(stats[Progression.EXPERIENCE]);
+        int oldTraining = stats[Progression.TRAINING];
+        int gained = Progression.award(stats, amount);
+        if (gained == 0 || actor != avatar && !isParty(actor)) {
+            return;
+        }
+        String who = actor == avatar ? "Avatar" : name(actor);
+        int level = Progression.level(stats[Progression.EXPERIENCE]);
+        String notice = who + " gained " + gained + " XP.";
+        if (level > oldLevel) {
+            notice += " Reached level " + level + "!";
+            int points = stats[Progression.TRAINING] - oldTraining;
+            if (points > 0) {
+                notice += " +" + points + " training.";
+            }
+        }
+        progress.accept(notice);
+    }
 
     boolean unlock(ObjectEntry target) {
         boolean chest = target.shapeIndex == 522;
@@ -361,7 +391,9 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     void partyArrived() {
-        if (simulation != null) simulation.partyArrived();
+        if (simulation != null) {
+            simulation.partyArrived();
+        }
     }
 
     boolean isParty(ObjectEntry actor) {
@@ -410,6 +442,10 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     int applyCombatDamage(ObjectEntry target, int damage) {
+        return applyCombatDamage(null, target, damage);
+    }
+
+    int applyCombatDamage(ObjectEntry attacker, ObjectEntry target, int damage) {
         if (damage <= 0 || !canTakeCombatDamage(target)) {
             return 0;
         }
@@ -423,6 +459,10 @@ final class UsecodeWorld implements Usecode.World {
         }
         stats[3] = remaining;
         if (remaining <= 0 && (previous > 0 || isDead(target))) {
+            // Score the first defeat before knockdown sets sleep and loot leaves the actor.
+            if (previous > 0 && !asleep(target) && attacker != null && attacker != target) {
+                awardExperience(attacker, Progression.combatScore(target, stats, inventory));
+            }
             writeFlag(target, 1, !isDead(target));
             if (simulation != null) {
                 simulation.knockDown(target);
@@ -677,7 +717,22 @@ final class UsecodeWorld implements Usecode.World {
             case 0x21:
                 if (object != null && properties.containsKey(object) && value >= 0 && value < 12) {
                     int[] stats = properties.get(object);
-                    stats[value] += integer(args[2]);
+                    int delta = integer(args[2]);
+                    if (value == Progression.EXPERIENCE) {
+                        awardExperience(object, delta);
+                        return 1;
+                    }
+                    if (value == Progression.TRAINING) {
+                        int remaining = stats[value] + delta;
+                        if (remaining >= 0) {
+                            stats[value] = Math.min(Progression.MAX_TRAINING, remaining);
+                        }
+                        return 1;
+                    }
+                    stats[value] += delta;
+                    if (value == 4 || value == 6) {
+                        stats[value] = Math.min(30, stats[value]);
+                    }
                     if (value == 5 || value == 6) {
                         stats[5] = Math.max(0, Math.min(stats[5], stats[6]));
                     }
@@ -714,6 +769,17 @@ final class UsecodeWorld implements Usecode.World {
             case 0x36:
                 return bool(inventory.transfer(lastCreated, object));
             case 0x27:
+                // GetStudent uses the selected name's position in the party list.
+                if (args[0] instanceof List) {
+                    List<String> names = new ArrayList<>();
+                    for (Object ref : list(args[0])) {
+                        ObjectEntry member = actor(ref);
+                        if (member != null) {
+                            names.add(name(member));
+                        }
+                    }
+                    return names;
+                }
                 return name(object);
             case 0x28:
                 return inventory.count(inventoryRoots(args[0]), value, integer(args[2]), integer(args[3]));
@@ -848,15 +914,20 @@ final class UsecodeWorld implements Usecode.World {
         if (simulation != null) {
             return simulation.gameMinutes();
         }
-        // Standalone conversation tools retain the original clock rate.
         return 6 * 60 + (int) ((System.currentTimeMillis() - started) / 5000);
     }
 
     boolean canAccessContainer(ObjectEntry container, WorldCollision collision) {
-        if (inventory.carried(container)) return true;
-        if (container == null || !container.corpse) return collision.canReach(avatar, container);
+        if (inventory.carried(container)) {
+            return true;
+        }
+        if (container == null || !container.corpse) {
+            return collision.canReach(avatar, container);
+        }
         for (ObjectEntry member : partyMembers()) {
-            if (!cannotAct(member, false) && collision.canReach(member, container)) return true;
+            if (!cannotAct(member, false) && collision.canReach(member, container)) {
+                return true;
+            }
         }
         return false;
     }

@@ -71,6 +71,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private final ObjectEntry[] impactTargets = new ObjectEntry[impacts.length];
     private final double[] impactTimes = new double[impacts.length];
     private final CombatSounds combatSounds;
+    private final java.util.ArrayDeque<String> progressNotices = new java.util.ArrayDeque<>();
     private int nextImpact;
     private boolean pauseHeld;
     private boolean worldSuspended;
@@ -134,6 +135,7 @@ public class GameScreen extends InputAdapter implements Screen {
         avatar = findAvatar();
         inventory = new Inventory(game.records, avatar);
         usecodeWorld = new UsecodeWorld(game.regions, inventory);
+        usecodeWorld.onProgress(progressNotices::addLast);
         try {
             npcSimulation = new NpcSimulation(collision,
                     NpcSchedules.load(game.staticDir.resolve("SCHEDULE.DAT")), usecodeWorld);
@@ -293,8 +295,8 @@ public class GameScreen extends InputAdapter implements Screen {
                 change.accept(slider.getValue() / 100f);
             }
         });
-        control.add(new Label(label, skin)).right().padRight(8);
-        control.add(slider).minWidth(60).prefWidth(130).height(32);
+        control.add(new Label(label, skin, "hud16")).right().padRight(8);
+        control.add(slider).minWidth(60).prefWidth(130).height(25);
         return slider;
     }
 
@@ -441,6 +443,10 @@ public class GameScreen extends InputAdapter implements Screen {
             return;
         }
         time += delta;
+        // A conversation owns the transcript until it closes.
+        while (!conversation.isOpen() && !progressNotices.isEmpty()) {
+            log(progressNotices.removeFirst());
+        }
 
         Gdx.gl.glClearColor(0, 0, 0, 0);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
@@ -838,7 +844,7 @@ public class GameScreen extends InputAdapter implements Screen {
             values[5].setColor(p[3] * 3 <= p[0] ? new Color(0xff867aff) : new Color(0xa9e7acff));
             values[6].setText(p[5] + " / " + p[6]);
             values[7].setText(Integer.toString(p[8]));
-            values[8].setText(Integer.toString(SpellCasting.level(p[8])));
+            values[8].setText(Integer.toString(Progression.level(p[8])));
             values[9].setText(Integer.toString(p[7]));
             StringJoiner status = new StringJoiner(", ");
             if (dead) {

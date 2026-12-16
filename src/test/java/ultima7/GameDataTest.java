@@ -282,7 +282,9 @@ public class GameDataTest {
             assertEquals(stats.<Label>findActor("stats-Health").getText().toString(), "18 / 18");
             assertEquals(stats.<Label>findActor("stats-Strength").getText().toString(), "15");
             assertEquals(stats.<Label>findActor("stats-Combat").getText().toString(), "1");
-            assertEquals(stats.<Label>findActor("stats-Level").getText().toString(), "3");
+            assertEquals(stats.<Label>findActor("stats-Experience").getText().toString(), "100");
+            assertEquals(stats.<Label>findActor("stats-Level").getText().toString(), "2");
+            assertEquals(stats.<Label>findActor("stats-Training").getText().toString(), "3");
             assertTrue(stats.<Label>findActor("stats-conditions").getText().toString().contains("Poisoned"));
             f.world.intrinsic(0x21, new Object[]{f.avatar, 3, 4}, f.avatar);
             stats.next();
@@ -483,7 +485,11 @@ public class GameDataTest {
             moved |= ActorMotion.x(wolf) != x || ActorMotion.y(wolf) != y;
         }
         assertTrue(moved, "A wolf should roam near its encounter");
-        assertEquals(world.applyCombatDamage(wolf, world.health(wolf)), world.actorProperties(wolf)[0]);
+        ObjectEntry fighter = world.actor(-356);
+        int xpBefore = world.actorProperties(fighter)[8];
+        assertEquals(world.applyCombatDamage(fighter, wolf, world.health(wolf)), world.actorProperties(wolf)[0]);
+        int[] rewarded = world.actorProperties(fighter);
+        assertTrue(rewarded[8] > xpBefore);
         assertTrue(world.asleep(wolf));
         Path file = java.nio.file.Files.createTempFile("wolf-encounter", ".u7save");
         try {
@@ -497,6 +503,8 @@ public class GameDataTest {
                 UsecodeScheduler resumed = new UsecodeScheduler(code, copy.flags, next, terrain,
                         (actor, session) -> fail("Unexpected dialogue"), line -> fail(line));
                 loaded.restore(next, clock, resumed);
+                assertEquals(next.actorProperties(next.actor(-356))[8], rewarded[8]);
+                assertEquals(next.actorProperties(next.actor(-356))[7], rewarded[7]);
                 ObjectEntry restored = next.actor(-wolf.npc.id);
                 assertSame(restored.npc.spawnEgg, loaded.object(egg.objectId));
                 assertEquals(next.actorProperties(restored), world.actorProperties(wolf));

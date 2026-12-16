@@ -79,7 +79,7 @@ final class SpellbookDialog extends Dialog {
         Table body = getContentTable();
         int[] stats = magic.world.actorProperties(magic.inventory.holder);
         body.add(heading("Spellbook")).left();
-        body.add(new Label("Avatar     Mana " + stats[5] + " / " + stats[6] + "     Level " + SpellCasting.level(stats[8]), skin, "section")).colspan(2).right().row();
+        body.add(new Label("Avatar     Mana " + stats[5] + " / " + stats[6] + "     Level " + Progression.level(stats[8]), skin, "section")).colspan(2).right().row();
         body.add(tabs).colspan(3).growX().height(34).padTop(8).row();
         for (Table panel : new Table[]{circles, spells, details}) {
             panel.top().pad(10);

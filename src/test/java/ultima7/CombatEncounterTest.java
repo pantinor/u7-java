@@ -106,6 +106,7 @@ public class CombatEncounterTest {
                 f.run(.1);
             }
             assertTrue(f.world.isDead(f.npc));
+            assertEquals(f.world.actorProperties(f.avatar)[8], 9);
         }
     }
 

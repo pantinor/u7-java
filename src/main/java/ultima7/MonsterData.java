@@ -14,6 +14,7 @@ final class MonsterData {
     final int strength, dexterity, intelligence, combat, alignment, movement;
     final int armor, damage, vulnerable, immune, attackSound;
     final boolean cannotDie;
+    final int traitScore;
     private int equipment;
     private byte[] loot;
 
@@ -27,6 +28,15 @@ final class MonsterData {
         cannotDie = (data[p + 6] & 2) != 0;
         damage = (data[p + 8] & 255) >> 4;
         movement = data[p + 9] & 255;
+
+        int traits = data[p + 6] & 15;
+        traitScore = Integer.bitCount(data[p + 2] & 3) + Integer.bitCount(data[p + 3] & 3)
+                + Integer.bitCount(data[p + 4] & 3) + ((traits & 8) != 0 ? 1 : 0)
+                + ((traits & 4) != 0 ? 8 : 0) + ((traits & 1) != 0 ? 2 : 0)
+                + Integer.bitCount(movement & (FLY | SWIM))
+                + 2 * Integer.bitCount(movement & (ETHEREAL | 32 | SEE_INVISIBLE))
+                + ((movement & 64) != 0 ? 8 : 0) + Progression.reachBonus(data[p + 8] & 15);
+
         vulnerable = data[p + 10] & 255;
         immune = data[p + 11] & 255;
         attackSound = data[p + 17] - 1;
@@ -38,6 +48,7 @@ final class MonsterData {
         alignment = armor = damage = vulnerable = immune = 0;
         cannotDie = false;
         movement = WALK;
+        traitScore = 0;
         attackSound = -1;
     }
 
