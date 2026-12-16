@@ -258,40 +258,59 @@ final class InventoryDialog extends Dialog {
     }
 
     boolean shortcut(int key) {
-        if (dragged != null) return false;
+        if (dragged != null) {
+            return false;
+        }
         switch (key) {
-            case Keys.P: poolGold(); break;
-            case Keys.C: combineItems(); break;
-            case Keys.E: emptyContainers(); break;
-            case Keys.D: dropSelected(); break;
-            default: return false;
+            case Keys.P:
+                poolGold();
+                break;
+            case Keys.C:
+                combineItems();
+                break;
+            case Keys.E:
+                emptyContainers();
+                break;
+            case Keys.D:
+                dropSelected();
+                break;
+            default:
+                return false;
         }
         return true;
     }
 
     private void dropSelected() {
-        if (dragged != null || !inventory.carried(selected)) return;
+        if (dragged != null || !inventory.carried(selected)) {
+            return;
+        }
         String error = world.dropNear(inventory, selected);
         status.setText(error == null ? "" : error);
         refresh();
     }
 
     private void emptyContainers() {
-        if (dragged != null) return;
+        if (dragged != null) {
+            return;
+        }
         inventory.emptyContainers();
         status.setText("Unlocked containers emptied.");
         refresh();
     }
 
     private void poolGold() {
-        if (dragged != null) return;
+        if (dragged != null) {
+            return;
+        }
         int moved = inventory.poolGold(party);
         status.setText(moved + " gold transferred to " + memberName(inventory.holder) + ".");
         refresh();
     }
 
     private void combineItems() {
-        if (dragged != null) return;
+        if (dragged != null) {
+            return;
+        }
         String error = inventory.combineItems();
         status.setText(error == null ? "Items combined." : error);
         refresh();
@@ -398,7 +417,9 @@ final class InventoryDialog extends Dialog {
         row.setName("inventory-item-" + item.shapeIndex + "-" + item.frameIndex);
         row.setTouchable(Touchable.enabled);
         row.padLeft(Math.min(depth, 6) * 18).padRight(8);
-        if (depth > 0) row.add(new Label("|-", skin)).padRight(4);
+        if (depth > 0) {
+            row.add(new Label("|-", skin)).padRight(4);
+        }
         boolean branch = !item.contents.isEmpty() && !inventory.locked(item);
         Label toggle = branch ? new Label(collapsed.contains(item) ? "[+]" : "[-]", skin) : null;
         if (branch) {
@@ -414,9 +435,13 @@ final class InventoryDialog extends Dialog {
         row.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
-                if (dragged != null) return;
+                if (dragged != null) {
+                    return;
+                }
                 if (branch && event.getTarget() == toggle) {
-                    if (!collapsed.remove(item)) collapsed.add(item);
+                    if (!collapsed.remove(item)) {
+                        collapsed.add(item);
+                    }
                     selected = item;
                     lastClickSource = null;
                     refresh();
@@ -476,7 +501,7 @@ final class InventoryDialog extends Dialog {
                 String error = memberRows.containsKey(target)
                         ? new Inventory(inventory.records, target).store(item, target)
                         : target != null ? inventory.store(item, target)
-                        : slot != null ? inventory.ready(item, slot) : null;
+                                : slot != null ? inventory.ready(item, slot) : null;
                 dragged = null;
                 status.setText(error == null ? "" : error);
                 refresh();
@@ -499,7 +524,9 @@ final class InventoryDialog extends Dialog {
             return null;
         }
         for (ObjectEntry member : party) {
-            if (hit.isDescendantOf(memberRows.get(member))) return member;
+            if (hit.isDescendantOf(memberRows.get(member))) {
+                return member;
+            }
         }
         for (Map.Entry<ObjectEntry, Table> entry : rows.entrySet()) {
             if (hit.isDescendantOf(entry.getValue())) {
@@ -544,7 +571,6 @@ final class InventoryDialog extends Dialog {
         }
     }
 
-
     private void updateSelectionTint() {
         for (ObjectEntry member : party) {
             memberRows.get(member).setBackground(member == inventory.holder ? selectionTint : null);
@@ -562,7 +588,9 @@ final class InventoryDialog extends Dialog {
 
     private void highlightTarget(ObjectEntry target) {
         updateSelectionTint();
-        if (memberRows.containsKey(target)) memberRows.get(target).setBackground(selectionTint);
+        if (memberRows.containsKey(target)) {
+            memberRows.get(target).setBackground(selectionTint);
+        }
         Table row = rows.get(target);
         if (row != null) {
             row.setBackground(selectionTint);
@@ -651,8 +679,12 @@ final class InventoryDialog extends Dialog {
         details.add(title).padBottom(12);
         details.row();
         detail("Quantity: " + inventory.quantity(item));
-        if (item.spellbook != null) detail("Double-click to open the spellbook (B).");
-        if (UsecodeWorld.isFood(item)) detail("Double-click to choose a party member.");
+        if (item.spellbook != null) {
+            detail("Double-click to open the spellbook (B).");
+        }
+        if (UsecodeWorld.isFood(item)) {
+            detail("Double-click to choose a party member.");
+        }
         if (Inventory.isTorch(item)) {
             if (item.shapeIndex == Inventory.LIT_TORCH) {
                 detail("Double-click to extinguish.");
@@ -755,23 +787,44 @@ final class InventoryDialog extends Dialog {
         private static final int CROP_X = 26;
         private static final int CROP_RIGHT = 3;
 
-        // Black Gate actor shape -> GUMPS.VGA entry, from Exult data/bg/container.dat.
         private static int gumpShape(ObjectEntry member) {
             switch (member.shapeIndex) {
-                case 721: return 57;
-                case 989: return 58;
-                case 465: return 59; // Iolo
-                case 489: return 60; // Spark
-                case 487: return 61; // Shamino
-                case 488: return 62; // Dupre
-                case 490: return 63; // Jaana
-                case 452: return 67;
-                case 460: return 68;
-                case 229: case 299: case 382: case 446: case 448:
-                case 454: case 456: case 459: case 461: case 463:
-                case 469: case 532: case 753: case 881: case 929:
+                case 721:
+                    return 57;
+                case 989:
+                    return 58;
+                case 465:
+                    return 59; // Iolo
+                case 489:
+                    return 60; // Spark
+                case 487:
+                    return 61; // Shamino
+                case 488:
+                    return 62; // Dupre
+                case 490:
+                    return 63; // Jaana
+                case 452:
+                    return 67;
+                case 460:
+                    return 68;
+                case 229:
+                case 299:
+                case 382:
+                case 446:
+                case 448:
+                case 454:
+                case 456:
+                case 459:
+                case 461:
+                case 463:
+                case 469:
+                case 532:
+                case 753:
+                case 881:
+                case 929:
                     return 66;
-                default: return 65;
+                default:
+                    return 65;
             }
         }
 
@@ -791,7 +844,9 @@ final class InventoryDialog extends Dialog {
             } finally {
                 if (gump.frames != null) {
                     for (Frame image : gump.frames) {
-                        if (image != null) image.bi.dispose();
+                        if (image != null) {
+                            image.bi.dispose();
+                        }
                     }
                 }
             }
@@ -842,7 +897,9 @@ final class InventoryDialog extends Dialog {
 
         private void showArtwork(ObjectEntry member) {
             Frame next = artwork.get(gumpShape(member));
-            if (frame == next) return;
+            if (frame == next) {
+                return;
+            }
             frame = next;
             background.setDrawable(new TextureRegionDrawable(frame.texture));
             invalidateHierarchy();

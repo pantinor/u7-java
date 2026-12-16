@@ -52,6 +52,7 @@ public final class NpcLoader {
                     packed & 1023, packed >>> 10, used, dead, word(data, start + 16), data.get(start + 22) & 255);
             npc.usecode = id < 256 ? 0x400 + id : ((usecode & 4095) == 0x400 + id ? usecode & 4095 : -1);
             npc.met = id == 0 || (data.get(start + 28) & 1) != 0;
+            npc.attackMode = data.get(start + 23) & 15;
             npc.properties[0] = strength;
             npc.properties[1] = data.get(start + 19) & 255;
             npc.properties[2] = data.get(start + 20) & 31;
@@ -209,6 +210,7 @@ public final class NpcLoader {
         int usecode = -1;
         boolean met;
         final int[] properties = new int[12];
+        int attackMode;
         final List<ObjectEntry> inventory = new ArrayList<>();
 
         Npc(int id, String name, int x, int y, int lift, int shape, int frame,

@@ -108,6 +108,10 @@ public final class PlayerMovement {
         return pointerDirection;
     }
 
+    boolean hasInput() {
+        return mouseWalking || !held.isEmpty();
+    }
+
     public boolean step() {
         Direction direction = mouseWalking ? pointerDirection : held.isEmpty() ? null : held.get(held.size() - 1);
         if (direction != null) {
@@ -127,6 +131,9 @@ public final class PlayerMovement {
             return false;
         }
         int nextLift = collision.findWalkingLift(nextX, nextY, lift, height, actor);
+        if (nextLift < 0 && collision.passActor(actor, x, y, lift, nextX, nextY, true)) {
+            nextLift = lift;
+        }
         if (nextLift < 0) {
             stand();
             return false;
@@ -146,6 +153,15 @@ public final class PlayerMovement {
 
     public int getFrame() {
         return facingFrame + walkPose;
+    }
+
+    void face(int tx, int ty) {
+        int facing = standingFrame(ActorMotion.direction(tx - x, ty - y));
+        if (facing != facingFrame || walkPose != 0) {
+            facingFrame = facing;
+            walkPose = 0;
+            syncActor();
+        }
     }
 
     private void stand() {

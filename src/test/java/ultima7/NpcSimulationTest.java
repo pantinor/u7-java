@@ -7,7 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import org.testng.SkipException;
 import org.testng.annotations.Test;
 import ultima7.GameData.Frame;
 import ultima7.GameData.ObjectEntry;
@@ -350,8 +349,7 @@ public class NpcSimulationTest {
     }
 
     @Test public void originalBedScripts() throws Exception {
-        String directory = System.getProperty("ultima7.staticDir");
-        if (directory == null) throw new SkipException("Original USECODE required");
+        String directory = TestGameData.directory();
         for (int hours : new int[]{8, 0, 4, -1}) {
             try (Fixture f = new Fixture(8, 10, 15, timetable(new int[0][]))) {
                 for (int shape : new int[]{696, 583, 1011}) {
@@ -417,8 +415,7 @@ public class NpcSimulationTest {
     }
 
     @Test public void originalGameScheduleFileLoads() throws Exception {
-        String directory = System.getProperty("ultima7.staticDir");
-        if (directory == null) throw new SkipException("Set ultima7.staticDir to original game data");
+        String directory = TestGameData.directory();
         NpcSchedules schedules = NpcSchedules.read(Files.readAllBytes(Path.of(directory, "SCHEDULE.DAT")));
         int total = 0; for (int id = 1; id < 256; id++) total += schedules.entries(id).size();
         assertTrue(total > 200); assertNotNull(schedules.at(1, 2));

@@ -14,6 +14,25 @@ public final class WorldCollision {
     private static final int GRAB_RANGE = 5;
     private final Region[][] regions;
     private final List<ShapeRecord> records;
+    private NpcSimulation simulation;
+
+    void bindSimulation(NpcSimulation simulation) {
+        this.simulation = simulation;
+    }
+
+    // Path searches only probe. Actual steps repeat the checks against current positions.
+    boolean passActor(ObjectEntry mover, int fromX, int fromY, int lift, int x, int y, boolean commit) {
+        if (simulation == null || mover == null || mover.npc == null || x < 0 || y < 0
+                || Math.max(Math.abs(fromX - x), Math.abs(fromY - y)) != 1) return false;
+        Chunk chunk = chunkAt(x / 16, y / 16);
+        if (chunk == null) return false;
+        for (ObjectEntry other : chunk.objects) {
+            if (other == mover || other.npc == null || other.tz != lift || other.tx != x % 16 || other.ty != y % 16
+                    || other.defeated || !record(other.shapeIndex).isSolid()) continue;
+            return simulation.makeRoom(mover, other, fromX, fromY, lift, commit);
+        }
+        return false;
+    }
 
     public WorldCollision(Region[][] regions, List<ShapeRecord> records) {
         this.regions = regions;
@@ -68,10 +87,14 @@ public final class WorldCollision {
             if (actor != null && actor.npc != null && actor.npc.spawnEgg != null) {
                 MonsterData monster = record(actor.shapeIndex).monster;
                 // Stationary creatures still need a valid landing tile.
-                if (monster != null && !monster.stationary()) modes = monster.movement;
+                if (monster != null && !monster.stationary()) {
+                    modes = monster.movement;
+                }
             }
             int required = terrain.isWater() ? MonsterData.SWIM : MonsterData.WALK;
-            if (terrain.isSolid() || (modes & (required | MonsterData.FLY | MonsterData.ETHEREAL)) == 0) return -1;
+            if (terrain.isSolid() || (modes & (required | MonsterData.FLY | MonsterData.ETHEREAL)) == 0) {
+                return -1;
+            }
         }
         return lift;
     }
@@ -104,14 +127,14 @@ public final class WorldCollision {
                     continue;
                 }
                 for (ObjectEntry object : owner.objects) {
-                    if (object == ignore || object == secondIgnore) {
+                    if (object == ignore || object == secondIgnore || object.defeated || object.corpse) {
                         continue;
                     }
                     ShapeRecord shape = record(object.shapeIndex);
                     if (shape == null || !shape.isSolid() || shape.get3dHeight() == 0) {
                         continue;
                     }
-                    // Exult ignores actors and movable items on the final reach line.
+
                     if (reaching && (object.npc != null || Inventory.movable(object, shape))) {
                         continue;
                     }
@@ -141,16 +164,24 @@ public final class WorldCollision {
                 || target.owner != null || Math.abs(actor.tz - target.tz) > 5) {
             return false;
         }
-        return canReachAt(actor, target, ActorMotion.x(target), ActorMotion.y(target), target.tz, wallMounted);
+        return canReachAt(actor, target, ActorMotion.x(target), ActorMotion.y(target), target.tz, wallMounted, GRAB_RANGE);
+    }
+
+    boolean canSeeActor(ObjectEntry actor, ObjectEntry target, int range) {
+        int height = record(target.shapeIndex).get3dHeight();
+        return canReachAt(actor, target, ActorMotion.x(target), ActorMotion.y(target),
+                target.tz + Math.max(0, height - 1), false, range);
     }
 
     boolean canPlace(ObjectEntry actor, ObjectEntry item, int x, int y, int lift) {
-        return Math.abs(actor.tz - lift) <= 5 && canReachAt(actor, item, x, y, lift, false);
+        return Math.abs(actor.tz - lift) <= 5 && canReachAt(actor, item, x, y, lift, false, GRAB_RANGE);
     }
 
-    private boolean canReachAt(ObjectEntry actor, ObjectEntry target, int tx, int ty, int targetLift, boolean wallMounted) {
+    private boolean canReachAt(ObjectEntry actor, ObjectEntry target, int tx, int ty, int targetLift, boolean wallMounted, int range) {
         ShapeRecord body = record(actor.shapeIndex), item = record(target.shapeIndex);
-        if (body == null || item == null) return false;
+        if (body == null || item == null) {
+            return false;
+        }
 
         // Tile anchors are the southeast corners. Measure from the closest edges.
         int ax = ActorMotion.x(actor), ay = ActorMotion.y(actor);
@@ -159,7 +190,9 @@ public final class WorldCollision {
         int endX = Math.min(tx, Math.max(x, tx - item.get3dXtiles(target.frameIndex) + 1));
         int endY = Math.min(ty, Math.max(y, ty - item.get3dYtiles(target.frameIndex) + 1));
         int dx = endX - x, dy = endY - y;
-        if (Math.max(Math.abs(dx), Math.abs(dy)) > GRAB_RANGE) return false;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) > range) {
+            return false;
+        }
 
         // Trace from shoulder height to the item, including vertical obstructions.
         int z = actor.tz + Math.max(0, body.get3dHeight() - 1);
@@ -172,10 +205,14 @@ public final class WorldCollision {
             int lift = Math.round(z + dz * fraction);
             // A mounted control can occupy the solid tile of its supporting wall.
             if ((!wallMounted || px != endX || py != endY)
-                    && blockedAt(px, py, actor, target, true).get(lift)) return false;
+                    && blockedAt(px, py, actor, target, true).get(lift)) {
+                return false;
+            }
             if (px != previousX && py != previousY
                     && blockedAt(px, previousY, actor, target, true).get(lift)
-                    && blockedAt(previousX, py, actor, target, true).get(lift)) return false;
+                    && blockedAt(previousX, py, actor, target, true).get(lift)) {
+                return false;
+            }
             previousX = px;
             previousY = py;
         }

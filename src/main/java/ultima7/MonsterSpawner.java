@@ -52,10 +52,10 @@ final class MonsterSpawner {
         return npc;
     }
 
-    void hatch(ObjectEntry egg, boolean success) {
+    boolean hatch(ObjectEntry egg, boolean success) {
         List<ObjectEntry> group = encounters.computeIfAbsent(egg, k -> new ArrayList<>());
         if (!success || !group.isEmpty()) {
-            return;
+            return !group.isEmpty();
         }
         int count = (egg.egg.data1 & 255) >> 2;
         if (count > 1) {
@@ -76,9 +76,11 @@ final class MonsterSpawner {
                 break;
             }
             info.initialize(entry.npc, random);
+            world.equipCreature(entry, info, random);
             group.add(entry);
             world.registerCreature(entry);
         }
+        return !group.isEmpty();
     }
 
     private boolean place(ObjectEntry egg, ObjectEntry entry, ActorMotion motion) {
@@ -97,7 +99,7 @@ final class MonsterSpawner {
                     // They still need separate starting positions within the group.
                     boolean occupied = false;
                     for (ObjectEntry other : map.chunkAt(tx / 16, ty / 16).objects) {
-                        if (other.npc != null && x(other) == tx && y(other) == ty && other.tz == lift) {
+                        if (other.npc != null && !other.defeated && x(other) == tx && y(other) == ty && other.tz == lift) {
                             occupied = true;
                             break;
                         }
@@ -127,6 +129,10 @@ final class MonsterSpawner {
                 continue;
             }
             List<ObjectEntry> group = encounter.getValue();
+            // A spent one-shot egg cannot replace survivors discarded on travel.
+            if ((egg.egg.typeWord & EggActivation.ONCE) != 0 && !group.isEmpty()) {
+                continue;
+            }
             for (int i = group.size() - 1; i >= 0; i--) {
                 ObjectEntry creature = group.get(i);
                 if (!world.isParty(creature) && !near(avatar, creature)) {

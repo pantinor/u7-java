@@ -6,15 +6,12 @@ import com.badlogic.gdx.graphics.Pixmap;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.EnumMap;
-import java.util.Map;
 import ultima7.GameData.Frame;
 import ultima7.GameData.Palette;
 import ultima7.GameData.ShapeRecord;
 
 final class MovementCursor implements com.badlogic.gdx.utils.Disposable {
 
-    private final Map<Direction, Cursor> arrows = new EnumMap<>(Direction.class);
     private Cursor hand;
     private Cursor greenSelect;
     private Cursor active;
@@ -26,9 +23,6 @@ final class MovementCursor implements com.badlogic.gdx.utils.Disposable {
         try {
             hand = create(pointers.frames[0], palette);
             greenSelect = create(pointers.frames[2], palette);
-            for (Direction direction : Direction.values()) {
-                arrows.put(direction, create(pointers.frames[8 + direction.compassIndex], palette));
-            }
         } catch (RuntimeException exception) {
             dispose();
             throw exception;
@@ -40,7 +34,6 @@ final class MovementCursor implements com.badlogic.gdx.utils.Disposable {
     }
 
     static Pixmap pixels(Frame frame, Palette palette) {
-        // The current map scale is 2x; these original pointers all fit a 32x32 hardware cursor.
         Pixmap image = new Pixmap(32, 32, Pixmap.Format.RGBA8888);
         image.setBlending(Pixmap.Blending.None);
         for (int y = 0; y < frame.height; y++) {
@@ -65,12 +58,12 @@ final class MovementCursor implements com.badlogic.gdx.utils.Disposable {
         }
     }
 
-    void show(Direction direction, boolean insideMap, boolean canGrab) {
+    void show(boolean insideMap, boolean canGrab) {
         if (!insideMap) {
             reset();
             return;
         }
-        Cursor next = canGrab ? greenSelect : direction == null ? hand : arrows.get(direction);
+        Cursor next = canGrab ? greenSelect : hand;
         if (next != active) {
             Gdx.graphics.setCursor(next);
             active = next;
@@ -87,10 +80,6 @@ final class MovementCursor implements com.badlogic.gdx.utils.Disposable {
     @Override
     public void dispose() {
         reset();
-        for (Cursor cursor : arrows.values()) {
-            cursor.dispose();
-        }
-        arrows.clear();
         if (greenSelect != null) {
             greenSelect.dispose();
             greenSelect = null;

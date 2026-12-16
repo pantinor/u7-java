@@ -39,6 +39,12 @@ final class SpellbookDialog extends Dialog {
     private int selected;
     private boolean ingredients, targeting, dismissed;
     private ObjectEntry supplyOwner;
+    private CombatControls tactics;
+
+    void queueWith(CombatControls controls) {
+        tactics = controls;
+        cast.setText("Queue cast");
+    }
 
     SpellbookDialog(GameData game, Skin skin, Inventory inventory, UsecodeWorld world, UsecodeScheduler scripts,
             List<ObjectEntry> books, Runnable closed) throws IOException {
@@ -382,6 +388,11 @@ final class SpellbookDialog extends Dialog {
     }
 
     private void commit(ObjectEntry target) {
+        if (tactics != null && tactics.paused()) {
+            tactics.queueSpell(magic, selected, target);
+            dismiss();
+            return;
+        }
         String error = magic.cast(selected, target);
         if (error == null) {
             dismiss();

@@ -39,6 +39,17 @@ final class NpcPathfinder {
     boolean done;
     List<Node> path;
     int expanded;
+    ObjectEntry opponent;
+
+    static boolean adjacent(WorldCollision world, ObjectEntry actor, ObjectEntry other, int x, int y, int z) {
+        if (Math.abs(z - other.tz) > 1) {
+            return false;
+        }
+        int dx = ActorMotion.x(other) - x, dy = ActorMotion.y(other) - y;
+        ShapeRecord a = world.record(actor.shapeIndex), b = world.record(other.shapeIndex);
+        return dx >= -a.get3dXtiles(actor.frameIndex) && dx <= b.get3dXtiles(other.frameIndex)
+                && dy >= -a.get3dYtiles(actor.frameIndex) && dy <= b.get3dYtiles(other.frameIndex);
+    }
 
     NpcPathfinder(WorldCollision world, ActorMotion motion, int x, int y, int z, int tolerance) {
         this.world = world;
@@ -76,13 +87,14 @@ final class NpcPathfinder {
                 done = true;
                 break;
             }
-            used++; // Stale queue entries also consume budget.
+            used++;
             if (costs.get(key(n.x, n.y, n.z)) != n.cost) {
                 continue;
             }
             expanded++;
             if (bed != null ? besideBed(world, bed, n.x, n.y, n.z)
-                    : Math.max(Math.abs(n.x - gx), Math.abs(n.y - gy)) <= tolerance && Math.abs(n.z - gz) <= 1) {
+                    : opponent != null ? adjacent(world, motion.actor, opponent, n.x, n.y, n.z)
+                            : Math.max(Math.abs(n.x - gx), Math.abs(n.y - gy)) <= tolerance && Math.abs(n.z - gz) <= 1) {
                 path = new ArrayList<>();
                 for (Node step = n; step.previous != null; step = step.previous) {
                     path.add(step);
@@ -97,6 +109,8 @@ final class NpcPathfinder {
                     continue;
                 }
                 int z = motion.walkingLift(n.x, n.y, n.z, x, y, null);
+                boolean yielding = z < 0 && world.passActor(motion.actor, n.x, n.y, n.z, x, y, false);
+                if (yielding) z = n.z;
                 ObjectEntry door = null;
                 if (z < 0) {
                     door = doorAt(world, x, y, n.z);
@@ -107,7 +121,8 @@ final class NpcPathfinder {
                 if (z < 0) {
                     continue;
                 }
-                int cost = n.cost + (d.dx != 0 && d.dy != 0 ? 14 : 10) + Math.abs(z - n.z) * 4 + (door == null ? 0 : 30);
+                int cost = n.cost + (d.dx != 0 && d.dy != 0 ? 14 : 10) + Math.abs(z - n.z) * 4
+                        + (door == null ? 0 : 30) + (yielding ? 3 : 0);
                 long key = key(x, y, z);
                 if (cost < costs.getOrDefault(key, Integer.MAX_VALUE)) {
                     costs.put(key, cost);

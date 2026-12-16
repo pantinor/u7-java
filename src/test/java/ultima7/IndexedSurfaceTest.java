@@ -30,6 +30,23 @@ public class IndexedSurfaceTest {
     }
 
     @Test
+    public void selectionOutlinePreservesInteriorAndOcclusion() {
+        IndexedSurface surface = new IndexedSurface(3, 3, transforms());
+        Frame actor = frame(3, 3, 5, 5, 5, 5, 5, 5, 5, 5, 5);
+        int[] colors = new int[256];
+        colors[5] = 0x112233ff;
+        colors[6] = 0x223344ff;
+        var output = java.nio.IntBuffer.allocate(9);
+        surface.reset(0, 0);
+        surface.draw(actor, 0, 0, false, false, 0xff4030ff);
+        surface.draw(frame(1, 1, 6), 0, 0, false);
+        surface.writeColors(colors, output);
+        assertEquals(output.get(0), colors[6]);
+        assertEquals(output.get(1), 0xff4030ff);
+        assertEquals(output.get(4), colors[5]);
+    }
+
+    @Test
     public void highlightFollowsVisibleItemPixelsAndClearsOnRelease() {
         IndexedSurface surface = new IndexedSurface(4, 1, transforms());
         Frame item = frame(4, 1, 5, 255, 6, 254);

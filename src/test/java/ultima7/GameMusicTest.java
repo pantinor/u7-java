@@ -4,15 +4,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.sound.midi.*;
 import static org.mockito.Mockito.*;
-import org.testng.SkipException;
 import org.testng.annotations.Test;
 import static org.testng.Assert.*;
 
 public class GameMusicTest {
     @Test
     public void playsMenuAndShutsDownWithoutASoundCard() throws Exception {
-        String dir = System.getProperty("ultima7.staticDir");
-        if (dir == null) throw new SkipException("Set ultima7.staticDir to original data");
+        String dir = TestGameData.directory();
         Synthesizer synth = mock(Synthesizer.class);
         Receiver receiver = mock(Receiver.class);
         when(synth.getReceiver()).thenReturn(receiver);
@@ -21,6 +19,8 @@ public class GameMusicTest {
         };
         try {
             assertEquals(music.volume(), .2f);
+            assertEquals(music.effectsVolume(), .8f);
+            music.setEffectsVolume(.65f);
             music.menu();
             verify(receiver, timeout(5000).atLeastOnce()).send(argThat(message ->
                     message instanceof ShortMessage && ((ShortMessage) message).getCommand() == ShortMessage.NOTE_ON),
@@ -33,6 +33,7 @@ public class GameMusicTest {
             verify(receiver, timeout(3000).atLeast(3)).send(any(SysexMessage.class), anyLong());
             assertEquals(music.track(), 10);
             music.setVolume(0);
+            assertEquals(music.effectsVolume(), .65f);
             verify(receiver, timeout(3000).atLeastOnce()).send(argThat(m -> m instanceof SysexMessage
                     && m.getLength() == 8 && m.getMessage()[5] == 0 && m.getMessage()[6] == 0), anyLong());
             music.setVolume(.5f);
@@ -48,8 +49,7 @@ public class GameMusicTest {
 
     @Test
     public void readsOriginalScores() throws Exception {
-        String dir = System.getProperty("ultima7.staticDir");
-        if (dir == null) throw new SkipException("Set ultima7.staticDir to original data");
+        String dir = TestGameData.directory();
         byte[] menu = Files.readAllBytes(Path.of(dir, "INTRORDM.DAT"));
         for (int i = 0; i < 6; i++) assertTrue(GameMusic.read(menu, i).getTickLength() > 0);
         byte[] music = Files.readAllBytes(Path.of(dir, "MT32MUS.DAT"));

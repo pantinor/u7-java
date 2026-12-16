@@ -20,6 +20,7 @@ class GameMusic {
     private volatile int current = -1;
     private boolean paused, unavailable;
     private volatile float volume = .20f;
+    private float effectsVolume = .80f;
 
     GameMusic(Path directory) {
         this.directory = directory;
@@ -125,6 +126,14 @@ class GameMusic {
 
     float volume() {
         return volume;
+    }
+
+    float effectsVolume() {
+        return effectsVolume;
+    }
+
+    void setEffectsVolume(float value) {
+        effectsVolume = Math.max(0, Math.min(1, value));
     }
 
     void setVolume(float value) {

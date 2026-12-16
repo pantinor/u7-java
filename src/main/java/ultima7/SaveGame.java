@@ -39,7 +39,7 @@ final class SaveGame {
 
     static final class ActorState {
 
-        int object, spawnEgg;
+        int object, spawnEgg, body;
         Integer alignment, schedule;
         double wakeAt;
         int[] properties;
@@ -129,16 +129,6 @@ final class SaveGame {
         return object.objectId;
     }
 
-    void restoreLegacyBook(Spellbook original) {
-        ObjectEntry match = null;
-        for (ObjectEntry entry : index) {
-            if (entry == null || entry.shapeIndex != Spellbook.SHAPE) continue;
-            if (match != null) return;
-            match = entry;
-        }
-        if (match != null) match.spellbook = original;
-    }
-
     ObjectEntry object(int id) {
         if (id == 0) {
             return null;
@@ -195,7 +185,6 @@ final class SaveGame {
         return save;
     }
 
-    // Parents always precede children. Roots store absolute tile coordinates.
     private void writeObject(DataOutputStream out, GameData game, UsecodeWorld state, ObjectEntry o,
             int owner, BitSet visited, int depth) throws IOException {
         require(depth <= 64, "Inventory too deep");
@@ -212,7 +201,7 @@ final class SaveGame {
         out.writeInt(owner == 0 ? ActorMotion.y(o) : o.ty);
         out.writeInt(o.tz);
         out.writeInt(o.shapeIndex);
-        out.writeInt(o.frameIndex);
+        out.writeInt(o.npc == null ? o.frameIndex : state.persistentFrame(o));
         out.writeInt(o.quality);
         out.writeInt(o.inventorySlot);
         if (o.shapeIndex == Spellbook.SHAPE) {
@@ -221,7 +210,8 @@ final class SaveGame {
             out.writeByte(book.bookmark);
         }
         out.writeLong(state.objectFlags(o));
-        out.writeByte((o.fixed ? 1 : 0) | (o.flat ? 2 : 0) | (o.hidden ? 4 : 0) | (o.egg != null ? 8 : 0));
+        out.writeByte((o.fixed ? 1 : 0) | (o.flat ? 2 : 0) | (o.hidden ? 4 : 0) | (o.egg != null ? 8 : 0)
+                | (o.defeated ? 16 : 0) | (o.corpse ? 32 : 0));
         if (o.egg != null) {
             out.writeInt(o.egg.typeWord);
             out.writeInt(o.egg.probability);
@@ -264,11 +254,9 @@ final class SaveGame {
             o.inventorySlot = input.readInt();
             if (o.shapeIndex == Spellbook.SHAPE) {
                 o.spellbook = new Spellbook();
-                if (metadata.formatVersion >= 2) {
-                    input.readFully(o.spellbook.circles);
-                    o.spellbook.bookmark = input.readByte();
-                    require(o.spellbook.bookmark >= -1 && o.spellbook.bookmark < 72, "Invalid spell bookmark");
-                }
+                input.readFully(o.spellbook.circles);
+                o.spellbook.bookmark = input.readByte();
+                require(o.spellbook.bookmark >= -1 && o.spellbook.bookmark < 72, "Invalid spell bookmark");
             }
             long bits = input.readLong();
             if (bits != 0 || npc >= 0) {
@@ -278,6 +266,10 @@ final class SaveGame {
             o.fixed = (traits & 1) != 0;
             o.flat = (traits & 2) != 0;
             o.hidden = (traits & 4) != 0;
+            o.defeated = (traits & 16) != 0;
+            o.corpse = (traits & 32) != 0;
+            require(!o.defeated || npc >= 0 && o.hidden, "Invalid defeated actor");
+            require(!o.corpse || npc < 0, "Invalid corpse");
             if ((traits & 8) != 0) {
                 o.egg = new EggData(input.readInt(), input.readInt(), input.readInt(), input.readInt());
             }
@@ -317,7 +309,14 @@ final class SaveGame {
         }
 
         for (ActorState state : world.actors) {
-            if (state.spawnEgg == 0) continue;
+            if (state.body != 0) {
+                ObjectEntry deceased = object(state.object);
+                deceased.body = object(state.body);
+                require(deceased.defeated && deceased.body.corpse, "Invalid body reference");
+            }
+            if (state.spawnEgg == 0) {
+                continue;
+            }
             Integer id = creatures.remove(state.object);
             ObjectEntry actor = object(state.object), egg = object(state.spawnEgg);
             require(id != null && egg != null && egg.egg != null && egg.egg.type() == 1
@@ -409,7 +408,7 @@ final class SaveGame {
 
     private static Metadata metadata(ZipFile zip) throws IOException {
         Metadata m = json().fromJson(Metadata.class, new String(bytes(zip, "metadata.json"), UTF_8));
-        if ((m.formatVersion != 1 && m.formatVersion != 2) || !"BLACK_GATE".equals(m.game) || m.name == null || m.name.length() > 64) {
+        if (m.formatVersion != 2 || !"BLACK_GATE".equals(m.game) || m.name == null || m.name.length() > 64) {
             throw new IOException("Unsupported save format");
         }
         return m;

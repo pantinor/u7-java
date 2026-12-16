@@ -227,17 +227,3 @@ white
   orig: 1, 1
   offset: 0, 0
   index: -1
-journal-check-off
-  rotate: false
-  xy: 68, 5
-  size: 20, 20
-  orig: 20, 20
-  offset: 0, 0
-  index: -1
-journal-check-on
-  rotate: false
-  xy: 90, 5
-  size: 20, 20
-  orig: 20, 20
-  offset: 0, 0
-  index: -1

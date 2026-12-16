@@ -13,7 +13,7 @@ final class IndexedSurface {
     final int width;
     final int height;
     private final byte[] pixels;
-    private boolean[] highlighted;
+    private int[] highlighted;
     private boolean hasHighlights;
     private final List<Xform> transforms;
     private int originX;
@@ -38,9 +38,13 @@ final class IndexedSurface {
     }
 
     void draw(Frame frame, int worldX, int worldY, boolean translucent, boolean highlight) {
-        if (highlight && !hasHighlights) {
-            if (highlighted == null) highlighted = new boolean[pixels.length];
-            else Arrays.fill(highlighted, false);
+        draw(frame, worldX, worldY, translucent, highlight, 0);
+    }
+
+    void draw(Frame frame, int worldX, int worldY, boolean translucent, boolean highlight, int outline) {
+        if ((highlight || outline != 0) && !hasHighlights) {
+            if (highlighted == null) highlighted = new int[pixels.length];
+            else Arrays.fill(highlighted, 0);
             hasHighlights = true;
         }
         int left = Math.max(0, originX - worldX);
@@ -65,11 +69,20 @@ final class IndexedSurface {
                     pixels[dest] = (byte) color;
                 }
                 // Opaque foreground sprites cover items, but glass leaves them visible.
-                if (hasHighlights && (highlight || !translucent || color < FIRST_TRANSLUCENT)) {
-                    highlighted[dest] = highlight;
+                if (hasHighlights && (highlight || outline != 0 || !translucent || color < FIRST_TRANSLUCENT)) {
+                    highlighted[dest] = highlight ? 0x39ff14ff
+                            : outline != 0 && edge(frame, src, x, y) ? outline : 0;
                 }
             }
         }
+    }
+
+    private static boolean edge(Frame frame, int src, int x, int y) {
+        int transparent = GameData.Palette.TRANSPARENT_INDEX;
+        return x == 0 || y == 0 || x == frame.width - 1 || y == frame.height - 1
+                || (frame.pixels.get(src - 1) & 255) == transparent || (frame.pixels.get(src + 1) & 255) == transparent
+                || (frame.pixels.get(src - frame.width) & 255) == transparent
+                || (frame.pixels.get(src + frame.width) & 255) == transparent;
     }
 
     void writeColors(int[] colors, java.nio.IntBuffer destination) {
@@ -79,7 +92,7 @@ final class IndexedSurface {
             return;
         }
         for (int i = 0; i < pixels.length; i++) {
-            destination.put(highlighted[i] ? 0x39ff14ff : colors[pixels[i] & 255]);
+            destination.put(highlighted[i] != 0 ? highlighted[i] : colors[pixels[i] & 255]);
         }
     }
 

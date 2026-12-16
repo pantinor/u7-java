@@ -5,7 +5,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import org.testng.SkipException;
 import org.testng.annotations.Test;
 import ultima7.GameData.ObjectEntry;
 import static org.testng.Assert.*;
@@ -43,8 +42,7 @@ public class SignTest {
     }
 
     @Test public void originalSignTombstoneAndPlaqueTextsAreReadFromUsecode() throws Exception {
-        String directory = System.getProperty("ultima7.staticDir");
-        if (directory == null) throw new SkipException("Set ultima7.staticDir to original game data");
+        String directory = TestGameData.directory();
         Path root = Path.of(directory); Usecode code = new Usecode(root.resolve("USECODE"));
         byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));
         List<GameData.ShapeRecord> records = new ArrayList<>();

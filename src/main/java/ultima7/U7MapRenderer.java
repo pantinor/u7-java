@@ -57,7 +57,9 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         this.seconds = seconds;
     }
 
-    boolean isObserverInside() { return visibility.getCutoffLift() < 31; }
+    boolean isObserverInside() {
+        return visibility.getCutoffLift() < 31;
+    }
 
     void setDraggedObject(ObjectEntry object) {
         draggedObject = object;
@@ -117,6 +119,17 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     @Override
     public void render() {
         render(false);
+    }
+
+    private ObjectEntry selected, focused;
+
+    void selectActors(ObjectEntry selected, ObjectEntry focused) {
+        this.selected = selected;
+        this.focused = focused;
+    }
+
+    Iterable<ObjectEntry> visibleObjects() {
+        return drawnObjects;
     }
 
     void render(boolean highlightItems) {
@@ -204,7 +217,9 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                         if (ground.isRawChunkBits() && ground.frames.length > 0) {
                             indexedSurface.draw(ground.frames[nearby.frameIndex], col * TILE_DIM,
                                     (MAP_TILE_HEIGHT - row - 1) * TILE_DIM, false);
-                            if (weather == null) batch.draw(ground.frames[nearby.frameIndex].texture, x, y, dim, dim);
+                            if (weather == null) {
+                                batch.draw(ground.frames[nearby.frameIndex].texture, x, y, dim, dim);
+                            }
                         }
                         x += layerTileWidth;
                         continue;
@@ -213,7 +228,9 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                     TextureRegion tr = rec.frames[shape.frameIndex].texture;
                     indexedSurface.draw(rec.frames[shape.frameIndex], col * TILE_DIM,
                             (MAP_TILE_HEIGHT - row - 1) * TILE_DIM, false);
-                    if (weather == null) batch.draw(tr, x, y, dim, dim);
+                    if (weather == null) {
+                        batch.draw(tr, x, y, dim, dim);
+                    }
 
                     x += layerTileWidth;
                 }
@@ -242,8 +259,12 @@ public class U7MapRenderer implements MapRenderer, Disposable {
             for (ObjectEntry object : drawnObjects) {
                 drawObject(object, highlightItems);
             }
-            if (weather != null) drawAtmosphere(peek);
-            if (!peek) drawDungeonMask(worldView);
+            if (weather != null) {
+                drawAtmosphere(peek);
+            }
+            if (!peek) {
+                drawDungeonMask(worldView);
+            }
 
         } finally {
             endRender();
@@ -263,11 +284,17 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         int lights = 0;
         for (ObjectEntry item : drawnObjects) {
             if (Math.abs(ActorMotion.x(item) - observerX) > 8
-                    || Math.abs(ActorMotion.y(item) - observerY) > 8) continue;
-            if (game.records.get(item.shapeIndex).isLightSource()) lights++;
+                    || Math.abs(ActorMotion.y(item) - observerY) > 8) {
+                continue;
+            }
+            if (game.records.get(item.shapeIndex).isLightSource()) {
+                lights++;
+            }
             if (item.npc != null) {
                 for (ObjectEntry held : item.contents) {
-                    if (Inventory.inHand(held) && game.records.get(held.shapeIndex).isLightSource()) lights++;
+                    if (Inventory.inHand(held) && game.records.get(held.shapeIndex).isLightSource()) {
+                        lights++;
+                    }
                 }
             }
         }
@@ -283,8 +310,12 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     }
 
     private void disposeMap() {
-        if (mapTexture != null) mapTexture.dispose();
-        if (mapPixels != null) mapPixels.dispose();
+        if (mapTexture != null) {
+            mapTexture.dispose();
+        }
+        if (mapPixels != null) {
+            mapPixels.dispose();
+        }
     }
 
     private void drawObject(ObjectEntry e, boolean highlightItems) {
@@ -313,8 +344,10 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         int worldX = hotspotX - frame.xleft;
         int worldY = hotspotY - frame.yabove;
         indexedSurface.draw(frame, worldX, worldY, rec.isTranslucent(),
-                highlightItems && Inventory.movable(e, rec));
-        if (weather != null) return;
+                highlightItems && Inventory.movable(e, rec), e == focused ? 0xff4030ff : e == selected ? 0x37acffff : 0);
+        if (weather != null) {
+            return;
+        }
         if (rec.isTranslucent() && frame.hasTranslucentPixels()) {
             ResolvedSprite resolved = resolvedSprites.computeIfAbsent(frame, ResolvedSprite::new);
             batch.flush();
@@ -342,7 +375,9 @@ public class U7MapRenderer implements MapRenderer, Disposable {
 
     private void drawDungeonMask(Rectangle worldView) {
         List<Rectangle> spans = visibility.maskedSpans(worldView);
-        if (spans.isEmpty()) return;
+        if (spans.isEmpty()) {
+            return;
+        }
         float previousColor = batch.getPackedColor();
         batch.setColor(0, 0, 0, 1);
         for (Rectangle span : spans) {

@@ -266,6 +266,11 @@ public final class GameData implements Disposable {
 
         MonsterData monster;
         int readyType = -1, armor = -1, damage = -1;
+        int armorImmunity, damageType;
+        int attackAnimation = 2;
+        int attackSound = -1;
+        int ammo = -1;
+        boolean lucky, autoHit, noDamage;
         boolean readySpell;
         int weight, volume;
 
@@ -675,6 +680,8 @@ public final class GameData implements Disposable {
         public boolean fixed;
         public ObjectEntry owner;
         boolean hidden;
+        boolean defeated, corpse;
+        ObjectEntry body;
         public int inventorySlot = -1;
         public final List<ObjectEntry> contents = new ArrayList<>();
         public Frame frame;

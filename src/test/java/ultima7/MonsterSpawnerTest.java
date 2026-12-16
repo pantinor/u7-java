@@ -56,7 +56,7 @@ public class MonsterSpawnerTest {
         }
     }
 
-    @Test public void oneShotCreatureSleepsAndDoesNotReturn() throws Exception {
+    @Test public void oneShotSurvivorPersistsUntilKilled() throws Exception {
         try (Fixture f = new Fixture(20, 20, 15, NpcSimulationTest.timetable(new int[0][]))) {
             ObjectEntry egg = egg(f, 1 | EggActivation.ONCE, NpcSimulation.SLEEP);
             setup(f, MonsterData.WALK);
@@ -65,13 +65,42 @@ public class MonsterSpawnerTest {
             assertSame(actor.npc.spawnEgg, egg);
             assertEquals(f.world.intrinsic(0x3c, new Object[]{actor}, actor), 2);
             assertTrue(f.world.cannotAct(actor, false));
+            f.world.applyCombatDamage(actor, 1);
+            int hp = f.world.health(actor);
             ActorMotion avatar = new ActorMotion(f.data.collision, f.avatar);
             assertTrue(avatar.move(90, 90, 0));
             f.run(.2);
-            assertNull(f.world.actor(-actor.npc.id));
+            assertSame(f.world.actor(-actor.npc.id), actor);
             assertTrue(avatar.move(8, 8, 0));
             f.run(.2);
+            assertSame(f.world.actor(-actor.npc.id), actor);
+            assertEquals(f.world.health(actor), hp);
+            assertEquals(f.world.actors().size(), 3);
+            f.world.applyCombatDamage(actor, 100);
+            assertNull(f.world.actor(-actor.npc.id));
+            assertTrue(avatar.move(90, 90, 0));
+            f.run(.2);
+            assertTrue(avatar.move(8, 8, 0));
+            f.run(.2);
+            assertTrue((egg.egg.typeWord & EggActivation.HATCHED) != 0);
             assertEquals(f.world.actors().size(), 2);
+        }
+    }
+
+    @Test public void blockedOneShotCanRetryOnceTerrainAllowsPlacement() throws Exception {
+        try (Fixture f = new Fixture(20, 20, 15, NpcSimulationTest.timetable(new int[0][]))) {
+            ObjectEntry egg = egg(f, 1 | 7 << 4 | EggActivation.ONCE, 17);
+            f.data.shape(41, false, true, 1, 1, 0);
+            UsecodeScheduler scheduler = setup(f, MonsterData.SWIM);
+            scheduler.schedule(egg, List.of(0x48), 1);
+            f.run(.5);
+            assertEquals(f.world.actors().size(), 2);
+            assertEquals(egg.egg.typeWord & EggActivation.HATCHED, 0);
+            f.data.terrain(13, 8, 41);
+            scheduler.schedule(egg, List.of(0x48), 1);
+            f.run(.5);
+            assertEquals(f.world.actors().size(), 3);
+            assertTrue((egg.egg.typeWord & EggActivation.HATCHED) != 0);
         }
     }
 
@@ -91,6 +120,21 @@ public class MonsterSpawnerTest {
             assertEquals(ActorMotion.y(fish), 8);
             assertEquals(f.sim.scheduleType(fish), 17);
             assertEquals(f.data.collision.findWalkingLift(13, 8, 0, 4, f.avatar), -1);
+        }
+    }
+
+    @Test public void spawnedOpponentFollowsThePartyAndIsReleasedOnDespawn() throws Exception {
+        try (Fixture f = new Fixture(20, 20, 15, NpcSimulationTest.timetable(new int[0][]))) {
+            egg(f, 1, NpcSimulation.COMBAT);
+            setup(f, MonsterData.WALK);
+            f.run(2);
+            ObjectEntry creature = f.world.actor(-MonsterSpawner.FIRST_ID);
+            assertSame(f.sim.state(creature).opponent, f.avatar);
+            assertEquals(CombatAI.distance(creature, f.avatar), 1);
+            assertTrue(new ActorMotion(f.data.collision, f.avatar).move(90, 90, 0));
+            f.run(1);
+            assertNull(f.sim.state(creature));
+            assertFalse(f.sim.combat.ready(creature));
         }
     }
 

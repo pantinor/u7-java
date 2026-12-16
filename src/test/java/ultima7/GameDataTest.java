@@ -16,7 +16,6 @@ import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import utils.FreeTypeSkin;
 import com.badlogic.gdx.graphics.GL20;
 import java.nio.file.Path;
-import org.testng.SkipException;
 import com.badlogic.gdx.backends.headless.mock.graphics.MockGraphics;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
@@ -47,8 +46,7 @@ public class GameDataTest {
 
     @Test
     public void loadsAndDisposesOriginalWorld() throws Exception {
-        String directory = System.getProperty("ultima7.staticDir");
-        if (directory == null) throw new SkipException("Set ultima7.staticDir to original game data");
+        String directory = TestGameData.directory();
         Path root = Path.of(directory);
         Graphics graphics = Gdx.graphics;
         GL20 gl = Gdx.gl;
@@ -82,6 +80,7 @@ public class GameDataTest {
                 checkFountains(game);
                 checkWolfEncounter(game);
                 checkDebrisMove(game);
+                checkTeleportEggs(game);
                 Chunk last = game.regions[11][11].chunks[15][15];
                 ByteBuffer map = ByteBuffer.wrap(java.nio.file.Files.readAllBytes(root.resolve("U7MAP")))
                         .order(ByteOrder.LITTLE_ENDIAN);
@@ -108,6 +107,38 @@ public class GameDataTest {
             Gdx.gl20 = gl20;
             Gdx.graphics = graphics;
         }
+    }
+
+    private void checkTeleportEggs(GameData game) throws Exception {
+        var map = new WorldCollision(game.regions, game.records);
+        var world = new UsecodeWorld(game.regions, game.records);
+        var sim = new NpcSimulation(map, NpcSchedules.load(game.staticDir.resolve("SCHEDULE.DAT")), world);
+        var scripts = new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")), game.flags, world, map,
+                (actor, session) -> {}, line -> {});
+        ObjectEntry avatar = world.actor(-356);
+        var motion = new ActorMotion(map, avatar);
+        // Trinsic tree, cheat-room rune, frame-6 type-7 destination, and linked raised destination.
+        int[][] trips = {{1049, 2267, 1, 1895, 1207, 0}, {1837, 1158, 1, 996, 2216, 0},
+            {2104, 744, 0, 2151, 791, 0}, {2886, 2456, 1, 2918, 2360, 1}};
+        for (int[] trip : trips) {
+            assertTrue(motion.move(trip[0], trip[1], trip[2]));
+            scripts.update(sim.elapsedSeconds(), 12);
+            assertEquals(ActorMotion.x(avatar), trip[3], "Teleport from " + trip[0] + "," + trip[1]);
+            assertEquals(ActorMotion.y(avatar), trip[4]);
+            assertEquals(avatar.tz, trip[5]);
+        }
+        // Approach the Trinsic rune from the floor. The edge of the platform triggers first.
+        assertTrue(motion.move(1837, 1161, 0));
+        var player = new PlayerMovement(map, game.records.get(avatar.shapeIndex).get3dHeight(), avatar);
+        var controls = new CombatControls(world, sim, player, map, message -> fail(message));
+        controls.move(1837, 1159);
+        for (int i = 0; i < 8 && controls.order(avatar) != null; i++) {
+            controls.stepAvatar();
+            scripts.update(i * .1, 12);
+        }
+        assertEquals(player.getX(), 996);
+        assertEquals(player.getY(), 2216);
+        assertNull(controls.order(avatar));
     }
 
     private static void click(Actor actor) {
@@ -146,23 +177,45 @@ public class GameDataTest {
             Stage stage = new Stage(new ScreenViewport(), batch);
             SaveGameDialog.Load start = mock(SaveGameDialog.Load.class);
             Ultima7.StartScreen menu = new Ultima7.StartScreen(start, stage, skin, ankh);
-            try {
+            try (var f = new NpcSimulationTest.Fixture(10, 10, 15, NpcSimulationTest.timetable(new int[0][]))) {
                 menu.show();
                 verify(Gdx.input).setInputProcessor(stage);
                 menu.resize(1456, 912);
                 menu.render(0);
                 GameMusic music = mock(GameMusic.class);
                 when(music.volume()).thenReturn(.2f);
-                var control = GameScreen.musicVolume(skin, new Image(ankh), music);
+                when(music.effectsVolume()).thenReturn(.8f);
+                Runnable preview = mock(Runnable.class);
+                var control = GameScreen.bottomControls(skin, music, preview);
                 stage.addActor(control);
                 menu.render(0);
                 com.badlogic.gdx.scenes.scene2d.ui.Slider slider = control.findActor("music-volume");
+                com.badlogic.gdx.scenes.scene2d.ui.Slider effects = control.findActor("effects-volume");
+                assertEquals(effects.getValue(), 80f);
+                assertNull(control.findActor("pause-combat"));
+                assertNull(control.findActor("pause-injury"));
+                menu.resize(1024, 768);
+                menu.render(0);
+                assertTrue(slider.getX() >= 302);
+                assertEquals(slider.getX(), effects.getX());
+                assertTrue(slider.getY() >= effects.getTop());
+                assertTrue(slider.getTop() <= 80);
+                assertEquals(effects.getRight(), stage.getWidth() - 24);
+                menu.resize(1456, 912);
+                menu.render(0);
                 assertEquals(slider.getRight(), stage.getWidth() - 24);
-                assertEquals(slider.getY(), 8f);
+                assertEquals(slider.getRight(), effects.getRight());
                 assertNull(control.hit(100, 100, true));
                 assertEquals(slider.getValue(), 20f);
                 slider.setValue(0);
                 verify(music).setVolume(0f);
+                assertEquals(effects.getValue(), 80f);
+                effects.setValue(45);
+                verify(music).setEffectsVolume(.45f);
+                assertEquals(slider.getValue(), 0f);
+                verifyNoInteractions(preview);
+                click(effects);
+                verify(preview).run();
                 slider.setValue(65);
                 verify(music).setVolume(.65f);
                 control.remove();
@@ -424,12 +477,14 @@ public class GameDataTest {
         ObjectEntry wolf = pack.get(0);
         int x = ActorMotion.x(wolf), y = ActorMotion.y(wolf);
         boolean moved = false;
-        for (int i = 0; i < 160; i++) {
+        // Stop once movement is verified, before random combat can end the encounter.
+        for (int i = 0; i < 160 && !moved; i++) {
             sim.act(.05f);
             moved |= ActorMotion.x(wolf) != x || ActorMotion.y(wolf) != y;
         }
         assertTrue(moved, "A wolf should roam near its encounter");
-        world.intrinsic(0x21, new Object[]{wolf, 3, -2}, wolf);
+        assertEquals(world.applyCombatDamage(wolf, world.health(wolf)), world.actorProperties(wolf)[0]);
+        assertTrue(world.asleep(wolf));
         Path file = java.nio.file.Files.createTempFile("wolf-encounter", ".u7save");
         try {
             SaveGame.capture(game, world, sim, scripts, "Wolves", null).write(file);
@@ -445,6 +500,8 @@ public class GameDataTest {
                 ObjectEntry restored = next.actor(-wolf.npc.id);
                 assertSame(restored.npc.spawnEgg, loaded.object(egg.objectId));
                 assertEquals(next.actorProperties(restored), world.actorProperties(wolf));
+                assertTrue(next.asleep(restored));
+                assertEquals(clock.wakeAt(restored), sim.wakeAt(wolf), .001);
                 assertEquals(ActorMotion.x(restored), ActorMotion.x(wolf));
                 assertEquals(ActorMotion.y(restored), ActorMotion.y(wolf));
                 clock.act(.05f);
@@ -456,9 +513,50 @@ public class GameDataTest {
                 assertNull(clock.state(restored));
                 assertFalse(next.actors().stream().anyMatch(o -> o == restored));
                 assertEquals(restored.npc.spawnEgg.egg.typeWord & EggActivation.HATCHED, 0);
+                // Reuse this cleared encounter to exercise the original drake equipment and corpse.
+                ObjectEntry source = restored.npc.spawnEgg;
+                source.egg = new GameData.EggData(source.egg.typeWord, 100, (source.egg.data1 & 0xff03) | 4, 505);
                 assertTrue(traveler.move(1071, 2360, 0));
                 clock.act(.05f);
-                assertTrue(next.actors().stream().anyMatch(o -> o.npc.spawnEgg == restored.npc.spawnEgg));
+                ObjectEntry drake = next.actors().stream().filter(o -> o.npc.spawnEgg == source).findFirst().orElseThrow();
+                assertEquals(drake.shapeIndex, 505);
+                assertTrue(drake.contents.stream().anyMatch(i -> i.shapeIndex == 857));
+                var inventory = new Inventory(copy.records, next.actor(-356));
+                ObjectEntry bag = inventory.create(802, 0, 0);
+                assertTrue(inventory.transfer(bag, drake));
+                assertTrue(inventory.add(bag, 3, 644, 0, 0));
+                bag.inventorySlot = Equipment.Slot.HAND.id;
+                int dx = ActorMotion.x(drake), dy = ActorMotion.y(drake);
+                int lift = terrain.findWalkingLift(dx, dy, drake.tz, 3, drake);
+                next.applyCombatDamage(drake, 200);
+                assertTrue(drake.hidden && drake.contents.isEmpty());
+                ObjectEntry body = drake.body;
+                assertEquals(body.shapeIndex, 778);
+                assertEquals(body.frameIndex & 31, 8);
+                assertTrue(inventory.container(body));
+                assertSame(bag.owner, body);
+                assertEquals(bag.inventorySlot, -1);
+                assertEquals(terrain.findWalkingLift(dx, dy, drake.tz, 3), lift);
+                assertEquals(next.applyCombatDamage(drake, 1), 0);
+                ObjectEntry coins = bag.contents.get(0);
+                assertTrue(inventory.transfer(coins, next.actor(-356)));
+                SaveGame.capture(copy, next, clock, resumed, "Loot", null).write(file);
+                SaveGame loot = SaveGame.read(file);
+                GameData after = GameDataLoader.savedGame(copy.staticDir, loot);
+                try {
+                    assertNull(clock.state(drake));
+                    assertNull(drake.currentChunk);
+                    assertFalse(loot.world.actors.stream().anyMatch(a -> a.spawnEgg == source.objectId));
+                    assertTrue((loot.object(source.objectId).egg.typeWord & EggActivation.HATCHED) != 0);
+                    ObjectEntry savedBody = loot.object(body.objectId);
+                    assertTrue(savedBody.corpse);
+                    assertSame(loot.object(bag.objectId).owner, savedBody);
+                    assertTrue(loot.object(bag.objectId).contents.isEmpty());
+                    assertEquals(loot.object(coins.objectId).owner.npc.id, 0);
+                    assertEquals(savedBody.contents.size(), body.contents.size());
+                } finally {
+                    after.dispose();
+                }
             } finally {
                 copy.dispose();
             }

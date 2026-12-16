@@ -54,7 +54,9 @@ final class UsecodeWorld implements Usecode.World {
     private Usecode.Session interactWithTarget(ObjectEntry item, ObjectEntry target) {
         // Only this invocation sees the preselected click_on_item result.
         return scripts.interact(item, (id, args, caller) -> {
-            if (id == 0x33) return List.of(target, x(target), y(target), target.tz);
+            if (id == 0x33) {
+                return List.of(target, x(target), y(target), target.tz);
+            }
             // Black Gate checks okay_to_take before eating. Carried provisions
             // belong to the party. Ground food stores this flag in quality bit 3.
             if (id == 0x88 && isFood(item) && actor(args[0]) == item && integer(args[1]) == 11
@@ -62,7 +64,9 @@ final class UsecodeWorld implements Usecode.World {
                 return 1;
             }
             // The port has no guard response for taking food yet.
-            if (id == 0x7a && isFood(item)) return 0;
+            if (id == 0x7a && isFood(item)) {
+                return 0;
+            }
             return intrinsic(id, args, caller);
         });
     }
@@ -84,22 +88,32 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     static String hunger(int food) {
-        if (food == 0) return "Starving";
-        if (food <= 4) return "Very hungry";
-        if (food <= 9) return "Hungry";
+        if (food == 0) {
+            return "Starving";
+        }
+        if (food <= 4) {
+            return "Very hungry";
+        }
+        if (food <= 9) {
+            return "Hungry";
+        }
         return "Fed";
     }
 
     void spendMana(ObjectEntry caster, int cost) {
         int[] stats = properties.get(caster);
-        if (cost < 0 || cost > stats[5]) throw new IllegalArgumentException("Invalid mana cost");
+        if (cost < 0 || cost > stats[5]) {
+            throw new IllegalArgumentException("Invalid mana cost");
+        }
         stats[5] -= cost;
     }
 
     void recoverMana() {
         for (ObjectEntry member : partyMembers()) {
             int[] stats = properties.get(member);
-            if (isDead(member) || stats[9] <= 9 || (objectFlags(member) & (1L << 8)) != 0) continue;
+            if (isDead(member) || stats[9] <= 9 || (objectFlags(member) & (1L << 8)) != 0) {
+                continue;
+            }
             if (stats[5] < stats[6]) {
                 stats[5] = Math.min(stats[6], stats[5] + 1 + random.nextInt(Math.max(1, stats[6] / 3)));
             }
@@ -112,12 +126,16 @@ final class UsecodeWorld implements Usecode.World {
 
     void useFood(Random rolls) {
         for (ObjectEntry member : partyMembers()) {
-            if (isDead(member)) continue;
+            if (isDead(member)) {
+                continue;
+            }
             int[] stats = properties.get(member);
             stats[9] = Math.max(0, stats[9] - rolls.nextInt(4));
             int food = stats[9];
-            if (food > 9 || scripts == null || cannotAct(member, false) || stats[3] <= 0) continue;
-            // Exult Actor::say_hunger_message: 1/2, 2/3 and 3/4 as hunger grows.
+            if (food > 9 || scripts == null || cannotAct(member, false) || stats[3] <= 0) {
+                continue;
+            }
+
             if (rolls.nextInt(food == 0 ? 4 : food <= 4 ? 3 : 2) != 0) {
                 scripts.say(member, food == 0 ? "I am starving!" : food <= 4
                         ? "I must have food!" : "I am hungry.");
@@ -127,21 +145,35 @@ final class UsecodeWorld implements Usecode.World {
 
     String feed(ObjectEntry item, ObjectEntry member) {
         if (!isFood(item) || scripts == null || member == null || member.npc == null
-                || member != avatar && !isParty(member)) return "Choose a party member.";
+                || member != avatar && !isParty(member)) {
+            return "Choose a party member.";
+        }
         if (cannotAct(member, false) || properties.get(member)[3] <= 0) {
             return name(member) + " cannot eat right now.";
         }
-        if (item.owner == null && item.currentChunk == null) return "That item is no longer available.";
+        if (item.owner == null && item.currentChunk == null) {
+            return "That item is no longer available.";
+        }
         int[] stats = properties.get(member);
         int before = stats[9];
         Usecode.Session result = interactWithTarget(item, member);
-        if (result == null) return "That cannot be eaten.";
-        for (int i = 0; i < 64 && result.waiting() == Usecode.Wait.TEXT; i++) result.advance();
+        if (result == null) {
+            return "That cannot be eaten.";
+        }
+        for (int i = 0; i < 64 && result.waiting() == Usecode.Wait.TEXT; i++) {
+            result.advance();
+        }
         boolean consumed = item.owner == null && item.currentChunk == null;
         // Black Gate can still send a food increment after a refusal.
-        if (!consumed) stats[9] = before;
-        if (result.waiting() == Usecode.Wait.ERROR) return result.error();
-        if (!consumed) return name(member) + " declined.";
+        if (!consumed) {
+            stats[9] = before;
+        }
+        if (result.waiting() == Usecode.Wait.ERROR) {
+            return result.error();
+        }
+        if (!consumed) {
+            return name(member) + " declined.";
+        }
         return name(member) + " - Food " + stats[9] + " / 31";
     }
 
@@ -221,6 +253,10 @@ final class UsecodeWorld implements Usecode.World {
         return id;
     }
 
+    void equipCreature(ObjectEntry creature, MonsterData info, Random random) {
+        info.equip(creature, inventory, random);
+    }
+
     void registerCreature(ObjectEntry creature) {
         actors.put(creature.npc.id, creature);
         properties.put(creature, creature.npc.properties.clone());
@@ -236,7 +272,9 @@ final class UsecodeWorld implements Usecode.World {
             if (simulation != null) {
                 simulation.unregisterCreature(object);
             }
-            scripts.unregisterCreature(object);
+            if (scripts != null) {
+                scripts.unregisterCreature(object);
+            }
             actors.remove(object.npc.id);
             flags.remove(object);
             properties.remove(object);
@@ -322,16 +360,109 @@ final class UsecodeWorld implements Usecode.World {
         this.simulation = simulation;
     }
 
+    void partyArrived() {
+        if (simulation != null) simulation.partyArrived();
+    }
+
     boolean isParty(ObjectEntry actor) {
         return (flags.getOrDefault(actor, 0L) & 1L << 6) != 0;
+    }
+
+    int alignment(ObjectEntry actor) {
+        return alignments.getOrDefault(actor, actor.npc.status >> 3 & 3);
+    }
+
+    int combatAlignment(ObjectEntry actor) {
+        if (actor == avatar || isParty(actor)) {
+            return CombatAI.GOOD;
+        }
+        return alignment(actor);
     }
 
     int[] actorProperties(ObjectEntry actor) {
         return properties.get(actor).clone();
     }
 
+    CombatResolver.Stats combatStats(ObjectEntry actor) {
+        return new CombatResolver.Stats(this, inventory, actor);
+    }
+
+    boolean hasCombatant(ObjectEntry actor) {
+        return properties.containsKey(actor) && actor.currentChunk != null && !isDead(actor);
+    }
+
+    int dexterity(ObjectEntry actor) {
+        return properties.get(actor)[1];
+    }
+
     int health(ObjectEntry actor) {
         return properties.get(actor)[3];
+    }
+
+    void recoverConsciousness(ObjectEntry actor) {
+        if (!isDead(actor) && health(actor) <= 0 && (objectFlags(actor) & (1L << 8)) == 0) {
+            properties.get(actor)[3]++;
+        }
+    }
+
+    boolean canTakeCombatDamage(ObjectEntry target) {
+        return hasCombatant(target) && (health(target) > 0 || target.npc.spawnEgg != null && target != avatar && !isParty(target));
+    }
+
+    int applyCombatDamage(ObjectEntry target, int damage) {
+        if (damage <= 0 || !canTakeCombatDamage(target)) {
+            return 0;
+        }
+        int[] stats = properties.get(target);
+        int previous = stats[3];
+        int remaining = Math.max(-50, previous - damage);
+
+        if (remaining <= 0 && (objectFlags(target) & (1L << 29)) != 0) {
+            trigger(target, 7);
+            return 0;
+        }
+        stats[3] = remaining;
+        if (remaining <= 0 && (previous > 0 || isDead(target))) {
+            writeFlag(target, 1, !isDead(target));
+            if (simulation != null) {
+                simulation.knockDown(target);
+            }
+            if (isDead(target)) {
+                leaveBody(target);
+                if (target.npc.spawnEgg != null && target != avatar && !isParty(target)) {
+                    // Keep world coordinates for the final combat impact after detaching.
+                    int tx = ActorMotion.x(target), ty = ActorMotion.y(target);
+                    remove(target);
+                    target.tx = tx;
+                    target.ty = ty;
+                }
+            }
+        }
+        return previous - remaining;
+    }
+
+    private void leaveBody(ObjectEntry actor) {
+        actor.defeated = true;
+        actor.hidden = true;
+        ObjectEntry body = Corpses.forActor(inventory, actor, actor == avatar || isParty(actor));
+        if (body != null) {
+            body.frameIndex |= actor.frameIndex & 32;
+            Corpses.place(inventory, actor, body);
+            objects.add(body);
+            if (body.corpse) {
+                actor.body = body;
+            }
+        }
+        for (ObjectEntry item : new ArrayList<>(actor.contents)) {
+            if (actor.body == null) {
+                Corpses.place(inventory, actor, item);
+                objects.add(item);
+            } else {
+                Inventory.detach(item);
+                item.owner = actor.body;
+                actor.body.contents.add(item);
+            }
+        }
     }
 
     boolean asleep(ObjectEntry actor) {
@@ -340,12 +471,19 @@ final class UsecodeWorld implements Usecode.World {
 
     boolean isDead(ObjectEntry actor) {
         int[] stats = properties.get(actor);
-        return actor.npc.dead || stats != null && stats[3] < -(stats[0] / 3);
+        return actor.defeated || actor.npc.dead || stats != null && stats[3] < -(stats[0] / 3);
     }
 
     boolean cannotAct(ObjectEntry actor, boolean sleepingSchedule) {
         long value = flags.getOrDefault(actor, 0L);
-        return isDead(actor) || (value & 1L << 7) != 0 || !sleepingSchedule && (value & 1L << 1) != 0;
+
+        int[] stats = properties.get(actor);
+        return isDead(actor) || stats != null && stats[0] > 0 && stats[3] <= 0
+                || (value & 1L << 7) != 0 || !sleepingSchedule && (value & 1L << 1) != 0;
+    }
+
+    int persistentFrame(ObjectEntry actor) {
+        return simulation != null && simulation.combat.attacking(actor) ? actor.frameIndex & 48 : actor.frameIndex;
     }
 
     void sleeping(ObjectEntry actor, boolean sleeping) {
@@ -540,8 +678,12 @@ final class UsecodeWorld implements Usecode.World {
                 if (object != null && properties.containsKey(object) && value >= 0 && value < 12) {
                     int[] stats = properties.get(object);
                     stats[value] += integer(args[2]);
-                    if (value == 5 || value == 6) stats[5] = Math.max(0, Math.min(stats[5], stats[6]));
-                    if (value == 9) stats[9] = Math.max(0, Math.min(31, stats[9]));
+                    if (value == 5 || value == 6) {
+                        stats[5] = Math.max(0, Math.min(stats[5], stats[6]));
+                    }
+                    if (value == 9) {
+                        stats[9] = Math.max(0, Math.min(31, stats[9]));
+                    }
                 }
                 return 1;
             case 0x22:
@@ -588,14 +730,14 @@ final class UsecodeWorld implements Usecode.World {
                         ? new ArrayList<Object>(java.util.Collections.singletonList(avatar)) : new ArrayList<Object>();
             case 0x2f:
                 return bool(object != null && avatar != null && Math.abs(x(object) - x(avatar)) < 40 && Math.abs(y(object) - y(avatar)) < 40);
-            case 0x30: // Exult find_nearby_avatar uses a 192-tile search radius.
+            case 0x30:
                 return nearby(avatar, integer(args[0]), 192, false);
             case 0x31:
                 return bool(object != null && object.npc != null);
             case 0x35:
                 return nearby(object, value, integer(args[2]), args.length > 3 && (integer(args[3]) & 12) != 0);
             case 0x37:
-                return bool(object != null && object.npc != null && object.npc.dead);
+                return bool(object != null && object.npc != null && isDead(object));
             case 0x38:
                 return gameMinutes() / 60 % 24;
             case 0x39:
@@ -605,7 +747,7 @@ final class UsecodeWorld implements Usecode.World {
             case 0x3b:
                 return gameMinutes() / 180 % 8;
             case 0x3c:
-                return object == null || object.npc == null ? 0 : alignments.getOrDefault(object, object.npc.status >> 3 & 3);
+                return object == null || object.npc == null ? 0 : alignment(object);
             case 0x3d:
                 if (object != null) {
                     alignments.put(object, value);
@@ -710,13 +852,22 @@ final class UsecodeWorld implements Usecode.World {
         return 6 * 60 + (int) ((System.currentTimeMillis() - started) / 5000);
     }
 
+    boolean canAccessContainer(ObjectEntry container, WorldCollision collision) {
+        if (inventory.carried(container)) return true;
+        if (container == null || !container.corpse) return collision.canReach(avatar, container);
+        for (ObjectEntry member : partyMembers()) {
+            if (!cannotAct(member, false) && collision.canReach(member, container)) return true;
+        }
+        return false;
+    }
+
     List<ObjectEntry> partyMembers() {
         List<ObjectEntry> result = new ArrayList<>();
         if (avatar != null) {
             result.add(avatar);
         }
         actors.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
-            if (e.getValue() != avatar && isParty(e.getValue())) {
+            if (e.getValue() != avatar && isParty(e.getValue()) && !e.getValue().defeated) {
                 result.add(e.getValue());
             }
         });
@@ -785,6 +936,9 @@ final class UsecodeWorld implements Usecode.World {
             SaveGame.ActorState saved = new SaveGame.ActorState();
             saved.object = SaveGame.id(actor, visited);
             saved.spawnEgg = SaveGame.id(actor.npc.spawnEgg, visited);
+            if (actor.body != null && visited.get(actor.body.objectId)) {
+                saved.body = SaveGame.id(actor.body, visited);
+            }
             saved.properties = properties.get(actor).clone();
             saved.alignment = alignments.get(actor);
             saved.schedule = schedules.get(actor);
@@ -823,6 +977,13 @@ final class UsecodeWorld implements Usecode.World {
             }
         }
         SaveGame.require(seen.cardinality() == actors.size(), "Incomplete actor data");
+        // Older combat saves kept defeated creatures on the map without a body.
+        for (ObjectEntry actor : actors.values()) {
+            if (!actor.defeated && !actor.npc.dead && isDead(actor)
+                    && (actor.npc.spawnEgg != null || isParty(actor) || actor == avatar)) {
+                leaveBody(actor);
+            }
+        }
     }
 
 }

@@ -27,8 +27,7 @@ public class OriginalGameDataTest {
 
     @Test
     public void originalMoongatesMatchUsecodeDestinationsAndHaveWalkableArrivals() throws Exception {
-        String directory = System.getProperty("ultima7.staticDir");
-        if (directory == null) throw new SkipException("Set -Dultima7.staticDir to original game data");
+        String directory = TestGameData.directory();
         Path root = Path.of(directory).toAbsolutePath();
         GdxNativesLoader.load();
         try {
@@ -126,10 +125,7 @@ public class OriginalGameDataTest {
 
     @Test
     public void decodeOriginalArchives() throws Exception {
-        String directory = System.getProperty("ultima7.staticDir");
-        if (directory == null) {
-            throw new SkipException("Set -Dultima7.staticDir to an original Ultima VII STATIC directory");
-        }
+        String directory = TestGameData.directory();
         Path root = Path.of(directory).toAbsolutePath();
         GdxNativesLoader.load();
         List<byte[]> shapes = GameDataLoader.readFlex(read(root.resolve("SHAPES.VGA")));
@@ -180,10 +176,7 @@ public class OriginalGameDataTest {
 
     @Test
     public void originalRoofsAndDungeonCapsUsePlayerRelativeVisibility() throws Exception {
-        String directory = System.getProperty("ultima7.staticDir");
-        if (directory == null) {
-            throw new SkipException("Set -Dultima7.staticDir to an original Ultima VII STATIC directory");
-        }
+        String directory = TestGameData.directory();
         Path root = Path.of(directory).toAbsolutePath();
         GdxNativesLoader.load();
         try {
@@ -285,10 +278,7 @@ public class OriginalGameDataTest {
 
     @Test
     public void orderOriginalTrinsicScene() throws Exception {
-        String directory = System.getProperty("ultima7.staticDir");
-        if (directory == null) {
-            throw new SkipException("Set -Dultima7.staticDir to an original Ultima VII STATIC directory");
-        }
+        String directory = TestGameData.directory();
         Path root = Path.of(directory).toAbsolutePath();
         GdxNativesLoader.load();
         try {

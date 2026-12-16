@@ -21,6 +21,8 @@ final class UsecodeScheduler {
     private final UsecodeWorld world;
     private final WorldCollision map;
     private final EggActivation eggs;
+    private boolean arriving;
+    private Runnable onArrival = () -> {};
     private final MonsterSpawner creatures;
     private final ObjectEntry avatar;
     private final List<ObjectEntry> actors;
@@ -450,17 +452,41 @@ final class UsecodeScheduler {
         world.weather.set(data & 255, (data >>> 8) & 255, world.gameMinutes(), egg);
     }
 
+    void onTeleport(Runnable listener) {
+        onArrival = listener;
+    }
+
+    boolean teleportParty(int tx, int ty, int lift) {
+        if (arriving || avatar == null || world.isDead(avatar)) return false;
+        ActorMotion motion = new ActorMotion(map, avatar);
+        if (!motion.move(tx, ty, lift)) return false;
+        motion.stand();
+        arriving = true;
+        world.partyArrived();
+        onArrival.run();
+        return true;
+    }
+
+    private void checkEggs(int hour, boolean landing) {
+        eggs.update(avatar, true, hour, landing);
+        for (int i = 0; i < actors.size() && (landing || !arriving); i++) {
+            ObjectEntry actor = actors.get(i);
+            if (actor != avatar && world.isParty(actor) && actor.currentChunk != null && !world.isDead(actor)) {
+                eggs.update(actor, false, hour, landing);
+            }
+        }
+    }
+
     void update(double seconds, int hour) {
         now = seconds;
         if (avatar == null || avatar.currentChunk == null) {
             return;
         }
-        eggs.update(avatar, true, hour);
-        for (int i = 0, size = actors.size(); i < size; i++) {
-            ObjectEntry actor = actors.get(i);
-            if (actor != avatar && world.isParty(actor) && actor.currentChunk != null) {
-                eggs.update(actor, false, hour);
-            }
+        if (!arriving) checkEggs(hour, false);
+        if (arriving) {
+            // Exult checks destination eggs without recursively firing another teleport.
+            checkEggs(hour, true);
+            arriving = false;
         }
         if (now >= nextProximity) {
             nextProximity = now + 5;

@@ -56,6 +56,17 @@ final class ActorMotion {
         }
     }
 
+    void combatPose(int facing, int pose) {
+        if (frame(facing + pose) && actor.frame.hasVisiblePixels()) {
+            return;
+        }
+        if (pose >= 4 && pose <= 9 && frame(facing + (pose < 7 ? pose + 3 : pose - 3))
+                && actor.frame.hasVisiblePixels()) {
+            return;
+        }
+        frame(facing);
+    }
+
     void face(int x, int y) {
         if (x != x(actor) || y != y(actor)) {
             frame(PlayerMovement.standingFrame(direction(x - x(actor), y - y(actor))));
@@ -120,6 +131,9 @@ final class ActorMotion {
             return false;
         }
         int actual = walkingLift(x(actor), y(actor), actor.tz, x, y, null);
+        if (actual < 0 && lift == actor.tz && world.passActor(actor, x(actor), y(actor), lift, x, y, true)) {
+            actual = lift;
+        }
         if (actual != lift || !move(x, y, lift)) {
             stand();
             return false;

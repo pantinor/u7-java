@@ -463,20 +463,20 @@
     },
     "com.badlogic.gdx.scenes.scene2d.ui.CheckBox$CheckBoxStyle": {
         "default-12": {
-            "checkboxOn": "journal-check-on",
-            "checkboxOff": "journal-check-off",
+            "checkboxOn": "check-on",
+            "checkboxOff": "check-off",
             "font": "font12",
             "fontColor": "white"
         },
         "default-16": {
-            "checkboxOn": "journal-check-on",
-            "checkboxOff": "journal-check-off",
+            "checkboxOn": "check-on",
+            "checkboxOff": "check-off",
             "font": "font16",
             "fontColor": "white"
         },
         "default": {
-            "checkboxOn": "journal-check-on",
-            "checkboxOff": "journal-check-off",
+            "checkboxOn": "check-on",
+            "checkboxOff": "check-off",
             "font": "font16",
             "fontColor": "white"
         },

@@ -13,11 +13,25 @@ import ultima7.GameData.ShapeRecord;
 final class Equipment {
 
     enum Slot {
-        HEAD(0, "Head"), BACKPACK(1, "Backpack"), BELT(2, "Belt"), HAND(3, "Weapon hand"),
-        FINGER(4, "Left finger"), LEGS(5, "Legs"), FEET(6, "Feet"), OTHER_FINGER(7, "Right finger"),
-        OTHER_HAND(8, "Other hand"), TORSO(9, "Torso"), NECK(10, "Neck"), QUIVER(11, "Quiver"),
-        BACK_WEAPON(12, "Back weapon"), BACK_SHIELD(13, "Back shield"), EARS(14, "Ears"),
-        CLOAK(15, "Cloak"), GLOVES(16, "Gloves"), USECODE(17, "Special");
+        HEAD(0, "Head"),
+        BACKPACK(1, "Backpack"),
+        BELT(2, "Belt"),
+        HAND(3, "Weapon hand"),
+        FINGER(4, "Left finger"),
+        LEGS(5, "Legs"),
+        FEET(6, "Feet"),
+        OTHER_FINGER(7, "Right finger"),
+        OTHER_HAND(8, "Other hand"),
+        TORSO(9, "Torso"),
+        NECK(10, "Neck"),
+        QUIVER(11, "Quiver"),
+        BACK_WEAPON(12, "Back weapon"),
+        BACK_SHIELD(13, "Back shield"),
+        EARS(14, "Ears"),
+        CLOAK(15, "Cloak"),
+        GLOVES(16, "Gloves"),
+        USECODE(17, "Special");
+
         final int id;
         final String label;
 
@@ -81,8 +95,17 @@ final class Equipment {
                     info.readySpell = (raw & 1) != 0;
                 } else if (kind == 1) {
                     info.armor = data.get() & 255;
+                    info.armorImmunity = data.get(start + 4) & 255;
                 } else {
                     info.damage = data.get(start + 6) & 255;
+                    int flags = data.get(start + 7) & 255;
+                    info.damageType = flags >> 4;
+                    info.lucky = (flags & 1) != 0;
+                    info.autoHit = (data.get(start + 8) & 1) != 0;
+                    info.attackAnimation = data.get(start + 10) & 3;
+                    info.attackSound = data.getShort(start + 15) - 1;
+                    info.ammo = data.getShort(start + 2);
+                    info.noDamage = (data.get(start + 11) & 128) != 0;
                 }
             }
             data.position(start + size);

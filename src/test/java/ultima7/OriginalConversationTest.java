@@ -3,7 +3,6 @@ package ultima7;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import org.testng.SkipException;
 import org.testng.annotations.Test;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
@@ -13,8 +12,7 @@ public class OriginalConversationTest {
     // External reference: https://wiki.ultimacodex.com/wiki/Ultima_VII_transcript
     // Fixtures are short identifiers/phrases; all full dialogue comes from local USECODE.
     private Fixture fixture(int npc) throws Exception {
-        String directory = System.getProperty("ultima7.staticDir");
-        if (directory == null) throw new SkipException("Set ultima7.staticDir to test original Usecode");
+        String directory = TestGameData.directory();
         Path root = Path.of(directory);
         Usecode usecode = new Usecode(root.resolve("USECODE"));
         List<ShapeRecord> records = new java.util.ArrayList<>();

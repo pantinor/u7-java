@@ -1,0 +1,316 @@
+package ultima7;
+
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.function.Consumer;
+import ultima7.GameData.ObjectEntry;
+import static ultima7.ActorMotion.x;
+import static ultima7.ActorMotion.y;
+
+final class CombatControls {
+    private static final int RETREAT_DISTANCE = 6;
+
+    static final class Order {
+
+        final ObjectEntry target;
+        final int x, y, z;
+        final SpellCasting magic;
+        final int spell;
+
+        Order(ObjectEntry target, int x, int y, int z, SpellCasting magic, int spell) {
+            this.target = target;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.magic = magic;
+            this.spell = spell;
+        }
+
+    }
+
+    final ObjectEntry avatar;
+    private final UsecodeWorld world;
+    private final NpcSimulation simulation;
+    private final PlayerMovement movement;
+    private final WorldCollision map;
+    private final Consumer<String> message;
+    private final Map<ObjectEntry, Order> orders = new IdentityHashMap<>();
+    private final Map<ObjectEntry, Integer> health = new IdentityHashMap<>();
+    boolean active;
+    private boolean manual, retreat, disengage;
+    ObjectEntry member, target;
+    private ObjectEntry automatic, unreachable;
+    private double retryAt;
+    private NpcPathfinder path;
+    private int pathIndex, goalX, goalY, retries;
+
+    CombatControls(UsecodeWorld world, NpcSimulation sim, PlayerMovement movement,
+            WorldCollision map, Consumer<String> message) {
+        this.world = world;
+        this.simulation = sim;
+        this.movement = movement;
+        this.map = map;
+        this.message = message;
+        avatar = member = world.actor(-356);
+        sim.controls = this;
+    }
+
+    boolean paused() {
+        return manual;
+    }
+
+    void partyArrived() {
+        movement.syncFromScript();
+        reset();
+    }
+
+    void reset() {
+        movement.clearInput();
+        active = manual = retreat = disengage = false;
+        member = avatar;
+        target = automatic = unreachable = null;
+        orders.clear();
+        path = null;
+        simulation.releaseOrders();
+        health.clear();
+    }
+
+    void togglePause() {
+        movement.clearInput();
+        manual = !manual;
+    }
+
+    boolean retreating() {
+        return retreat;
+    }
+
+    void encounter(boolean danger, ObjectEntry foe) {
+        active = danger || foe != null || orders.values().stream().anyMatch(o -> o.target != null && o.magic == null);
+        if (!active && orders.get(member) == null) member = avatar;
+        if (automatic != foe) {
+            automatic = foe;
+            if (order(avatar) == null) {
+                path = null;
+                retries = 0;
+            }
+        }
+    }
+
+    ObjectEntry autoTarget(CombatAI ai) {
+        if (retreat || movement.hasInput() || order(avatar) != null || world.cannotAct(avatar, false)
+                || world.scripted(avatar) || avatar.hidden) return null;
+        return ai.chooseAvatar(automatic, simulation.elapsedSeconds() < retryAt ? unreachable : null);
+    }
+
+    void checkHealth(ObjectEntry actor) {
+        int hp = world.health(actor);
+        Integer old = health.put(actor, hp);
+        if (!active || old == null || hp >= old || paused()) {
+            return;
+        }
+        int max = world.actorProperties(actor)[0];
+        if (hp <= 0 && old > 0 || hp * 4 <= max && old * 4 > max) {
+            message.accept(name(actor) + (hp <= 0 ? " is down" : " is critically injured"));
+        }
+    }
+
+    private String name(ObjectEntry actor) {
+        return actor == avatar ? "Avatar" : UsecodeWorld.name(actor);
+    }
+
+    boolean ally(ObjectEntry actor) {
+        return actor == avatar || world.isParty(actor);
+    }
+
+    boolean enemy(ObjectEntry actor, ObjectEntry other) {
+        return other != null && !ally(other) && simulation.validOpponent(actor, other);
+    }
+
+    void select(ObjectEntry actor) {
+        if (!world.hasCombatant(actor)) {
+            return;
+        }
+        if (ally(actor)) {
+            member = actor;
+            Order current = order(actor);
+            target = current == null || current.magic != null ? null : current.target;
+        } else if (enemy(member, actor)) {
+            target = actor;
+            put(member, new Order(actor, 0, 0, 0, null, -1));
+            active = true;
+        } else {
+            message.accept("That character is not an opponent.");
+        }
+    }
+
+    void move(int x, int y) {
+        target = null;
+        put(member, new Order(null, x, y, member.tz, null, -1));
+    }
+
+    void queueSpell(SpellCasting magic, int id, ObjectEntry recipient) {
+        member = avatar;
+        target = null;
+        put(avatar, new Order(recipient, 0, 0, 0, magic, id));
+    }
+
+    private void put(ObjectEntry actor, Order order) {
+        if (world.health(actor) <= 0 || world.cannotAct(actor, false)) {
+            message.accept(name(actor) + " cannot act.");
+            return;
+        }
+        if (actor == avatar) {
+            automatic = null;
+            retreat = active && order.magic == null && order.target == null
+                    && Math.max(Math.abs(order.x - x(avatar)), Math.abs(order.y - y(avatar))) >= RETREAT_DISTANCE;
+            disengage = retreat;
+            if (retreat) orders.clear();
+            movement.clearInput();
+            path = null;
+            retries = 0;
+        }
+        orders.put(actor, order);
+    }
+
+    Order order(ObjectEntry actor) {
+        return orders.get(actor);
+    }
+
+    Iterable<Order> orders() {
+        return orders.values();
+    }
+
+    void cancel(ObjectEntry actor) {
+        orders.remove(actor);
+        if (actor == avatar) {
+            automatic = null;
+            retreat = disengage = false;
+            path = null;
+        }
+        if (actor == member) {
+            target = null;
+        }
+    }
+
+    void clearSelection() {
+        cancel(member);
+        member = avatar;
+        target = null;
+    }
+
+    void dropOrdersFor(ObjectEntry actor) {
+        if (actor == automatic || actor == avatar) automatic = null;
+        if (actor == avatar) retreat = disengage = false;
+        orders.entrySet().removeIf(e -> e.getKey() == actor || e.getValue().target == actor && e.getValue().magic == null);
+        if (target == actor || member == actor) {
+            target = null;
+        }
+        if (member == actor) {
+            member = avatar;
+        }
+        if (actor == avatar) {
+            movement.clearInput();
+        }
+    }
+
+    void update() {
+        if (paused()) {
+            return;
+        }
+        if (disengage) {
+            simulation.releaseOrders();
+            disengage = false;
+        }
+        if (!world.hasCombatant(member) || !ally(member)) {
+            member = avatar;
+        }
+        if (target != null && !enemy(member, target)) {
+            target = null;
+        }
+        orders.entrySet().removeIf(entry -> {
+            ObjectEntry actor = entry.getKey();
+            Order order = entry.getValue();
+            return !world.hasCombatant(actor) || !ally(actor) || world.health(actor) <= 0
+                    || order.magic == null && order.target != null && !enemy(actor, order.target);
+        });
+        if (automatic != null && (!enemy(avatar, automatic) || movement.hasInput())) automatic = null;
+        Order current = order(avatar);
+        if (current != null && current.magic != null) {
+            cancel(avatar);
+            String error = current.magic.cast(current.spell, current.target);
+            if (error != null) {
+                message.accept(error);
+            }
+        }
+    }
+
+    ObjectEntry engagedOpponent() {
+        Order current = order(avatar);
+        return current == null ? automatic : current.magic == null ? current.target : null;
+    }
+
+    // Run at the existing player movement cadence, with bounded path searches.
+    boolean stepAvatar() {
+        if (paused() || world.cannotAct(avatar, false) || simulation.combat.attacking(avatar)) {
+            return false;
+        }
+        Order o = order(avatar);
+        if (o == null && automatic != null) o = new Order(automatic, 0, 0, 0, null, -1);
+        if (o == null) {
+            return movement.step();
+        }
+        if (o.magic != null) {
+            return false;
+        }
+        ObjectEntry foe = o.target;
+        if (foe != null && !enemy(avatar, foe)) {
+            cancel(avatar);
+            return false;
+        }
+        int tx = foe == null ? o.x : x(foe), ty = foe == null ? o.y : y(foe);
+        int tz = foe == null ? o.z : foe.tz;
+        if (foe != null && NpcPathfinder.adjacent(map, avatar, foe, x(avatar), y(avatar), avatar.tz)) {
+            path = null;
+            movement.face(tx, ty);
+            return false;
+        }
+        if (path == null || goalX != tx || goalY != ty) {
+            goalX = tx;
+            goalY = ty;
+            pathIndex = 0;
+            path = new NpcPathfinder(map, new ActorMotion(map, avatar), tx, ty, tz, foe == null ? 0 : 1);
+            path.opponent = foe;
+        }
+        path.advance(NpcSimulation.PATH_SLICE);
+        if (!path.done) {
+            return false;
+        }
+        if (path.path != null && pathIndex == path.path.size()) {
+            cancel(avatar);
+            return movement.step();
+        }
+        if (path.path != null) {
+            var node = path.path.get(pathIndex++);
+            int dx = node.x - x(avatar), dy = node.y - y(avatar);
+            if (Math.max(Math.abs(dx), Math.abs(dy)) == 1 && movement.tryMove(ActorMotion.direction(dx, dy))) {
+                retries = 0;
+                if (foe == null && x(avatar) == tx && y(avatar) == ty) {
+                    cancel(avatar);
+                }
+                return true;
+            }
+        }
+        if (path.path == null || ++retries >= 3) {
+            if (automatic != null) {
+                unreachable = automatic;
+                retryAt = simulation.elapsedSeconds() + 3;
+            } else {
+                message.accept("No path to that destination.");
+            }
+            cancel(avatar);
+        }
+        path = null;
+        return false;
+    }
+
+}

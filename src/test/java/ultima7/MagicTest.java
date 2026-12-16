@@ -3,7 +3,6 @@ package ultima7;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import org.testng.SkipException;
 import org.testng.annotations.Test;
 import ultima7.GameData.ObjectEntry;
 import static org.testng.Assert.*;
@@ -57,8 +56,7 @@ public class MagicTest {
     }
 
     @Test public void originalSpellCallbacksAndCastingLimits() throws Exception {
-        String directory = System.getProperty("ultima7.staticDir");
-        if (directory == null) throw new SkipException("Set ultima7.staticDir to original game data");
+        String directory = TestGameData.directory();
         try (var f = fixture()) {
             f.data.shape(761, false, false, 1, 1, 1).tfa[1] = Shapes.spellbook;
             f.data.shape(842, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
@@ -102,6 +100,19 @@ public class MagicTest {
             SaveGame.World saved = new SaveGame.World();
             f.world.weather.capture(saved);
             assertTrue(saved.lightUntil > f.sim.gameMinutes());
+            var controls = new CombatControls(f.world, f.sim, new PlayerMovement(f.data.collision, 4, f.avatar),
+                    f.data.collision, message -> fail(message));
+            controls.togglePause();
+            int garlic = magic.counts(f.avatar)[4];
+            controls.queueSpell(magic, 9, f.npc);
+            f.run(.5);
+            assertEquals(f.world.actorProperties(f.avatar)[5], 3);
+            assertEquals(magic.counts(f.avatar)[4], garlic);
+            controls.togglePause();
+            f.run(.1);
+            assertEquals(f.world.actorProperties(f.avatar)[5], 2);
+            assertEquals(magic.counts(f.avatar)[4], garlic - 1);
+            assertNull(controls.order(f.avatar));
             assertFalse(lines.stream().anyMatch(s -> s.contains("failed") || s.contains("not implemented")), lines.toString());
         }
     }

@@ -19,7 +19,7 @@ import static ultima7.GameData.TILES_PER_CHUNK;
 
 final class GameDataLoader {
 
-    static final Path STATIC_DIR = Path.of(System.getProperty("ultima7.staticDir", "D:/ultima/ULTIMA7/STATIC"));
+    static final Path STATIC_DIR = Path.of("D:/ultima/ULTIMA7/STATIC");
 
     private final GameData game;
 
@@ -44,11 +44,17 @@ final class GameDataLoader {
     static Map<String, byte[]> readInitialFiles(Path archive) throws IOException {
         Map<String, byte[]> files = new HashMap<>();
         for (byte[] member : readFlex(readFile(archive))) {
-            if (member == null || member.length < 13) continue;
+            if (member == null || member.length < 13) {
+                continue;
+            }
             int end = 0;
-            while (end < 13 && member[end] != 0) end++;
+            while (end < 13 && member[end] != 0) {
+                end++;
+            }
             // DOS archives can spell extensionless names with a trailing dot (flaginit.).
-            if (end > 0 && member[end - 1] == '.') end--;
+            if (end > 0 && member[end - 1] == '.') {
+                end--;
+            }
             String name = new String(member, 0, end, StandardCharsets.ISO_8859_1).toUpperCase(Locale.ROOT);
             files.put(name, java.util.Arrays.copyOfRange(member, 13, member.length));
         }
@@ -57,7 +63,9 @@ final class GameDataLoader {
 
     static byte[] requiredFile(Map<String, byte[]> files, String name) throws IOException {
         byte[] bytes = files.get(name);
-        if (bytes == null) throw new IOException("INITGAME.DAT is missing " + name);
+        if (bytes == null) {
+            throw new IOException("INITGAME.DAT is missing " + name);
+        }
         return bytes;
     }
 
@@ -67,10 +75,13 @@ final class GameDataLoader {
             loadPalettes();
             loadShapes();
             loadRegions();
-            if (save == null) loadObjects();
+            if (save == null) {
+                loadObjects();
+            }
             loadNpcs();
-            if (save != null) save.populate(game);
-            if (save != null && save.metadata.formatVersion == 1) recoverSpellbooks();
+            if (save != null) {
+                save.populate(game);
+            }
             return game;
         } catch (IOException | RuntimeException | Error failure) {
             game.dispose();
@@ -179,7 +190,9 @@ final class GameDataLoader {
                 Shape shape = new Shape(tile & 0x3ff, (tile >> 10) & 0x1f);
                 chunk.shapes[y][x] = shape;
                 ShapeRecord record = game.records.get(shape.shapeIndex);
-                if (save != null || record.isRawChunkBits()) continue;
+                if (save != null || record.isRawChunkBits()) {
+                    continue;
+                }
 
                 ObjectEntry object = new ObjectEntry();
                 object.fixed = true;
@@ -195,49 +208,6 @@ final class GameDataLoader {
         }
     }
 
-    // Version 1 skipped loose books entirely and kept only the shell of
-    // container books. Recover the original records without resetting the world.
-    private void recoverSpellbooks() throws IOException {
-        List<Spellbook> contained = new ArrayList<>();
-        for (Region[] row : game.regions) for (Region region : row) {
-            byte[] data = requiredFile(initialFiles, String.format("U7IREG%02X", region.id));
-            boolean found = false;
-            for (int i = 0; i + 18 < data.length; i++) {
-                if (data[i] == 18 && ((data[i + 3] & 255) | (data[i + 4] & 3) << 8) == Spellbook.SHAPE) {
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) continue;
-            Region original = new Region(region.id);
-            for (int y = 0; y < CHUNKS_PER_REGION; y++) for (int x = 0; x < CHUNKS_PER_REGION; x++) {
-                original.chunks[y][x] = new Chunk(region.id % REGIONS_PER_AXIS, region.id / REGIONS_PER_AXIS, x, y, 0, null);
-            }
-            readIRegObjects(game.records, original, ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN));
-            for (Chunk[] chunks : original.chunks) for (Chunk chunk : chunks) {
-                for (ObjectEntry item : chunk.objects) {
-                    collectBooks(item.contents, contained);
-                    if (item.spellbook == null) continue;
-                    Chunk destination = region.chunks[chunk.cy][chunk.cx];
-                    if (destination.objects.stream().noneMatch(o -> o.shapeIndex == Spellbook.SHAPE
-                            && o.tx == item.tx && o.ty == item.ty && o.tz == item.tz)) {
-                        item.currentChunk = destination;
-                        destination.objects.add(item);
-                    }
-                }
-            }
-        }
-        // Black Gate has one container book. Its owner may have changed since pickup.
-        if (contained.size() == 1) save.restoreLegacyBook(contained.get(0));
-    }
-
-    private static void collectBooks(List<ObjectEntry> items, List<Spellbook> result) {
-        for (ObjectEntry item : items) {
-            if (item.spellbook != null) result.add(item.spellbook);
-            collectBooks(item.contents, result);
-        }
-    }
-
     private void loadObjects() throws IOException {
         for (Region[] row : game.regions) {
             for (Region region : row) {
@@ -249,7 +219,9 @@ final class GameDataLoader {
 
     private void loadNpcs() throws IOException {
         game.npcs.addAll(NpcLoader.read(ByteBuffer.wrap(requiredFile(initialFiles, "NPC.DAT")), game.records));
-        if (save == null) NpcLoader.populate(game.regions, game.records, game.npcs);
+        if (save == null) {
+            NpcLoader.populate(game.regions, game.records, game.npcs);
+        }
 
     }
 
@@ -379,7 +351,9 @@ final class GameDataLoader {
 
             if (len == 18) {
                 int start = bb.position() - 4;
-                if (e.shapeIndex == Spellbook.SHAPE) e.spellbook = Spellbook.read(bb, start);
+                if (e.shapeIndex == Spellbook.SHAPE) {
+                    e.spellbook = Spellbook.read(bb, start);
+                }
                 e.tz = (bb.get(start + 9) & 255) >>> 4;
                 bb.position(start + len);
             } else if (len == 6) {

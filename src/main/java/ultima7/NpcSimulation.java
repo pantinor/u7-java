@@ -18,9 +18,9 @@ final class NpcSimulation extends Action {
     static final int EVENT_BUDGET = 64, PATH_BUDGET = 256, PATH_SLICE = 32;
     static final int ACTIVE_RADIUS = 40, INACTIVE_RADIUS = 48;
     static final double STEP_SECONDS = .2, GAME_MINUTE_SECONDS = 5;
+    private static final double FLEE_STEP_SECONDS = 2 * STEP_SECONDS;
     static final int COMBAT = 0, DANCE = 4, LOITER = 11, SLEEP = 14, WAIT = 15, FOLLOW = 31;
 
-    // Exult party.cc, flattened into (right, behind) tiles for independent NPC ticks.
     private static final int[][] FORMATION = {
         {-2, 2}, {2, 2},
         {-4, 4}, {0, 4}, {4, 4},
@@ -40,6 +40,11 @@ final class NpcSimulation extends Action {
         NpcPathfinder search;
         List<NpcPathfinder.Node> path;
         ObjectEntry furniture, station;
+        ObjectEntry opponent, unreachable;
+        CombatControls.Order order;
+        double retryAt;
+        boolean fleeing;
+        CombatSystem.Strike incoming;
         int floorX, floorY, floorZ;
         boolean lying;
 
@@ -67,6 +72,10 @@ final class NpcSimulation extends Action {
     private final PriorityQueue<State> events = new PriorityQueue<>(Comparator.comparingDouble((State s) -> s.due).thenComparingInt(s -> s.actor.npc.id));
     private State justDismissed;
     private BooleanSupplier paused = () -> false;
+    final CombatSystem combat;
+    CombatControls controls;
+    private final CombatAI combatAI;
+    private boolean avatarThreatened;
     private double seconds, activationAt;
     private int initialMinutes = 360, previousPeriod = 2, pathCursor;
     int lastEvents, lastPathNodes;
@@ -76,6 +85,7 @@ final class NpcSimulation extends Action {
     private float darkness;
     private boolean fadingOut;
     private final Map<ObjectEntry, Double> wakeTimes = new IdentityHashMap<>();
+    private final Random recovery = new Random();
 
     boolean resting() {
         return rest != null;
@@ -99,6 +109,9 @@ final class NpcSimulation extends Action {
     }
 
     void timedSleep(ObjectEntry actor, boolean asleep) {
+        if (usecode.health(actor) <= 0) {
+            return;
+        }
         ActorMotion motion = new ActorMotion(world, actor);
         if (!asleep) {
             wakeTimes.remove(actor);
@@ -148,8 +161,22 @@ final class NpcSimulation extends Action {
         while (it.hasNext()) {
             var timer = it.next();
             ObjectEntry actor = timer.getKey();
-            if (seconds < timer.getValue() || usecode.isDead(actor) || usecode.health(actor) <= 0) {
+            if (usecode.isDead(actor)) {
+                it.remove();
                 continue;
+            }
+            if (seconds < timer.getValue()) {
+                continue;
+            }
+            if (usecode.health(actor) <= 0) {
+
+                timer.setValue(seconds + GAME_MINUTE_SECONDS / 2);
+                if (recovery.nextInt(6) == 0) {
+                    usecode.recoverConsciousness(actor);
+                }
+                if (usecode.health(actor) <= 0) {
+                    continue;
+                }
             }
             it.remove();
             if (scheduleType(actor) != SLEEP) {
@@ -251,7 +278,9 @@ final class NpcSimulation extends Action {
         this.world = world;
         this.schedules = schedules;
         this.usecode = usecode;
+        combat = new CombatSystem(usecode, new Random(), null);
         avatar = usecode.actor(-356);
+        combatAI = new CombatAI(usecode, world, avatar);
         roster = usecode.actors();
         doors = new DoorInteraction(world, null);
         for (ObjectEntry actor : roster) {
@@ -270,10 +299,144 @@ final class NpcSimulation extends Action {
             }
         }
         usecode.bindSimulation(this);
+        world.bindSimulation(this);
+    }
+
+    private boolean canYield(ObjectEntry mover, State blocker) {
+        if (blocker == null || mover == null || usecode.scripted(mover) || usecode.cannotAct(mover, false)) return false;
+        ObjectEntry other = blocker.actor;
+        boolean companion = usecode.isParty(other);
+        boolean retreat = companion && controls != null && controls.retreating();
+        if (other.hidden || usecode.cannotAct(other, false) || usecode.scripted(other)
+                || blocker.lying || blocker.furniture != null || blocker.type == SLEEP
+                || (other.frameIndex & 15) >= 10 && (other.frameIndex & 15) <= 13
+                || !retreat && (blocker.opponent != null || blocker.type == COMBAT || combat.attacking(other))
+                || blocker.order != null || controls != null && controls.order(other) != null) return false;
+        if (!companion) {
+            return mover == avatar && !blocker.walking && other.npc.spawnEgg == null
+                    && !CombatAI.enemies(CombatAI.GOOD, usecode.combatAlignment(other));
+        }
+        if (mover == avatar) return true;
+        int priority = partyFollowers.indexOf(byActor.get(mover));
+        return priority >= 0 && priority < partyFollowers.indexOf(blocker);
+    }
+
+    boolean makeRoom(ObjectEntry mover, ObjectEntry other, int fromX, int fromY, int lift, boolean commit) {
+        State blocker = byActor.get(other);
+        if (!canYield(mover, blocker)) return false;
+        ShapeRecord a = world.record(mover.shapeIndex), b = world.record(other.shapeIndex);
+        // Only single-tile walkers can exchange tiles without overlapping at a turn.
+        if (a.dims[0] != 1 || a.dims[1] != 1 || b.dims[0] != 1 || b.dims[1] != 1) return false;
+        int x = ActorMotion.x(other), y = ActorMotion.y(other);
+        ActorMotion motion = new ActorMotion(world, mover);
+        if (motion.walkingLift(fromX, fromY, lift, x, y, other) != lift) return false;
+        if (commit && (ActorMotion.x(mover) != fromX || ActorMotion.y(mover) != fromY || mover.tz != lift)) return false;
+
+        // Try the two perpendicular directions, then the diagonals, then a swap.
+        int dx = x - fromX, dy = y - fromY;
+        for (int i = 0; i < 6; i++) {
+            int sx = i == 0 ? -dy : i == 1 ? dy : (i & 1) == 0 ? 1 : -1;
+            int sy = i == 0 ? dx : i == 1 ? -dx : i < 4 ? -1 : 1;
+            int tx = x + sx, ty = y + sy;
+            if (tx == fromX && ty == fromY) continue;
+            if (blocker.motion.walkingLift(x, y, lift, tx, ty, null) != lift) continue;
+            return !commit || yieldTile(blocker, tx, ty, lift);
+        }
+        // A preceding path node may still contain another follower during planning.
+        if (!commit && a.get3dHeight() == b.get3dHeight()) return true;
+        if (blocker.motion.walkingLift(x, y, lift, fromX, fromY, mover) != lift) return false;
+        return !commit || yieldTile(blocker, fromX, fromY, lift);
+    }
+
+    private boolean yieldTile(State s, int x, int y, int lift) {
+        s.motion.face(x, y);
+        if (!s.motion.move(x, y, lift)) return false;
+        // The follower's old path starts at the tile it just vacated.
+        s.search = null;
+        s.path = null;
+        s.walking = false;
+        s.retries = 0;
+        if (s.active) enqueue(s, STEP_SECONDS);
+        return true;
     }
 
     void pauseWhen(BooleanSupplier predicate) {
         paused = predicate;
+    }
+
+    boolean validOpponent(ObjectEntry actor, ObjectEntry target) {
+        return combatAI.valid(actor, target);
+    }
+
+    ObjectEntry opponent(ObjectEntry actor) {
+        if (actor == avatar) {
+            return controls == null ? null : controls.engagedOpponent();
+        }
+        State s = byActor.get(actor);
+        return s == null || !s.active || s.fleeing || combatAI.fleeing(actor) ? null : s.opponent;
+    }
+
+    void knockDown(ObjectEntry actor) {
+        combat.leave(actor);
+        if (controls != null && !usecode.canTakeCombatDamage(actor)) {
+            controls.dropOrdersFor(actor);
+        }
+        for (State s : states) {
+            if (s.actor == actor || s.opponent == actor) {
+                changeOpponent(s, null);
+            }
+        }
+        new ActorMotion(world, actor).combatPose(actor.frameIndex & 48, 13);
+        if (usecode.isDead(actor)) {
+            wakeTimes.remove(actor);
+            partyFollowers.remove(byActor.get(actor));
+        } else {
+            wakeTimes.put(actor, seconds + GAME_MINUTE_SECONDS / 2);
+        }
+        activationAt = 0;
+    }
+
+    boolean pauseAfterImpact(ObjectEntry target) {
+        if (controls == null) {
+            return false;
+        }
+        if (controls.ally(target)) {
+            controls.checkHealth(target);
+        }
+        return controls.paused() || usecode.isDead(avatar);
+    }
+
+    void releaseOrders() {
+        for (State s : partyFollowers) {
+            if (s.order != null || s.opponent != null) {
+                changeOpponent(s, null);
+            }
+        }
+        activationAt = 0;
+    }
+
+    void checkPartyHealth() {
+        controls.checkHealth(avatar);
+        for (State follower : partyFollowers) {
+            controls.checkHealth(follower.actor);
+        }
+    }
+
+    private void applyOrders() {
+        controls.update();
+        if (controls.engagedOpponent() != null) {
+            combat.enter(avatar);
+        } else if (!avatarThreatened) {
+            combat.leave(avatar);
+        }
+        for (State s : partyFollowers) {
+            CombatControls.Order order = controls.order(s.actor);
+            if (s.order == order || !s.active || usecode.scripted(s.actor)) {
+                continue;
+            }
+            changeOpponent(s, order == null ? null : order.target);
+            s.order = order;
+        }
     }
 
     void registerCreature(ObjectEntry actor) {
@@ -285,6 +448,16 @@ final class NpcSimulation extends Action {
     }
 
     void unregisterCreature(ObjectEntry actor) {
+        combat.leave(actor);
+        for (State other : states) {
+            if (other.opponent == actor) {
+                changeOpponent(other, null);
+            }
+            if (other.unreachable == actor) {
+                other.unreachable = null;
+            }
+        }
+        activationAt = 0;
         wakeTimes.remove(actor);
         State state = byActor.remove(actor);
         if (state == null) {
@@ -315,7 +488,7 @@ final class NpcSimulation extends Action {
             return rest != null && rest.lying ? SLEEP : FOLLOW;
         }
         State s = byActor.get(actor);
-        return s == null ? actor.npc.schedule : s.type;
+        return s == null ? actor.npc.schedule : s.opponent != null ? COMBAT : s.type;
     }
 
     State state(ObjectEntry actor) {
@@ -325,13 +498,22 @@ final class NpcSimulation extends Action {
     @Override
     public boolean act(float delta) {
         lastEvents = lastPathNodes = 0;
-        if (paused.getAsBoolean() || !Float.isFinite(delta) || delta < 0) {
+        if (paused.getAsBoolean() || !Float.isFinite(delta) || delta < 0 || avatar != null && usecode.isDead(avatar)) {
             return false;
+        }
+        if (controls != null) {
+            if (controls.active) checkPartyHealth();
+            if (controls.paused()) {
+                return false;
+            }
+            applyOrders();
         }
         justDismissed = null;
         // Long stalls do not build an unbounded simulation catch-up backlog.
         int oldHour = gameMinutes() / 60;
-        seconds += Math.min(delta, .25f);
+        double elapsed = Math.min(delta, .25f);
+        seconds += elapsed;
+        combat.update(elapsed);
         if (gameMinutes() / 60 != oldHour) {
             usecode.recoverMana();
             usecode.useFood();
@@ -355,7 +537,13 @@ final class NpcSimulation extends Action {
         }
         if (seconds >= activationAt) {
             updateActivation();
+            if (avatar != null) {
+                scanOpponents();
+            }
             activationAt = seconds + .5;
+            if (controls != null && controls.paused()) {
+                return false;
+            }
         }
         while (lastEvents < EVENT_BUDGET && !events.isEmpty() && events.peek().due <= seconds) {
             State s = events.poll();
@@ -381,14 +569,19 @@ final class NpcSimulation extends Action {
                     s.retries++;
                     s.motion.stand();
                 }
-                enqueue(s, s.path == null ? partyFollowing(s) ? .2 : 1 + s.random.nextDouble() : 0);
+                double retryDelay = s.opponent != null || partyFollowing(s) ? STEP_SECONDS : 1 + s.random.nextDouble();
+                enqueue(s, s.path == null ? retryDelay : 0);
             }
         }
-        usecode.updateScripts(seconds, gameMinutes() / 60 % 24);
+        combat.animate(elapsed, this, world);
+        if (!paused.getAsBoolean()) {
+            usecode.updateScripts(seconds, gameMinutes() / 60 % 24);
+        }
         return false; // Remain installed as a single persistent Scene2D action.
     }
 
     void setGameMinutes(int minutes) {
+        combat.clear();
         initialMinutes = Math.max(0, minutes);
         seconds = 0;
         previousPeriod = -1;
@@ -505,6 +698,13 @@ final class NpcSimulation extends Action {
     }
 
     private void cancel(State s) {
+        s.order = null;
+        if (s.opponent != null) {
+            combat.leave(s.actor);
+            s.opponent = null;
+            s.fleeing = false;
+            s.incoming = null;
+        }
         events.remove(s);
         s.search = null;
         s.path = null;
@@ -513,7 +713,8 @@ final class NpcSimulation extends Action {
         s.phase = 0;
         s.station = null;
         releaseFurniture(s);
-        if ((s.actor.frameIndex & 15) != 13) {
+        if ((s.actor.frameIndex & 15) != 13 && !usecode.scripted(s.actor) && usecode.hasCombatant(s.actor)
+                && usecode.health(s.actor) > 0) {
             s.motion.stand();
         }
     }
@@ -546,6 +747,26 @@ final class NpcSimulation extends Action {
     private void update(State s) {
         if (wakeAt(s.actor) > 0 || usecode.scripted(s.actor) || usecode.cannotAct(s.actor, s.type == SLEEP)) {
             enqueue(s, 1);
+            return;
+        }
+        if (s.opponent != null) {
+            updateEncounter(s);
+            return;
+        }
+        if (s.order != null) {
+            if (s.retries >= 3) {
+                controls.cancel(s.actor);
+                changeOpponent(s, null);
+            } else if (distance(s.actor, s.order.x, s.order.y) == 0) {
+                s.motion.stand();
+                controls.cancel(s.actor);
+                changeOpponent(s, null);
+                activationAt = 0;
+            } else if (s.walking) {
+                walk(s);
+            } else {
+                startWalk(s, s.order.x, s.order.y, s.order.z, 0);
+            }
             return;
         }
         if (partyFollowing(s) && s.walking && (distance(avatar, s.followX, s.followY) > 2 || avatar.tz != s.followZ
@@ -583,7 +804,7 @@ final class NpcSimulation extends Action {
         switch (s.type) {
             case COMBAT:
                 if (s.actor.npc.spawnEgg != null) {
-                    // Keep encounters local until pursuit and combat are implemented.
+                    // Idle creatures roam locally between encounters.
                     roam(s, 4);
                     return;
                 }
@@ -661,6 +882,127 @@ final class NpcSimulation extends Action {
         }
     }
 
+    private void scanOpponents() {
+        combatAI.beginScan(states);
+        boolean threatened = false;
+        boolean partyThreatened = false;
+        for (State s : states) {
+            if (!s.active || s.order != null || !combatAI.initiates(s.actor)) {
+                continue;
+            }
+            ObjectEntry next = controls != null && controls.retreating() && usecode.isParty(s.actor)
+                    ? null : combatAI.choose(s, seconds);
+            if (next != s.opponent) {
+                changeOpponent(s, next);
+            }
+            if (next == avatar) {
+                threatened = true;
+            }
+            if (next != null && (usecode.isParty(next) || usecode.isParty(s.actor))) {
+                partyThreatened = true;
+            }
+        }
+        for (State s : states) {
+            if (!s.active || combatAI.initiates(s.actor)) {
+                continue;
+            }
+            ObjectEntry next = combatAI.choose(s, seconds);
+            if (next != s.opponent) {
+                changeOpponent(s, next);
+            }
+        }
+        if (controls != null) {
+            controls.encounter(threatened || partyThreatened, controls.autoTarget(combatAI));
+        }
+        if (threatened || controls != null && controls.engagedOpponent() != null) {
+            combat.enter(avatar);
+        } else if (avatarThreatened) {
+            combat.leave(avatar);
+        }
+        avatarThreatened = threatened;
+
+    }
+
+    private void changeOpponent(State s, ObjectEntry next) {
+        // Keep the underlying schedule and destination intact while combat owns movement.
+        cancel(s);
+        s.opponent = next;
+        if (next != null) {
+            combat.enter(s.actor);
+        } else if (!usecode.isParty(s.actor) && s.type != COMBAT && distance(s.actor, s.ax, s.ay) > 3) {
+            s.travel = true;
+        }
+        if (s.active) {
+            enqueue(s, 0);
+        }
+    }
+
+    void caughtFleeing(CombatSystem.Strike strike) {
+        ObjectEntry target = strike.target;
+        State s = byActor.get(target);
+        // One opening per tile. Additional attackers cannot keep extending it.
+        if (s != null && s.opponent != null && s.incoming == null
+                && !usecode.isParty(target) && combatAI.fleeing(target)) {
+            s.incoming = strike;
+        }
+    }
+
+    private void updateEncounter(State s) {
+        if (combat.attacking(s.actor)) {
+            enqueue(s, STEP_SECONDS);
+            return;
+        }
+        ObjectEntry target = s.opponent;
+        if (!combatAI.valid(s.actor, target) || usecode.health(s.actor) <= 0) {
+            changeOpponent(s, null);
+            return;
+        }
+        int tx = ActorMotion.x(target), ty = ActorMotion.y(target);
+        MonsterData info = world.record(s.actor.shapeIndex).monster;
+        boolean stationary = info != null && info.stationary();
+        boolean retreat = combatAI.fleeing(s.actor);
+        // Movement runs before impact resolution, so allow the impact tick to finish.
+        if (retreat && s.incoming != null && combat.pending(s.incoming)) {
+            enqueue(s, STEP_SECONDS / 2);
+            return;
+        }
+        if (s.fleeing != retreat || (!retreat && s.walking && (distance(target, s.gx, s.gy) > 2 || s.gz != target.tz))) {
+            s.path = null;
+            s.walking = false;
+            s.retries = 0;
+        }
+        s.fleeing = retreat;
+        if (stationary || !retreat && NpcPathfinder.adjacent(world, s.actor, target,
+                ActorMotion.x(s.actor), ActorMotion.y(s.actor), s.actor.tz)) {
+            s.walking = false;
+            s.path = null;
+            s.motion.face(tx, ty);
+            enqueue(s, STEP_SECONDS);
+        } else if (s.retries >= 3) {
+            if (s.order != null) {
+                controls.cancel(s.actor);
+            }
+            s.unreachable = target;
+            s.retryAt = seconds + 5;
+            changeOpponent(s, null);
+        } else if (s.path != null && s.pathIndex < s.path.size()) {
+            walk(s);
+        } else if (retreat) {
+            int x = ActorMotion.x(s.actor), y = ActorMotion.y(s.actor);
+            int dx = Integer.signum(x - tx), dy = Integer.signum(y - ty);
+            if (dx == 0 || s.retries > 0) {
+                dx = s.random.nextBoolean() ? 1 : -1;
+            }
+            if (dy == 0 || s.retries > 0) {
+                dy = s.random.nextBoolean() ? 1 : -1;
+            }
+            startWalk(s, x + dx * (8 + s.random.nextInt(8)), y + dy * (8 + s.random.nextInt(8)), s.actor.tz, 2);
+        } else {
+            startWalk(s, tx, ty, target.tz, 1);
+            s.search.opponent = target;
+        }
+    }
+
     private void startWalk(State s, int x, int y, int z, int tolerance) {
         if ((s.actor.frameIndex & 15) == 13) {
             usecode.sleeping(s.actor, false);
@@ -714,7 +1056,12 @@ final class NpcSimulation extends Action {
         }
         if (s.motion.step(next.x, next.y, next.z)) {
             s.pathIndex++;
-            enqueue(s, partyFollowing(s) ? partyStepDelay(s) : STEP_SECONDS);
+            if (s.opponent != null) {
+                s.retries = 0;
+            }
+            s.incoming = null;
+            boolean fleeingEnemy = s.fleeing && !usecode.isParty(s.actor);
+            enqueue(s, partyFollowing(s) ? partyStepDelay(s) : fleeingEnemy ? FLEE_STEP_SECONDS : STEP_SECONDS);
         } else {
             s.path = null;
             s.retries++;
@@ -755,7 +1102,7 @@ final class NpcSimulation extends Action {
     }
 
     private boolean partyFollowing(State s) {
-        return s.type == FOLLOW && usecode.isParty(s.actor);
+        return s.order == null && s.opponent == null && s.type == FOLLOW && usecode.isParty(s.actor);
     }
 
     private int[] formationSlot(State s) {
@@ -774,16 +1121,34 @@ final class NpcSimulation extends Action {
         int dy = ActorMotion.y(avatar) - ActorMotion.y(s.actor);
         // The four standing frames pair each cardinal with its clockwise diagonal.
         switch (avatar.frameIndex & 48) {
-            case 48: dx -= behind; dy += right; break; // east
-            case 16: dx -= right; dy -= behind; break; // south
-            case 32: dx += behind; dy -= right; break; // west
-            default: dx += right; dy += behind; break; // north
+            case 48:
+                dx -= behind;
+                dy += right;
+                break; // east
+            case 16:
+                dx -= right;
+                dy -= behind;
+                break; // south
+            case 32:
+                dx += behind;
+                dy -= right;
+                break; // west
+            default:
+                dx += right;
+                dy += behind;
+                break; // north
         }
         int sx = Integer.signum(dx), sy = Integer.signum(dy);
-        if (sx == 0 && sy == 0) return false;
-        if (tryPartyStep(s, sx, sy)) return true;
+        if (sx == 0 && sy == 0) {
+            return false;
+        }
+        if (tryPartyStep(s, sx, sy)) {
+            return true;
+        }
         // Slide along an obstacle while still making progress toward the slot.
-        if (sx == 0 || sy == 0) return false;
+        if (sx == 0 || sy == 0) {
+            return false;
+        }
         return Math.abs(dx) >= Math.abs(dy)
                 ? tryPartyStep(s, sx, 0) || tryPartyStep(s, 0, sy)
                 : tryPartyStep(s, 0, sy) || tryPartyStep(s, sx, 0);
@@ -792,7 +1157,7 @@ final class NpcSimulation extends Action {
     private boolean tryPartyStep(State s, int dx, int dy) {
         int x = ActorMotion.x(s.actor), y = ActorMotion.y(s.actor);
         int lift = s.motion.walkingLift(x, y, s.actor.tz, x + dx, y + dy, null);
-        return lift >= 0 && s.motion.step(x + dx, y + dy, lift);
+        return s.motion.step(x + dx, y + dy, lift < 0 ? s.actor.tz : lift);
     }
 
     private double partyStepDelay(State s) {
@@ -1022,13 +1387,26 @@ final class NpcSimulation extends Action {
         return result;
     }
 
+    void partyArrived() {
+        if (controls != null) controls.partyArrived();
+        combat.leave(avatar);
+        avatarThreatened = false;
+        activationAt = 0;
+        teleportCompanions(true);
+    }
+
     void teleportCompanions() {
+        teleportCompanions(false);
+    }
+
+    private void teleportCompanions(boolean checkStatus) {
         int x = ActorMotion.x(avatar), y = ActorMotion.y(avatar);
         for (State s : partyFollowers) {
-            if (usecode.isDead(s.actor)) {
+            if (usecode.isDead(s.actor) || checkStatus && (s.type == WAIT || usecode.cannotAct(s.actor, false))) {
                 continue;
             }
-            if (!placeNear(s, x, y, avatar.tz, 1, 6)) {
+            if (!placeNear(s, x, y, avatar.tz, 1, checkStatus ? 8 : 6)) {
+                if (checkStatus) continue;
                 s.motion.move(x, y, avatar.tz);
             }
             setSchedule(s.actor, s.type);
@@ -1092,6 +1470,7 @@ final class NpcSimulation extends Action {
     }
 
     void restore(SaveGame save) {
+        combat.clear();
         seconds = save.world.seconds;
         initialMinutes = save.world.initialMinutes;
         SaveGame.require(Double.isFinite(seconds) && seconds >= 0 && initialMinutes >= 0, "Invalid clock");
@@ -1125,7 +1504,7 @@ final class NpcSimulation extends Action {
             if (s.furniture != null) {
                 furnitureUsers.put(s.furniture, s);
             }
-            if (usecode.isParty(s.actor)) {
+            if (usecode.isParty(s.actor) && !usecode.isDead(s.actor)) {
                 partyFollowers.add(s);
             }
             s.active = a.active;

@@ -188,7 +188,7 @@ final class Inventory {
 
     boolean container(ObjectEntry item) {
         ShapeRecord info = record(item);
-        return item != null && item.npc == null && info != null && info.getShapeClass() == Shapes.container;
+        return item != null && item.npc == null && info != null && (item.corpse || info.getShapeClass() == Shapes.container);
     }
 
     ObjectEntry matchingKey(List<ObjectEntry> party, int quality) {
@@ -389,6 +389,14 @@ final class Inventory {
     }
 
     boolean add(ObjectEntry destination, int count, int shape, int quality, int frame) {
+        return add(destination, count, shape, quality, frame, true);
+    }
+
+    void addLoot(ObjectEntry destination, int count, int shape, int quality, int frame) {
+        add(destination, count, shape, quality, frame, false);
+    }
+
+    private boolean add(ObjectEntry destination, int count, int shape, int quality, int frame, boolean checkWeight) {
         if (destination == null || count < 0 || count > 10000) {
             return false;
         }
@@ -410,7 +418,7 @@ final class Inventory {
         for (ObjectEntry item : created) {
             weight += weight(item);
         }
-        if (weight > capacity(outer)) {
+        if (checkWeight && weight > capacity(outer)) {
             return false;
         }
         for (ObjectEntry item : created) {

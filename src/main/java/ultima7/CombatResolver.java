@@ -1,0 +1,159 @@
+package ultima7;
+
+import java.util.Random;
+import ultima7.GameData.ObjectEntry;
+import ultima7.GameData.ShapeRecord;
+
+final class CombatResolver {
+
+    private static final int LIGHTNING = 3, ETHEREAL = 4, SONIC = 5;
+    private final Random random;
+
+    CombatResolver(Random random) {
+        this.random = random;
+    }
+
+    static final class Stats {
+
+        final int strength, dexterity, intelligence, combat, defense, armor, immunity, vulnerability;
+        final int points, type;
+        final int animation, attackSound, hitSound;
+        final boolean lucky, autoHit, canAct;
+
+        Stats(UsecodeWorld world, Inventory inventory, ObjectEntry actor) {
+            int[] p = world.actorProperties(actor);
+            long flags = world.objectFlags(actor);
+            boolean charmed = (flags & (1L << 2)) != 0;
+            canAct = p[3] > 0 && !world.cannotAct(actor, false);
+            strength = modified(p[0], flags);
+            dexterity = canAct ? modified(p[1] - (charmed ? 1 : 0), flags) : 0;
+            intelligence = world.isDead(actor) ? 1 : modified(p[2] - (charmed || world.asleep(actor) ? 1 : 0), flags);
+
+            combat = canAct ? modified(Math.min(30, p[4]) - (charmed ? 1 : 0), flags) : 1;
+            defense = combat + ((flags & (1L << 9)) != 0 ? 3 : 0);
+
+            ShapeRecord body = inventory.record(actor);
+            MonsterData monster = body == null ? null : body.monster;
+            int protection = monster == null ? 0 : monster.armor;
+            int immune = monster == null ? 0 : monster.cannotDie ? -1 : monster.immune;
+            vulnerability = monster == null ? 0 : monster.vulnerable;
+            ShapeRecord attack = null;
+
+            for (ObjectEntry item : actor.contents) {
+                if (item.owner != actor || Equipment.Slot.of(item.inventorySlot) == null) {
+                    continue;
+                }
+                ShapeRecord info = inventory.record(item);
+                if (info == null) {
+                    continue;
+                }
+                protection += Math.max(0, info.armor);
+                immune |= info.armorImmunity;
+                if (item.inventorySlot == Equipment.Slot.HAND.id && info.damage >= 0) {
+                    attack = info;
+                }
+            }
+            armor = protection;
+            immunity = immune;
+            boolean spawned = actor.npc.spawnEgg != null;
+            if (attack == null && spawned && body != null && body.damage >= 0) {
+                attack = body;
+            }
+            int natural = spawned && monster != null ? monster.damage : 1;
+            animation = attack == null ? 2 : attack.attackAnimation + (attack.readyType == 18 ? 4 : 0);
+            attackSound = attack != null && attack.attackSound >= 0 ? attack.attackSound
+                    : monster != null && monster.attackSound >= 0 ? monster.attackSound : CombatSounds.SWING;
+            hitSound = attack != null && attack.num == 604 ? CombatSounds.SPECIAL_HIT : CombatSounds.HIT;
+            points = attack == null ? natural : attack.noDamage ? 0 : attack.damage;
+            type = attack == null ? 0 : attack.damageType;
+            lucky = attack != null && attack.lucky;
+            autoHit = attack != null && attack.autoHit;
+        }
+
+        private static int modified(int value, long flags) {
+            if ((flags & (1L << 12)) != 0) {
+                value += Math.min(value, 15);
+            }
+            if ((flags & (1L << 3)) != 0) {
+                value -= 3;
+            }
+            return value;
+        }
+    }
+
+    static final class Result {
+
+        final int attack, defense, winningFaces, roll;
+        final boolean hit;
+        final int strengthRoll, pointsRoll, absorption, damage;
+
+        Result(int attack, int defense, int roll, int strengthRoll, int pointsRoll, int absorption, int damage) {
+            this.attack = attack;
+            this.defense = defense;
+            this.roll = roll;
+            winningFaces = roll < 0 ? 30 : winningFaces(attack, defense);
+            hit = roll < 0 || wins(roll, attack, defense);
+            this.strengthRoll = strengthRoll;
+            this.pointsRoll = pointsRoll;
+            this.absorption = absorption;
+            this.damage = damage;
+        }
+
+        @Override
+        public String toString() {
+            return "attack=" + attack + " defense=" + defense + " chance=" + winningFaces + "/30 roll="
+                    + (roll < 0 ? "auto" : roll) + (hit ? " hit" : " miss") + " strength=" + strengthRoll
+                    + " points=" + pointsRoll + " absorbed=" + absorption + " damage=" + damage;
+        }
+    }
+
+    static boolean wins(int roll, int attack, int defense) {
+        return roll == 29 || (roll != 0 && roll + attack - defense >= 14);
+    }
+
+    static int winningFaces(int attack, int defense) {
+        return Math.max(1, Math.min(29, 16 + attack - defense));
+    }
+
+    enum Effect {
+        POISON, PARALYSIS, CURSE, CHARM, SLEEP
+    }
+
+    boolean effectSucceeds(Effect effect, Stats attacker, Stats defender) {
+        int resistance = effect == Effect.POISON || effect == Effect.PARALYSIS
+                ? defender.strength : defender.intelligence;
+        return wins(random.nextInt(30), attacker.intelligence, resistance);
+    }
+
+    private int die(int sides) {
+        return sides <= 0 ? 0 : 1 + random.nextInt(sides);
+    }
+
+    Result resolve(Stats a, Stats d) {
+        if (!a.canAct) {
+            throw new IllegalStateException("Actor cannot act");
+        }
+        int attack = a.combat + (a.lucky ? 3 : 0);
+        int roll = a.autoHit ? -1 : random.nextInt(30);
+        if ((!a.autoHit && !wins(roll, attack, d.defense)) || a.points == 0) {
+            return new Result(attack, d.defense, roll, 0, 0, 0, 0);
+        }
+
+        boolean fixed = a.points >= 127;
+        int strength = fixed || a.type == LIGHTNING ? 0 : die(a.strength / 3);
+        int points = fixed ? 127 : die(a.points);
+        boolean bypass = fixed || a.type == LIGHTNING || a.type == ETHEREAL || a.type == SONIC;
+        int absorbed = bypass ? 0 : die(d.armor);
+        int damage = Math.max(0, strength + points - absorbed);
+        if (damage == 0 && !d.canAct) {
+            damage = die(a.strength / 3);
+        }
+        int mask = 1 << a.type;
+        if ((d.immunity & mask) != 0) {
+            damage = 0;
+        } else if ((d.vulnerability & mask) != 0) {
+            damage *= 2;
+        }
+        return new Result(attack, d.defense, roll, strength, points, absorbed, damage);
+    }
+}

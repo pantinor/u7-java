@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.ArrayList;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import org.testng.SkipException;
 import org.testng.annotations.Test;
 import ultima7.GameData.ObjectEntry;
 import static org.testng.Assert.*;
@@ -37,8 +36,7 @@ public class ReadingTest {
     }
 
     @Test public void originalBookAndScrollVariantsUseOriginalScriptsWithoutUnsupportedActions() throws Exception {
-        String directory = System.getProperty("ultima7.staticDir");
-        if (directory == null) throw new SkipException("Set ultima7.staticDir to original game data");
+        String directory = TestGameData.directory();
         Path root = Path.of(directory);
         Usecode code = new Usecode(root.resolve("USECODE"));
         byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));

@@ -10,27 +10,117 @@ import ultima7.GameData.ShapeRecord;
 final class MonsterData {
 
     private static final int SIZE = 25;
-    static final int FLY = 1, SWIM = 2, WALK = 4, ETHEREAL = 8;
+    static final int FLY = 1, SWIM = 2, WALK = 4, ETHEREAL = 8, SEE_INVISIBLE = 128;
     final int strength, dexterity, intelligence, combat, alignment, movement;
+    final int armor, damage, vulnerable, immune, attackSound;
+    final boolean cannotDie;
+    private int equipment;
+    private byte[] loot;
 
-    private MonsterData(int str, int dex, int intel, int combat, int alignment, int movement) {
-        this.strength = str;
-        this.dexterity = dex;
-        this.intelligence = intel;
-        this.combat = combat;
-        this.alignment = alignment;
-        this.movement = movement;
+    private MonsterData(byte[] data, int p) {
+        strength = (data[p + 2] & 255) >> 2;
+        dexterity = (data[p + 3] & 255) >> 2;
+        intelligence = (data[p + 4] & 255) >> 2;
+        combat = (data[p + 5] & 255) >> 2;
+        alignment = data[p + 5] & 3;
+        armor = (data[p + 6] & 255) >> 4;
+        cannotDie = (data[p + 6] & 2) != 0;
+        damage = (data[p + 8] & 255) >> 4;
+        movement = data[p + 9] & 255;
+        vulnerable = data[p + 10] & 255;
+        immune = data[p + 11] & 255;
+        attackSound = data[p + 17] - 1;
+        equipment = data[p + 14] & 255;
+    }
+
+    private MonsterData() {
+        strength = dexterity = intelligence = combat = 10;
+        alignment = armor = damage = vulnerable = immune = 0;
+        cannotDie = false;
+        movement = WALK;
+        attackSound = -1;
     }
 
     static void load(Path file, List<ShapeRecord> records) throws IOException {
         decode(Files.readAllBytes(file), records);
+        byte[] table = Files.readAllBytes(file.resolveSibling("EQUIP.DAT"));
+        if (table.length == 0 || table.length != 1 + (table[0] & 255) * 60) {
+            throw new IOException("Invalid EQUIP.DAT record count");
+        }
+        for (ShapeRecord shape : records) {
+            if (shape == null || shape.monster == null) {
+                continue;
+            }
+            int id = shape.monster.equipment;
+            if (id > 0 && id <= (table[0] & 255)) {
+                int offset = 1 + (id - 1) * 60;
+                shape.monster.loot = java.util.Arrays.copyOfRange(table, offset, offset + 60);
+            }
+        }
+    }
+
+    void equip(GameData.ObjectEntry actor, Inventory inventory, Random random) {
+        if (loot == null) {
+            return;
+        }
+
+        for (int p = 0; p < loot.length; p += 6) {
+            int id = (loot[p] & 255) | (loot[p + 1] & 255) << 8;
+            int count = loot[p + 3] & 255;
+            if (id == 0 || count == 0 || random.nextInt(100) >= (loot[p + 2] & 255)
+                    || id >= inventory.records.size()) {
+                continue;
+            }
+            ShapeRecord item = inventory.records.get(id);
+            if (item == null) {
+                continue;
+            }
+            if (id == 377) {
+                for (int i = 0; i < count; i++) {
+                    inventory.addLoot(actor, 1, id, 0, foodFrame(actor.shapeIndex, item, random));
+                }
+            } else if (item.ammo == -2) {
+                inventory.addLoot(actor, 1, id, count, 0);
+            } else {
+                if (item.getShapeClass() == Shapes.quantity) {
+                    count = 1 + random.nextInt(count);
+                }
+                inventory.addLoot(actor, count, id, 0, 0);
+            }
+            if (item.ammo > 0) {
+                inventory.addLoot(actor, 2 + random.nextInt(10) + random.nextInt(10), item.ammo, 0, 0);
+            }
+        }
+        Equipment.initialize(actor, inventory.records);
+    }
+
+    private static int foodFrame(int shape, ShapeRecord food, Random random) {
+        switch (shape) {
+            case 498:
+                return 10;
+            case 500:
+            case 811:
+                return 9;
+            case 502:
+                return 14;
+            case 509:
+                return 12;
+            case 970:
+                return 8;
+            case 727:
+                return 23;
+            case 329:
+                return 11;
+            default:
+                return random.nextInt(food.frames.length);
+        }
     }
 
     static void decode(byte[] data, List<ShapeRecord> records) throws IOException {
         if (data.length == 0 || data.length != 1 + (data[0] & 255) * SIZE) {
             throw new IOException("Invalid MONSTERS.DAT record count");
         }
-        MonsterData defaults = new MonsterData(10, 10, 10, 10, 0, WALK);
+        MonsterData defaults = new MonsterData();
         for (ShapeRecord record : records) {
             if (record != null && record.isNpc()) {
                 record.monster = defaults;
@@ -41,9 +131,7 @@ final class MonsterData {
             if (shape >= records.size() || records.get(shape) == null) {
                 throw new IOException("Invalid monster shape " + shape);
             }
-            records.get(shape).monster = new MonsterData((data[p + 2] & 255) >> 2,
-                    (data[p + 3] & 255) >> 2, (data[p + 4] & 255) >> 2,
-                    (data[p + 5] & 255) >> 2, data[p + 5] & 3, data[p + 9] & 255);
+            records.get(shape).monster = new MonsterData(data, p);
         }
     }
 
