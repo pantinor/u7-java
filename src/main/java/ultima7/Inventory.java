@@ -214,6 +214,12 @@ final class Inventory {
     }
 
     String store(ObjectEntry item, ObjectEntry destination) {
+        String error = storageError(item, destination);
+        if (error != null) return error;
+        return transfer(item, destination) ? null : "Too heavy to carry.";
+    }
+
+    String storageError(ObjectEntry item, ObjectEntry destination) {
         if (destination != holder && !container(destination)) {
             return "That is not a container.";
         }
@@ -242,7 +248,54 @@ final class Inventory {
                 return "There is not enough room in that container.";
             }
         }
-        return transfer(item, destination) ? null : "Too heavy to carry.";
+        ObjectEntry outer = outermost(destination);
+        return outer != outermost(item) && (long) weight(outer) + weight(item) > capacity(outer)
+                ? "Too heavy to carry." : null;
+    }
+
+    // Only merge stacks of the incoming item. Looting must not reorganize other possessions.
+    String take(ObjectEntry item) {
+        String error = store(item, holder);
+        if (error != null || !stackable(item)) return error;
+        int remaining = quantity(item);
+        for (ObjectEntry stack : find(List.of(holder), item.shapeIndex, -1, -1)) {
+            if (stack == item || !stackable(stack)
+                    || item.shapeIndex == SpellCatalog.REAGENT && stack.frameIndex != item.frameIndex) continue;
+            int add = Math.min(remaining, MAX_STACK - quantity(stack));
+            if (add <= 0) continue;
+            setQuantity(stack, quantity(stack) + add);
+            remaining -= add;
+            setQuantity(item, remaining);
+            if (remaining == 0) break;
+        }
+        return null;
+    }
+
+    int takeAll(ObjectEntry container, List<ObjectEntry> recipients) {
+        if (locked(container) || insideLocked(container.owner)) return 0;
+        int moved = 0;
+        List<ObjectEntry> loot = new ArrayList<>(container.contents);
+        loot.sort(java.util.Comparator.comparingInt(this::weight).reversed());
+        for (ObjectEntry item : loot) {
+            Inventory best = null;
+            int space = -1;
+            for (ObjectEntry recipient : recipients) {
+                Inventory candidate = new Inventory(records, recipient);
+                int free = capacity(recipient) - weight(recipient);
+                if (free > space && candidate.storageError(item, recipient) == null) {
+                    best = candidate;
+                    space = free;
+                }
+            }
+            if (best != null && best.take(item) == null) moved++;
+        }
+        return moved;
+    }
+
+    List<ObjectEntry> visible(ObjectEntry root) {
+        List<ObjectEntry> items = find(List.of(root), -1, -1, -1);
+        items.removeIf(item -> insideLocked(item.owner));
+        return items;
     }
 
     boolean accessible(ObjectEntry item, ObjectEntry openContainer) {
@@ -517,6 +570,29 @@ final class Inventory {
         }
         item.inventorySlot = -1;
         return null;
+    }
+
+    String dropNear(ObjectEntry item, WorldCollision collision, ObjectEntry center) {
+        if (center == null || center.currentChunk == null) return "No nearby ground.";
+        int x = ActorMotion.x(center), y = ActorMotion.y(center), lift = center.tz;
+        for (int pass = 0; pass < 2; pass++) {
+            for (int radius = 1; radius <= 2; radius++) {
+                for (int dy = -radius; dy <= radius; dy++) {
+                    for (int dx = -radius; dx <= radius; dx++) {
+                        if (Math.max(Math.abs(dx), Math.abs(dy)) != radius) {
+                            continue;
+                        }
+                        int destination = collision.findItemDropLift(item, x + dx, y + dy, lift);
+                        if (destination >= 0 && (pass == 1 || destination == lift)
+                                && collision.stableSurface(x + dx, y + dy, destination)
+                                && collision.canPlace(center, item, x + dx, y + dy, destination)) {
+                            return drop(item, collision, x + dx, y + dy, lift);
+                        }
+                    }
+                }
+            }
+        }
+        return "There is no room nearby to drop that.";
     }
 
     String drop(ObjectEntry item, WorldCollision collision, int x, int y, int lift) {

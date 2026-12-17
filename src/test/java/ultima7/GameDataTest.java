@@ -425,7 +425,7 @@ public class GameDataTest {
         flags[0x3b] = 1;
         UsecodeScheduler scripts = new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")),
                 flags, world, new WorldCollision(game.regions, game.records),
-                (actor, session) -> fail("Unexpected torch dialogue"), line -> fail(line));
+                (actor, session) -> fail("Unexpected torch dialogue"), line -> assertEquals(line, "Spent torch dropped."));
         renderer.setObserver(ActorMotion.x(avatar), ActorMotion.y(avatar), avatar.tz);
         renderer.render();
         byte[] dark = SaveGameDialog.screenshot(renderer);
@@ -449,6 +449,8 @@ public class GameDataTest {
         scripts.update(16, 12);
         assertEquals(torch.shapeIndex, Inventory.TORCH);
         assertEquals(torch.quality, 255);
+        assertNull(torch.owner);
+        assertNotNull(torch.currentChunk);
         scripts.useTorch(inventory, torch);
         assertEquals(torch.shapeIndex, Inventory.TORCH);
         Inventory.detach(torch);
@@ -1105,6 +1107,17 @@ public class GameDataTest {
                         verify(actions, never()).activate(any(), same(map), any());
                         assertTrue(loot.shortcut(com.badlogic.gdx.Input.Keys.U));
                         verify(actions).activate(any(), same(map), eq(ItemInteraction.Action.MAP));
+                        Inventory.detach(map);
+                        map.owner = container;
+                        container.contents.add(map);
+                        click(loot.findActor("inventory-take-all"));
+                        assertSame(map.owner, companion);
+                        Inventory.detach(map);
+                        map.owner = container;
+                        container.contents.add(map);
+                        click(loot.findActor("inventory-distribute"));
+                        assertTrue(container.contents.isEmpty());
+                        assertTrue(map.owner == companion || map.owner == inventory.holder);
                     } finally {
                         loot.dismiss();
                         Inventory.detach(map);
@@ -1133,6 +1146,14 @@ public class GameDataTest {
                         assertTrue(drop.getRight() < combine.getX());
                         assertTrue(combine.getWidth() > 0);
                         assertTrue(view.findActor("inventory-items").getWidth() > 200);
+                        Actor firstSlot = view.findActor("inventory-slot-0");
+                        Actor lastSlot = view.findActor("inventory-slot-17");
+                        assertTrue(firstSlot.getWidth() > 60);
+                        assertTrue(lastSlot.getHeight() >= 50);
+                        assertTrue(view.findActor("inventory-inspection").getHeight() > 40);
+                        click(view.findActor("inventory-sort"));
+                        click(view.findActor("inventory-filter-Food"));
+                        click(view.findActor("inventory-filter-All"));
                     }
                     Label title = view.findActor("inventory-member-title");
                     Image artwork = view.findActor("inventory-artwork");
@@ -1140,6 +1161,28 @@ public class GameDataTest {
                     click(view.findActor("inventory-member-1"));
                     assertNotSame(((TextureRegionDrawable) artwork.getDrawable()).getRegion().getTexture(), avatarArt.getTexture());
                     assertEquals(title.getText().toString(), UsecodeWorld.name(companion));
+                    assertTrue(view.shortcut(com.badlogic.gdx.Input.Keys.NUM_1));
+                    ObjectEntry satchel = inventory.create(801, 0, 0);
+                    ObjectEntry watch = inventory.create(159, 0, 0);
+                    satchel.owner = companion;
+                    companion.contents.add(satchel);
+                    watch.owner = satchel;
+                    satchel.contents.add(watch);
+                    try {
+                        click(view.findActor("inventory-party"));
+                        com.badlogic.gdx.scenes.scene2d.ui.TextField field = view.findActor("inventory-search");
+                        field.setText("pocketwatch");
+                        Actor match = view.findActor("inventory-item-159-0");
+                        assertNotNull(match);
+                        assertTrue(match.getWidth() >= 60);
+                        click(match);
+                        assertSame(watch.owner, satchel);
+                        assertTrue(view.shortcut(com.badlogic.gdx.Input.Keys.NUM_2));
+                        assertNotNull(view.findActor("inventory-item-159-0"));
+                        field.setText("");
+                    } finally {
+                        Inventory.detach(satchel);
+                    }
                     int before = inventory.gold(companion);
                     click(view.findActor("inventory-combine-items"));
                     assertEquals(inventory.gold(companion), before);

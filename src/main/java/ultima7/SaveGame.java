@@ -111,7 +111,7 @@ final class SaveGame {
     static final class Scripts {
 
         double nextProximity;
-        int cursor, loopingEgg;
+        int cursor, loopingEgg, torch, displaced;
         ArrayList<Task> tasks = new ArrayList<>();
         ArrayList<int[]> events = new ArrayList<>(), positions = new ArrayList<>();
     }

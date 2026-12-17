@@ -1199,6 +1199,10 @@ final class UsecodeWorld implements Usecode.World {
         return false;
     }
 
+    Inventory inventoryFor(ObjectEntry member) {
+        return new Inventory(inventory.records, member);
+    }
+
     List<ObjectEntry> partyMembers() {
         List<ObjectEntry> result = new ArrayList<>();
         if (avatar != null) {

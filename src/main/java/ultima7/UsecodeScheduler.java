@@ -19,6 +19,7 @@ final class UsecodeScheduler {
     private final Usecode code;
     private final byte[] flags;
     private final UsecodeWorld world;
+    final PartyTorch partyTorch;
     private final WorldCollision map;
     private final EggActivation eggs;
     private boolean arriving;
@@ -246,6 +247,7 @@ final class UsecodeScheduler {
         actors = world.actors();
         creatures = world.encounters(map);
         eggs = new EggActivation(map, this, creatures);
+        partyTorch = new PartyTorch(world, this);
         world.bindScripts(this);
         // Black Gate starts with the Avatar hidden until the arrival sequence reveals them.
         if (avatar != null && flags.length > 0x3b && flags[0x3b] == 0) {
@@ -530,7 +532,12 @@ final class UsecodeScheduler {
                 Usecode.World context = e.event == Usecode.WEAPON
                         ? (id, args, caller) -> id == 0x33 ? ItemInteraction.target(e.caller) : world.intrinsic(id, args, caller)
                         : world;
+                boolean burning = e.caller.shapeIndex == Inventory.LIT_TORCH;
                 Usecode.Session session = code.start(e.function, e.caller, e.event, flags, context);
+                if (burning && e.caller.shapeIndex == Inventory.TORCH && e.caller.quality == 255) {
+                    String message = partyTorch.burnedOut(e.caller, map);
+                    if (message != null) output.accept(message);
+                }
                 if (session.waiting() == Usecode.Wait.ERROR) {
                     output.accept(session.error());
                 } else if (session.waiting() != Usecode.Wait.DONE) {
@@ -553,9 +560,11 @@ final class UsecodeScheduler {
                 break;
             }
         }
+        partyTorch.update();
     }
 
     void capture(SaveGame.Scripts saved, java.util.BitSet visited) {
+        partyTorch.capture(saved, visited);
         saved.nextProximity = nextProximity;
         saved.cursor = proximityIndex;
         eggs.capture(saved, visited);
@@ -574,6 +583,7 @@ final class UsecodeScheduler {
     }
 
     void restore(SaveGame save) {
+        partyTorch.restore(save);
         now = save.world.seconds;
         nextProximity = save.scripts.nextProximity;
         proximityIndex = save.scripts.cursor;

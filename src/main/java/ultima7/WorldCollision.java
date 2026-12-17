@@ -251,6 +251,11 @@ public final class WorldCollision {
         return chunkAt(x / 16, y / 16) != null && hasHeadroom(blockedAt(x, y, ignore), lift, height);
     }
 
+    // A nearby character or movable item cannot support an automatically placed drop.
+    boolean stableSurface(int x, int y, int lift) {
+        return lift == 0 || lift > 0 && blockedAt(x, y, null, null, true).get(lift - 1);
+    }
+
     int findItemDropLift(ObjectEntry item, int x, int y, int preferredLift) {
         ShapeRecord info = item == null ? null : record(item.shapeIndex);
         if (info == null || preferredLift < 0 || preferredLift > MAX_LIFT) {

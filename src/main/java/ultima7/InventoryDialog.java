@@ -22,14 +22,15 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
-import java.util.Set;
+import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Consumer;
+import ultima7.Equipment.Slot;
 import ultima7.GameData.Frame;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
@@ -41,6 +42,8 @@ final class InventoryDialog extends Dialog {
         String activate(Inventory source, ObjectEntry item, ItemInteraction.Action action);
 
         boolean targeting();
+
+        boolean hasScript(ObjectEntry item);
 
         void target(ObjectEntry item);
 
@@ -78,11 +81,28 @@ final class InventoryDialog extends Dialog {
     private final TextButton use, drop;
     private final Drawable selectionTint;
     private final Map<ObjectEntry, Table> rows = new IdentityHashMap<>();
-    private final Set<ObjectEntry> collapsed = Collections.newSetFromMap(new IdentityHashMap<>());
-    private final InventoryGump gump;
     private ObjectEntry selected, dragged;
     private boolean dismissed;
     private final ItemInteraction clicks = new ItemInteraction();
+
+
+    private enum Category { All, Weapons, Armor, Food, Magic, Misc }
+
+    private final Map<Slot, Table> slots = new EnumMap<>(Slot.class);
+    private final Map<ObjectEntry, Float> positions = new IdentityHashMap<>();
+    private final Map<ObjectEntry, Image> loads = new IdentityHashMap<>();
+    private final Map<Category, TextButton> tabs = new EnumMap<>(Category.class);
+    private final Table equipment = new Table();
+    private final Artwork artwork;
+    private final TextField search;
+    private final TextButton scope, secondary, sort;
+    private final Label hover;
+    private final Drawable tile, compatible, invalid;
+    private boolean entireParty, byName;
+    private ObjectEntry folder;
+    private Category category = Category.All;
+    private int columns = 6;
+    private float restoreScroll = -1;
 
     InventoryDialog(GameData game, Skin skin, List<ObjectEntry> party, ItemNames names, WorldActions world,
             Runnable closed, ObjectEntry openContainer) throws IOException {
@@ -116,6 +136,58 @@ final class InventoryDialog extends Dialog {
         scroll.setFadeScrollBars(false);
         scroll.setScrollingDisabled(true, false);
         scroll.setFlickScroll(false);
+
+        tile = color(0x25282dff);
+        compatible = color(0x325e46ff);
+        invalid = color(0x753e3aff);
+        hover = new Label("", new Label.LabelStyle(skin.getFont("medium16"), Color.WHITE));
+        hover.getStyle().background = color(0x11161afa);
+        hover.setAlignment(Align.center);
+        hover.setTouchable(Touchable.disabled);
+        hover.setVisible(false);
+        search = new TextField("", skin, "default-16");
+        search.setName("inventory-search");
+        search.setMessageText("Search items");
+        search.addListener(new ChangeListener() {
+            @Override public void changed(ChangeEvent event, Actor actor) {
+                scroll.setScrollY(0);
+                refresh();
+            }
+        });
+        addCaptureListener(new com.badlogic.gdx.scenes.scene2d.InputListener() {
+            @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
+                if (searching() && event.getTarget() != search) getStage().setKeyboardFocus(InventoryDialog.this);
+                return false;
+            }
+        });
+        scope = button("Entire Party", "inventory-party", () -> {
+            if (folder != null) folder = null;
+            else entireParty = !entireParty;
+            scroll.setScrollY(0);
+            selected = null;
+            refresh();
+        });
+        sort = button("Sort A–Z", "inventory-sort", () -> {
+            byName = !byName;
+            scroll.setScrollY(0);
+            refresh();
+        });
+        Table tools = new Table();
+        tools.add(scope).width(126).height(34);
+        tools.add(search).minWidth(0).growX().height(34).padLeft(6).padRight(6);
+        tools.add(sort).width(100).height(34);
+        leftColumn.add(tools).growX().padBottom(8).row();
+        Table filters = new Table();
+        for (Category c : Category.values()) {
+            TextButton tab = button(c.name(), "inventory-filter-" + c, () -> {
+                category = c;
+                scroll.setScrollY(0);
+                refresh();
+            });
+            tabs.put(c, tab);
+            filters.add(tab).minWidth(0).growX().height(32).padRight(2);
+        }
+        leftColumn.add(filters).growX().padBottom(8).row();
         scroll.setCancelTouchFocus(false);
         partyTotal = new Label("", skin, "section");
         partyTotal.setColor(new Color(0xffd679ff));
@@ -123,7 +195,6 @@ final class InventoryDialog extends Dialog {
         memberTitle.setName("inventory-member-title");
         memberTitle.setEllipsis(true);
         leftColumn.top();
-        leftColumn.add(memberTitle).growX().padBottom(12).row();
         containerItems.top();
         containerScroll = new ScrollPane(containerItems, skin);
         containerScroll.setName("inventory-container-items");
@@ -131,34 +202,46 @@ final class InventoryDialog extends Dialog {
         containerScroll.setScrollingDisabled(true, false);
         containerScroll.setFlickScroll(false);
         containerScroll.setCancelTouchFocus(false);
+
         if (openContainer != null) {
             containerTarget = new Label(names.name(openContainer), skin, "section");
-            containerTarget.setStyle(new Label.LabelStyle(containerTarget.getStyle()));
+            containerTarget.setEllipsis(true);
             containerTarget.setName("inventory-container-target");
-            Table upper = new Table();
-            upper.add(containerTarget).growX().left().padBottom(6).row();
-            upper.add(containerScroll).growX().height(180);
-            leftColumn.add(borderedPanel(upper)).growX().padBottom(10).row();
-            Table lower = new Table();
-            lower.add(scroll).grow();
-            leftColumn.add(borderedPanel(lower)).grow();
-        } else {
-            leftColumn.add(scroll).grow();
+            Table upper = new Table(), actions = new Table();
+            actions.add(containerTarget).growX().minWidth(0);
+            actions.add(button("Take All", "inventory-take-all", () -> loot(false))).size(100, 32);
+            actions.add(button("Distribute", "inventory-distribute", () -> loot(true))).size(116, 32).padLeft(6);
+            upper.add(actions).growX().padBottom(4).row();
+            upper.add(containerScroll).growX().height(145);
+            leftColumn.add(borderedPanel(upper)).growX().padBottom(8).row();
         }
-        gump = new InventoryGump(game.dayPalette(), party, skin, game.staticDir.resolve("GUMPS.VGA"), this::clickSlot);
+        carryingTarget = new Label("", skin, "section");
+        carryingTarget.setName("inventory-carried-target");
+        carryingTarget.setEllipsis(true);
+        Table lower = new Table();
+        lower.add(carryingTarget).growX().pad(4).row();
+        lower.add(scroll).grow();
+        leftColumn.add(borderedPanel(lower)).grow();
+        artwork = new Artwork(game.dayPalette(), party, game.staticDir.resolve("GUMPS.VGA"));
         center = new Table();
-        center.top();
-        center.add(gump).grow().minHeight(120).prefHeight(gump.getPrefHeight());
-        center.row();
+        center.top().pad(10);
+        center.setBackground(color(0x303236ff));
         armor = new Label("", skin, "section");
         armor.setName("inventory-armor");
-        center.add(armor).growX().left().padTop(8);
-        center.row();
+        Table heading = new Table();
+        heading.add(artwork.background).size(76, 84).padRight(10);
+        Table identity = new Table();
+        identity.add(memberTitle).left().growX().minWidth(0).row();
+        identity.add(armor).left().padTop(4);
+        heading.add(identity).growX().minWidth(0);
+        center.add(heading).growX().padBottom(8).row();
+        center.add(equipment).growX().row();
         inspection = new ScrollPane(details, skin);
         inspection.setFadeScrollBars(false);
         inspection.setScrollingDisabled(true, false);
-        center.add(inspection).growX().minHeight(80).prefHeight(140).padTop(10);
-        center.row();
+        center.add(inspection).grow().minHeight(50).padTop(8).row();
+        secondary = button("Equip", "inventory-secondary", this::secondaryAction);
+        if (!world.targeting()) center.add(secondary).growX().height(34).padTop(4);
         use = button("Use (U)", "inventory-use", this::useSelected);
         drop = button("Drop (D)", "inventory-drop", this::dropSelected);
         Label hint = new Label("Drag over Drop to place on the map", skin);
@@ -167,27 +250,32 @@ final class InventoryDialog extends Dialog {
         body = new Table();
         body.defaults().top();
         buildRoster();
-        body.add(roster).growY().padRight(20);
+        body.add(roster).growY().padRight(12);
         body.add(leftColumn).grow().minWidth(160).prefWidth(288);
-        body.add(center).width(gump.getPrefWidth()).padLeft(16).padRight(16);
-        getContentTable().add(body).grow();
-        getContentTable().row();
-        getContentTable().add(status).growX().padTop(8);
-        getContentTable().row();
-        getContentTable().add(hint).growX().padTop(6);
+
+        body.add(center).width(300).padLeft(12).growY();
+        getContentTable().add(body).grow().row();
+        status.setAlignment(Align.center);
+        status.setColor(Color.GOLD);
+        getContentTable().add(status).growX().height(26).padTop(4).row();
+        hint.setText(world.targeting() ? "Choose a target or press Esc to cancel."
+                : "Drag to a companion, equipment slot or Drop    •    1–8 Party    •    E Empty bags    •    T Torch on map");
+        getContentTable().add(hint).growX().padBottom(6);
         if (world.targeting()) {
-            hint.setText("Select an item to target it. Escape cancels.");
-            getButtonTable().add(button("Back to map (I)", "inventory-close", this::dismiss)).height(36).padTop(10);
+            getButtonTable().add(button("Back to map (I)", "inventory-close", this::dismiss)).size(170, 38);
         } else {
-            getButtonTable().defaults().height(36).padTop(10).padRight(8);
-            getButtonTable().add(use).width(100);
-            getButtonTable().add(drop).width(108);
-            getButtonTable().add(button("Pool Gold (P)", "inventory-pool-gold", this::poolGold)).width(148);
-            getButtonTable().add(button("Combine Items (C)", "inventory-combine-items", this::combineItems)).width(194);
-            getButtonTable().add(button("Empty All Containers (E)", "inventory-empty", this::emptyContainers)).width(250);
-            getButtonTable().add(button("Close", "inventory-close", this::dismiss)).width(96).padRight(0);
+            getButtonTable().defaults().height(38).padRight(8);
+            getButtonTable().add(use).width(202);
+            getButtonTable().add(drop).width(110);
+            getButtonTable().add(button("Pool Gold (P)", "inventory-pool-gold", this::poolGold)).width(156);
+            getButtonTable().add(button("Combine Items (C)", "inventory-combine-items", this::combineItems)).width(202);
+            getButtonTable().add(button("Close", "inventory-close", this::dismiss)).width(108);
         }
         refresh();
+    }
+
+    private Drawable color(int rgba) {
+        return skin.newDrawable("white", new Color(rgba));
     }
 
     private String memberName(ObjectEntry member) {
@@ -204,22 +292,33 @@ final class InventoryDialog extends Dialog {
             Table row = new Table();
             row.setName("inventory-member-" + member.npc.id);
             row.setTouchable(Touchable.enabled);
-            row.pad(8);
-            row.add(icon(member)).size(44).padRight(10);
+            row.pad(6);
+            row.add(icon(member)).size(36).padRight(6);
             Table info = new Table();
-            Label name = new Label(memberName(member), skin, "section");
+            Label name = new Label((memberRows.size() + 1) + "  " + memberName(member), skin, "section");
             name.setEllipsis(true);
-            Label gold = new Label("", skin);
+            Label gold = new Label("", skin, "default-14");
             gold.setColor(new Color(0xffd679ff));
+            gold.setEllipsis(true);
             info.add(name).growX().row();
             info.add(gold).growX().padTop(4);
-            row.add(info).growX();
+
+            Image load = new Image(color(0xffffffff));
+            load.setScaling(Scaling.stretch);
+            load.setAlign(Align.left);
+            loads.put(member, load);
+            Table track = new Table();
+            track.setBackground(tile);
+            track.add(load).height(5).growX();
+            info.row();
+            info.add(track).growX().height(5).padTop(5);
+            row.add(info).growX().minWidth(0);
             memberRows.put(member, row);
             goldLabels.put(member, gold);
             row.addListener(new ClickListener() {
                 @Override
                 public void clicked(InputEvent event, float x, float y) {
-                    if (dragged == null && member != inventory.holder) {
+                    if (dragged == null && (entireParty || folder != null || member != inventory.holder)) {
                         selectMember(member);
                         status.setText("");
                     }
@@ -235,10 +334,14 @@ final class InventoryDialog extends Dialog {
     }
 
     private void selectMember(ObjectEntry member) {
+
+        if (!entireParty && folder == null) positions.put(inventory.holder, scroll.getScrollY());
+        entireParty = false;
+        folder = null;
         inventory = new Inventory(inventory.records, member);
         selected = null;
         clicks.reset();
-        scroll.setScrollY(0);
+        restoreScroll = positions.getOrDefault(member, 0f);
         inspection.setScrollY(0);
         refresh();
     }
@@ -255,6 +358,16 @@ final class InventoryDialog extends Dialog {
     boolean shortcut(int key) {
         if (dragged != null) {
             return false;
+        }
+
+        if (key >= Keys.NUM_1 && key <= Keys.NUM_8 && key - Keys.NUM_1 < party.size()) {
+            selectMember(party.get(key - Keys.NUM_1));
+            return true;
+        }
+        if (key == Keys.F && com.badlogic.gdx.scenes.scene2d.utils.UIUtils.ctrl()) {
+            getStage().setKeyboardFocus(search);
+            search.selectAll();
+            return true;
         }
         if (world.targeting()) return true;
         switch (key) {
@@ -279,11 +392,36 @@ final class InventoryDialog extends Dialog {
         return true;
     }
 
+
+    boolean searching() {
+        return getStage() != null && getStage().getKeyboardFocus() == search;
+    }
+
+    boolean searchKey(int key) {
+        if (key != Keys.ESCAPE && key != Keys.ENTER && key != Keys.NUMPAD_ENTER) return false;
+        if (key == Keys.ESCAPE) search.setText("");
+        getStage().setKeyboardFocus(this);
+        return true;
+    }
+
+    private Inventory ownerOf(ObjectEntry item) {
+        if (item == null) return inventory;
+        ObjectEntry owner = Inventory.outermost(item);
+        return memberRows.containsKey(owner) ? new Inventory(inventory.records, owner) : inventory;
+    }
+
+    private void loot(boolean distribute) {
+        if (dragged != null || world.targeting()) return;
+        int taken = inventory.takeAll(openContainer, distribute ? party : List.of(inventory.holder));
+        status.setText("Taken " + taken + "   •   Remaining " + openContainer.contents.size());
+        refresh();
+    }
+
     private void dropSelected() {
-        if (dragged != null || !inventory.carried(selected)) {
+        if (dragged != null || !ownerOf(selected).carried(selected)) {
             return;
         }
-        String error = world.dropNear(inventory, selected);
+        String error = world.dropNear(ownerOf(selected), selected);
         status.setText(error == null ? "" : error);
         refresh();
     }
@@ -320,7 +458,14 @@ final class InventoryDialog extends Dialog {
         for (ObjectEntry member : party) {
             int coins = inventory.gold(member);
             total += coins;
-            goldLabels.get(member).setText(coins + " gold");
+            int w = inventory.weight(member), max = inventory.capacity(member);
+            goldLabels.get(member).setText(String.format(Locale.ROOT, "%d gold   %.1f/%.0f st", coins, w / 10f, max / 10f));
+            Image load = loads.get(member);
+            float ratio = Math.min(1, w / (float) Math.max(1, max));
+            load.setColor(ratio >= .95f ? Color.SALMON : ratio >= .8f ? Color.GOLD : Color.valueOf("69c593"));
+            Table track = (Table) load.getParent();
+            track.getCell(load).fill(ratio, 1).left();
+            track.invalidate();
             memberRows.get(member).setBackground(member == inventory.holder ? selectionTint : null);
         }
         partyTotal.setText("Party gold   " + total);
@@ -345,59 +490,89 @@ final class InventoryDialog extends Dialog {
         refresh();
     }
 
+
+    private Category category(ObjectEntry item) {
+        ShapeRecord info = inventory.record(item);
+        if (UsecodeWorld.isFood(item)) return Category.Food;
+        if (item.spellbook != null || item.shapeIndex == 340 || item.shapeIndex == SpellCatalog.REAGENT
+                || item.shapeIndex == 797 || item.shapeIndex == 629 || item.shapeIndex == 630) return Category.Magic;
+        if (info != null && info.armor >= 0) return Category.Armor;
+        if (info != null && (info.damage >= 0 || info.ammunition != null)) return Category.Weapons;
+        return Category.Misc;
+    }
+
     private void refresh() {
+        if (dismissed) return;
+        hover.setVisible(false);
         updateRoster();
-        float position = scroll.getScrollY();
-        list.clearChildren();
-        containerItems.clearChildren();
+        float position = restoreScroll < 0 ? scroll.getScrollY() : restoreScroll;
+        restoreScroll = -1;
         rows.clear();
-        if (!inventory.accessible(selected, openContainer)) {
-            selected = inventory.holder.contents.isEmpty() ? null : inventory.holder.contents.get(0);
+        clicks.reset();
+        if (folder != null && (!ownerOf(folder).carried(folder) || inventory.insideLocked(folder))) folder = null;
+        scope.setText(folder != null ? "All bags" : entireParty ? "One member" : "Entire Party");
+        sort.setText(byName ? "By type" : "Sort A–Z");
+        tabs.forEach((c, tab) -> tab.getLabel().setColor(c == category ? Color.GOLD : Color.WHITE));
+        List<ObjectEntry> items = new ArrayList<>();
+        for (ObjectEntry member : entireParty ? party : List.of(inventory.holder)) {
+            if (folder == null) items.addAll(inventory.visible(member));
         }
-        if (openContainer != null) {
-            for (ObjectEntry child : openContainer.contents) {
-                row(child, 0, containerItems);
-            }
-            if (openContainer.contents.isEmpty()) {
-                containerItems.add(new Label("Empty", skin)).pad(12);
-            }
+        if (folder != null) items.addAll(inventory.visible(folder));
+        String query = search.getText().trim().toLowerCase(Locale.ROOT);
+        items.removeIf(o -> (o.inventorySlot >= 0 && o.owner == inventory.holder && query.isEmpty())
+                || category != Category.All && category(o) != category
+                || !names.name(o).toLowerCase(Locale.ROOT).contains(query));
+        Comparator<ObjectEntry> alpha = Comparator.comparing(names::name, String.CASE_INSENSITIVE_ORDER);
+        items.sort(byName ? alpha : Comparator.comparing(this::category).thenComparing(alpha));
+        carryingTarget.setText((folder != null ? names.name(folder) : entireParty ? "Entire Party" : "Carried")
+                + "   •   " + items.size() + " items");
+        grid(list, items, false);
+        if (openContainer != null) grid(containerItems, new ArrayList<>(openContainer.contents), true);
+        buildSlots();
+        if (!rows.containsKey(selected) || !query.isEmpty() && !items.contains(selected)) {
+            selected = items.isEmpty() ? null : items.get(0);
         }
-        boolean anyReady = inventory.holder.contents.stream().anyMatch(inventory::readied);
-        if (anyReady) {
-            section("Readied");
-            for (ObjectEntry item : inventory.holder.contents) {
-                if (inventory.readied(item)) {
-                    row(item, 0, list);
-                }
-            }
-        }
-        carryingTarget = new Label("Carried", skin, "section");
-        carryingTarget.setStyle(new Label.LabelStyle(carryingTarget.getStyle()));
-        carryingTarget.setName("inventory-carried-target");
-        list.add(carryingTarget).growX().left().padTop(8).padBottom(8);
-        list.row();
-        for (ObjectEntry item : inventory.holder.contents) {
-            if (!inventory.readied(item)) {
-                row(item, 0, list);
-            }
-        }
-        if (inventory.holder.contents.isEmpty()) {
-            list.add(new Label("Empty", skin)).pad(16);
-            list.row();
-        }
-        armor.setText("Armor: " + inventory.armorProtection());
-        gump.refresh(inventory);
+        armor.setText("Armor  " + inventory.armorProtection());
+        artwork.showArtwork(inventory.holder);
         updateSelectionTint();
         showDetails();
         invalidateHierarchy();
-        scroll.layout();
+        validate();
+        scroll.validate();
         scroll.setScrollY(position);
         scroll.updateVisualScroll();
     }
 
-    private void section(String text) {
-        list.add(new Label(text, skin, "section")).growX().left().padTop(8).padBottom(8);
-        list.row();
+    private void grid(Table table, List<ObjectEntry> items, boolean loot) {
+        table.clearChildren();
+        table.top().left();
+        if (items.isEmpty()) table.add(new Label(loot ? "Empty" : "No items", skin)).pad(12);
+        int index = 0;
+        for (ObjectEntry item : items) {
+            Table cell = new Table();
+            cell.setName("inventory-item-" + item.shapeIndex + "-" + item.frameIndex);
+            cell.add(sprite(item, 44)).size(58);
+            bind(cell, item, loot);
+            table.add(cell).size(62).pad(2);
+            if (++index % columns == 0) table.row();
+        }
+    }
+
+    private Stack sprite(ObjectEntry item, float size) {
+        Stack stack = new Stack();
+        Table image = new Table();
+        image.add(icon(item)).size(size);
+        stack.add(image);
+        int count = inventory.quantity(item);
+        if (count > 1 || entireParty && item.inventorySlot >= 0) {
+            Table corner = new Table().bottom().right();
+            Label badge = new Label(count > 1 ? String.valueOf(count) : "E", skin, "section");
+            badge.setColor(Color.GOLD);
+            corner.add(badge).padRight(3);
+            stack.add(corner);
+        }
+        stack.setTouchable(Touchable.disabled);
+        return stack;
     }
 
     private Image icon(ObjectEntry item) {
@@ -411,41 +586,92 @@ final class InventoryDialog extends Dialog {
         return icon;
     }
 
-    private void row(ObjectEntry item, int depth, Table destination) {
-        Table row = new Table();
-        row.setName("inventory-item-" + item.shapeIndex + "-" + item.frameIndex);
-        row.setTouchable(Touchable.enabled);
-        row.padLeft(Math.min(depth, 6) * 18).padRight(8);
-        if (depth > 0) {
-            row.add(new Label("|-", skin)).padRight(4);
+
+    private static final Slot[] LAYOUT = {
+        Slot.NECK, Slot.HEAD, Slot.EARS,
+        Slot.CLOAK, Slot.TORSO, Slot.BACKPACK,
+        Slot.HAND, Slot.GLOVES, Slot.OTHER_HAND,
+        Slot.FINGER, Slot.BELT, Slot.OTHER_FINGER,
+        Slot.QUIVER, Slot.LEGS, Slot.BACK_WEAPON,
+        Slot.USECODE, Slot.FEET, Slot.BACK_SHIELD
+    };
+
+    private ObjectEntry equipped(Inventory inv, Slot slot) {
+        for (ObjectEntry item : inv.holder.contents) if (item.inventorySlot == slot.id) return item;
+        return null;
+    }
+
+    private void buildSlots() {
+        equipment.clearChildren();
+        slots.clear();
+        for (Slot slot : LAYOUT) {
+            ObjectEntry item = equipped(inventory, slot);
+            Table cell = new Table();
+            slots.put(slot, cell);
+            cell.setName("inventory-slot-" + slot.id);
+            cell.setTouchable(Touchable.enabled);
+            Label caption = new Label(slot.label, skin, "default-14");
+            caption.setColor(item == null ? Color.LIGHT_GRAY : Color.GOLD);
+            caption.setTouchable(Touchable.disabled);
+            cell.add(caption).height(16).row();
+            if (item != null) {
+                cell.add(sprite(item, 32)).size(36);
+                bind(cell, item, false);
+            } else {
+                cell.addListener(new ClickListener() {
+                    @Override public void clicked(InputEvent event, float x, float y) {
+                        if (!world.targeting() && inventory.carried(selected)) {
+                            result(inventory.ready(selected, slot));
+                        }
+                    }
+                });
+            }
+            equipment.add(cell).growX().uniformX().minWidth(0).height(56).pad(2);
+            if (slots.size() % 3 == 0) equipment.row();
         }
-        boolean branch = !item.contents.isEmpty() && !inventory.locked(item);
-        Label toggle = branch ? new Label(collapsed.contains(item) ? "[+]" : "[-]", skin) : null;
-        if (branch) {
-            toggle.setTouchable(Touchable.enabled);
-            row.add(toggle).width(32).height(40);
+    }
+
+    private Slot slotAt(float x, float y) {
+        Actor hit = getStage().hit(x, y, true);
+        for (Slot slot : slots.keySet()) {
+            if (hit != null && hit.isDescendantOf(slots.get(slot))) return slot;
         }
-        row.add(icon(item)).size(40, 40).padRight(8);
-        Label name = new Label(names.name(item), skin);
-        name.setWrap(true);
-        name.setTouchable(Touchable.disabled);
-        row.add(name).growX().minHeight(40);
+        return null;
+    }
+
+    private void bind(Table row, ObjectEntry item, boolean loot) {
         rows.put(item, row);
+        row.setTouchable(Touchable.enabled);
         row.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                if (dragged != null) {
+            @Override public void enter(InputEvent event, float x, float y, int pointer, Actor from) {
+                super.enter(event, x, y, pointer, from);
+                if (pointer != -1 || dragged != null || dismissed) return;
+                hover.setText(names.name(item) + "   •   " + location(item));
+                hover.pack();
+                hover.setSize(hover.getWidth() + 20, hover.getHeight() + 12);
+                hover.setPosition(Math.max(0, Math.min(event.getStageX() + 10, getWidth() - hover.getWidth())),
+                        Math.min(event.getStageY() + 18, getHeight() - hover.getHeight()));
+                hover.setVisible(true);
+                hover.toFront();
+            }
+
+            @Override public void exit(InputEvent event, float x, float y, int pointer, Actor to) {
+                super.exit(event, x, y, pointer, to);
+                hover.setVisible(false);
+            }
+
+            @Override public void clicked(InputEvent event, float x, float y) {
+                if (dragged != null) return;
+                if (world.targeting()) {
+                    world.target(item);
                     return;
                 }
-                if (branch && event.getTarget() == toggle) {
-                    if (!collapsed.remove(item)) {
-                        collapsed.add(item);
-                    }
-                    selected = item;
-                    clicks.reset();
-                    refresh();
-                } else {
-                    selectItem(item, row, destination == containerItems);
+                selected = item;
+                status.setText("");
+                if (clicks.twice(item, row, 0, 0)) activate(item, loot);
+                else {
+                    updateSelectionTint();
+                    showDetails();
                 }
             }
         });
@@ -453,6 +679,7 @@ final class InventoryDialog extends Dialog {
             @Override
             public void dragStart(InputEvent event, float x, float y, int pointer) {
                 clicks.reset();
+                hover.setVisible(false);
                 selected = item;
                 dragged = item;
                 updateSelectionTint();
@@ -467,7 +694,7 @@ final class InventoryDialog extends Dialog {
                 }
                 world.preview(item, event.getStageX(), event.getStageY());
                 Vector2 point = drop.stageToLocalCoordinates(new Vector2(event.getStageX(), event.getStageY()));
-                if (placingOnMap || drop.hit(point.x, point.y, true) != null) {
+                if (placingOnMap || !loot && drop.hit(point.x, point.y, true) != null) {
                     placingOnMap = true;
                     setVisible(false);
                     return;
@@ -490,31 +717,34 @@ final class InventoryDialog extends Dialog {
                 if (placingOnMap) {
                     placingOnMap = false;
                     dragged = null;
-                    String error = world.dropAt(inventory, item, event.getStageX(), event.getStageY());
+                    String error = world.dropAt(ownerOf(item), item, event.getStageX(), event.getStageY());
                     status.setText(error == null ? "" : error);
                     refresh();
                     return;
                 }
-                Equipment.Slot slot = gump.slotAt(event.getStageX(), event.getStageY());
+
+                Slot slot = slotAt(event.getStageX(), event.getStageY());
                 ObjectEntry target = dropTarget(event.getStageX(), event.getStageY());
-                String error = memberRows.containsKey(target)
-                        ? new Inventory(inventory.records, target).store(item, target)
-                        : target != null ? inventory.store(item, target)
-                                : slot != null ? inventory.ready(item, slot) : null;
+                String error = null;
+                if (slot != null && canEquip(item, slot)) {
+                    error = inventory.ready(item, slot);
+                } else if (target != null && target != item) {
+                    Inventory recipient = ownerOf(target);
+                    error = memberRows.containsKey(target) && loot
+                            ? recipient.take(item) : recipient.store(item, target);
+                } else if (slot != null) {
+                    error = "That item cannot be equipped there.";
+                }
                 dragged = null;
-                status.setText(error == null ? "" : error);
-                refresh();
+                result(error);
             }
         };
         drag.setTapSquareSize(4);
         if (!world.targeting()) row.addListener(drag);
-        destination.add(row).growX().padBottom(5);
-        destination.row();
-        if (branch && !collapsed.contains(item)) {
-            for (ObjectEntry child : item.contents) {
-                row(child, depth + 1, destination);
-            }
-        }
+    }
+
+    private boolean canEquip(ObjectEntry item, Slot slot) {
+        return inventory.carried(item) && Equipment.slots(item, inventory.record(item)).contains(slot);
     }
 
     private ObjectEntry dropTarget(float x, float y) {
@@ -527,30 +757,26 @@ final class InventoryDialog extends Dialog {
                 return member;
             }
         }
+
+        Slot slot = slotAt(x, y);
+        if (slot != null) {
+            ObjectEntry worn = equipped(inventory, slot);
+            return inventory.container(worn) && !canEquip(dragged, slot) ? worn : null;
+        }
         for (Map.Entry<ObjectEntry, Table> entry : rows.entrySet()) {
             if (hit.isDescendantOf(entry.getValue())) {
                 ObjectEntry item = entry.getKey();
-                return inventory.container(item) ? item : item.owner;
+                if (inventory.container(item)) return item;
+                if (lootItem(item)) return openContainer;
+                return folder != null ? folder : inventory.holder;
             }
         }
         if (hit.isDescendantOf(containerScroll) || containerTarget != null && hit.isDescendantOf(containerTarget)) {
             return openContainer;
         }
         if (hit.isDescendantOf(scroll)) {
-            return inventory.holder;
-        }
-        Equipment.Slot slot = gump.slotAt(x, y);
-        if (slot != null) {
-            if (dragged != null && Equipment.slots(dragged, inventory.record(dragged)).contains(slot)) {
-                return null;
-            }
-            for (ObjectEntry item : inventory.holder.contents) {
-                if (item.inventorySlot == slot.id && inventory.container(item)) {
-                    return item;
-                }
-            }
-        } else if (hit.isDescendantOf(gump)) {
-            return inventory.holder;
+
+            return folder == null ? inventory.holder : folder;
         }
         return null;
     }
@@ -575,124 +801,167 @@ final class InventoryDialog extends Dialog {
             memberRows.get(member).setBackground(member == inventory.holder ? selectionTint : null);
         }
         for (Map.Entry<ObjectEntry, Table> entry : rows.entrySet()) {
-            entry.getValue().setBackground(entry.getKey() == selected ? selectionTint : null);
+            entry.getValue().setBackground(entry.getKey() == selected ? selectionTint : tile);
         }
-        if (carryingTarget != null) {
-            carryingTarget.getStyle().background = null;
-        }
-        if (containerTarget != null) {
-            containerTarget.getStyle().background = null;
+        for (Slot slot : slots.keySet()) {
+            ObjectEntry worn = equipped(inventory, slot);
+            slots.get(slot).setBackground(dragged != null && canEquip(dragged, slot) ? compatible
+                    : worn != null && worn == selected ? selectionTint : tile);
         }
     }
 
     private void highlightTarget(ObjectEntry target) {
         updateSelectionTint();
-        if (memberRows.containsKey(target)) {
-            memberRows.get(target).setBackground(selectionTint);
-        }
-        Table row = rows.get(target);
-        if (row != null) {
-            row.setBackground(selectionTint);
-        }
-        if (target == inventory.holder) {
-            carryingTarget.getStyle().background = selectionTint;
-        }
-        if (target != null && target == openContainer) {
-            containerTarget.getStyle().background = selectionTint;
+        status.setText("");
+        if (target == null || target == dragged) return;
+        String error = ownerOf(target).storageError(dragged, target);
+        Table dest = memberRows.containsKey(target) ? memberRows.get(target) : rows.get(target);
+        if (dest != null) dest.setBackground(error == null ? compatible : invalid);
+        if (error != null) status.setText(error);
+        else if (memberRows.containsKey(target)) {
+            int load = inventory.weight(target) + (Inventory.outermost(dragged) == target ? 0 : inventory.weight(dragged));
+            status.setText(String.format(Locale.ROOT, "%s   %.1f / %.0f st", memberName(target), load / 10f, inventory.capacity(target) / 10f));
         }
     }
 
-    private void selectItem(ObjectEntry item, Object source, boolean fromContainer) {
-        if (world.targeting()) {
-            world.target(item);
-            return;
-        }
-        selected = item;
-        status.setText("");
-        if (clicks.twice(item, source, 0, 0)) {
-            activate(item, fromContainer, false);
-        } else {
-            updateSelectionTint();
-            showDetails();
-        }
+
+    private void result(String error) {
+        status.setText(error == null ? "" : error);
+        refresh();
+    }
+
+    private boolean lootItem(ObjectEntry item) {
+        return openContainer != null && item != null && Inventory.outermost(item) == openContainer;
     }
 
     private void useSelected() {
-        if (dragged == null && inventory.carried(selected) && !world.targeting()) {
-            clicks.reset();
-            activate(selected, false, true);
+        if (dragged == null && selected != null && !world.targeting()) activate(selected, lootItem(selected));
+    }
+
+    private ItemInteraction.Action action(ObjectEntry item, boolean loot) {
+        boolean wand = item.shapeIndex == 629 || item.shapeIndex == 630 || item.shapeIndex == 771;
+        return ItemInteraction.action(ownerOf(item), item, loot, wand);
+    }
+
+    private void activate(ObjectEntry item, boolean loot) {
+        Inventory source = ownerOf(item);
+        ItemInteraction.Action action = action(item, loot);
+        switch (action) {
+            case TAKE:
+                result(inventory.take(item));
+                return;
+            case CONTAINER:
+                folder = folder == item ? null : item;
+                category = Category.All;
+                search.setText("");
+                scroll.setScrollY(0);
+                result(null);
+                return;
+            case EQUIP:
+                equip(source, item);
+                return;
+            default:
+                result(world.activate(source, item, action));
         }
     }
 
-    private void activate(ObjectEntry item, boolean fromContainer, boolean explicitUse) {
-        ItemInteraction.Action action = ItemInteraction.action(inventory, item, fromContainer, explicitUse);
-        String error = null;
-        switch (action) {
-            case TAKE:
-                error = inventory.store(item, inventory.holder);
-                break;
-            case CONTAINER:
-                if (!collapsed.remove(item)) collapsed.add(item);
-                break;
-            case EQUIP:
-                List<Equipment.Slot> slots = Equipment.slots(item, inventory.record(item));
-                error = inventory.readied(item) ? inventory.unready(item)
-                        : slots.isEmpty() ? "This item cannot be readied." : inventory.ready(item, slots.get(0));
-                break;
+    private void equip(Inventory source, ObjectEntry item) {
+        List<Slot> options = Equipment.slots(item, source.record(item));
+        result(source.readied(item) ? source.unready(item) : options.isEmpty()
+                ? "This item cannot be equipped." : source.ready(item, options.get(0)));
+    }
+
+    private void secondaryAction() {
+        if (selected == null || dragged != null || world.targeting()) return;
+        Inventory source = ownerOf(selected);
+        if (!source.carried(selected)) return;
+        if (source.container(selected) && !source.readied(selected)) {
+            int moved = 0;
+            for (ObjectEntry item : new ArrayList<>(selected.contents)) {
+                if (source.store(item, source.holder) == null) moved++;
+            }
+            result(moved + " items unpacked.");
+        } else if (action(selected, false) == ItemInteraction.Action.EQUIP) {
+            result(world.activate(source, selected, ItemInteraction.Action.SCRIPT));
+        } else {
+            equip(source, selected);
+        }
+    }
+
+    private String verb(ObjectEntry item) {
+        if (item == null) return "Use";
+        switch (action(item, lootItem(item))) {
+            case TAKE: return "Take";
+            case TORCH: return item.shapeIndex == Inventory.LIT_TORCH ? "Extinguish" : "Light torch";
+            case FOOD: return "Eat";
+            case MAP: case SPELLBOOK: case CONTAINER: return "Open";
+            case READ: return "Read";
+            case UNLOCK: return "Unlock";
+            case EQUIP: return ownerOf(item).readied(item) ? "Unequip" : "Equip";
             default:
-                error = world.activate(inventory, item, action);
-                break;
+                switch (item.shapeIndex) {
+                    case 340: return "Drink";
+                    case 627: return "Pick lock";
+                    case 641: return "Unlock";
+                    case 629: case 630: case 771: return "Cast";
+                    default: return "Use";
+                }
         }
-        if (!dismissed) {
-            status.setText(error == null ? "" : error);
-            refresh();
-        }
+    }
+
+    private String location(ObjectEntry item) {
+        if (lootItem(item)) return names.name(openContainer);
+        Inventory source = ownerOf(item);
+        String owner = memberName(source.holder);
+        if (source.readied(item)) return owner + "  /  " + Slot.of(item.inventorySlot);
+        return item.owner == source.holder ? owner : owner + "  /  " + names.name(item.owner);
     }
 
     private void showDetails() {
         details.clearChildren();
         details.top();
         details.defaults().growX().left();
-        use.setDisabled(!inventory.carried(selected));
-        drop.setDisabled(!inventory.carried(selected));
-        if (selected == null) {
-            return;
-        }
+        secondary.setVisible(false);
+        use.setText(verb(selected) + " (U)");
+        use.setDisabled(selected == null);
+        drop.setDisabled(selected == null || lootItem(selected));
+        if (selected == null) return;
         ObjectEntry item = selected;
-        ShapeRecord shape = inventory.record(item);
+        Inventory source = ownerOf(item);
+        ShapeRecord shape = source.record(item);
         Label title = new Label(names.name(item), skin, "default-24");
+        title.setColor(Color.GOLD);
         title.setWrap(true);
-        details.add(title).padBottom(12);
-        details.row();
-        detail("Quantity: " + inventory.quantity(item));
-        if (item.spellbook != null) {
-            detail("Double-click to open the spellbook (B).");
-        }
-        if (UsecodeWorld.isFood(item)) {
-            detail("Double-click to choose a party member.");
-        }
+        details.add(title).padBottom(4).row();
+        detail(location(item));
+        detail(String.format(Locale.ROOT, "%.1f stones   •   Qty %d", source.weight(item) / 10f, source.quantity(item)));
         if (Inventory.isTorch(item)) {
-            if (item.shapeIndex == Inventory.LIT_TORCH) {
-                detail("Double-click to extinguish.");
-            } else {
-                detail(item.quality == 255 ? "Spent" : "Double-click to ready and light.");
-            }
+            int seconds = item.quality * 5;
+            detail(item.quality == 255 ? "Spent" : item.quality == 0 ? "Fresh torch   2:30–5:00"
+                    : String.format(Locale.ROOT, "Burn time   ~%d:%02d", seconds / 60, seconds % 60));
         }
-        detail(String.format(Locale.ROOT, "Weight: %.1f stones", inventory.weight(item) / 10f));
-        if (shape != null && shape.armor >= 0) {
-            detail("Protection: " + shape.armor);
+        if (shape == null) return;
+        List<Slot> options = Equipment.slots(item, shape);
+        ObjectEntry other = options.isEmpty() ? null : equipped(source, options.get(0));
+        ShapeRecord old = other == item ? null : source.record(other);
+        if (shape.damage >= 0) detail("Damage  " + shape.damage + difference(shape.damage, old == null ? -1 : old.damage));
+        if (shape.armor >= 0) detail("Protection  " + shape.armor + difference(shape.armor, old == null ? -1 : old.armor));
+        if (old != null && (shape.damage >= 0 || shape.armor >= 0)) detail("Equipped  " + names.name(other));
+        if (!source.carried(item) || world.targeting()) return;
+        if (source.container(item)) {
+            secondary.setText(source.readied(item) ? "Unequip" : "Empty container");
+            secondary.setVisible(source.readied(item) || !source.locked(item) && !item.contents.isEmpty());
+        } else if (action(item, false) == ItemInteraction.Action.EQUIP) {
+            secondary.setText("Use item");
+            secondary.setVisible(world.hasScript(item));
+        } else if (!options.isEmpty() && (source.readied(item) || shape.damage >= 0 || shape.readyType >= 0)) {
+            secondary.setText(source.readied(item) ? "Unequip" : "Equip");
+            secondary.setVisible(true);
         }
-        if (shape != null && shape.damage >= 0) {
-            detail("Damage: " + shape.damage);
-        }
-        if (!item.contents.isEmpty()) {
-            detail("Contents: " + item.contents.size());
-        }
-        if (inventory.readied(item)) {
-            detail("Readied: " + Equipment.Slot.of(item.inventorySlot));
-        } else if (item.owner != inventory.holder) {
-            detail("In: " + names.name(item.owner));
-        }
+    }
+
+    private String difference(int value, int old) {
+        return old < 0 ? "" : String.format(Locale.ROOT, "  (%+d)", value - old);
     }
 
     private void detail(String text) {
@@ -700,21 +969,6 @@ final class InventoryDialog extends Dialog {
         label.setWrap(true);
         details.add(label).padBottom(5);
         details.row();
-    }
-
-    private void clickSlot(Equipment.Slot slot) {
-        for (ObjectEntry item : inventory.holder.contents) {
-            if (item.inventorySlot == slot.id) {
-                selectItem(item, slot, false);
-                return;
-            }
-        }
-        clicks.reset();
-        if (!world.targeting() && selected != null) {
-            String error = inventory.ready(selected, slot);
-            status.setText(error == null ? "" : error);
-            refresh();
-        }
     }
 
     boolean isItemDragging() {
@@ -733,20 +987,21 @@ final class InventoryDialog extends Dialog {
 
     void open(Stage stage) {
         show(stage, null);
+        stage.addActor(hover);
         centerOn(stage);
         stage.setScrollFocus(scroll);
     }
 
+
     void centerOn(Stage stage) {
         setBounds(0, 0, stage.getWidth(), stage.getHeight());
-        float available = Math.max(1, getWidth() - getPadLeft() - getPadRight() - 32);
-        float rosterWidth = Math.min(288, available * .24f);
-        float gumpWidth = Math.min(460, available * .36f);
-        body.getCell(roster).width(rosterWidth);
-        body.getCell(leftColumn).minWidth(0);
-        body.getCell(center).width(gumpWidth).padLeft(12).padRight(0).growY();
-        center.getCell(gump).prefHeight(gump.getPrefHeight() * gumpWidth / gump.getPrefWidth());
-        invalidateHierarchy();
+        float width = getWidth() - getPadLeft() - getPadRight();
+        float partyWidth = Math.min(252, width * .215f);
+        float gearWidth = Math.min(330, width * .292f);
+        body.getCell(roster).width(partyWidth).padRight(12);
+        body.getCell(center).width(gearWidth);
+        columns = Math.max(1, (int) ((width - partyWidth - gearWidth - 64) / 66));
+        refresh();
         validate();
     }
 
@@ -757,19 +1012,16 @@ final class InventoryDialog extends Dialog {
         dismissed = true;
         cancelDrag();
         hide(null);
-        gump.dispose();
+        hover.remove();
+        artwork.dispose();
         closed.run();
     }
 
-    private static final class InventoryGump extends WidgetGroup implements Disposable {
 
-        private static final int[][] POSITIONS = {{114, 10}, {115, 24}, {115, 37}, {115, 55}, {115, 71}, {114, 85},
-        {76, 98}, {35, 70}, {37, 56}, {37, 37}, {37, 24}, {37, 11}};
+    private static final class Artwork implements Disposable {
         private final Map<Integer, Frame> artwork = new HashMap<>();
         private final Image background = new Image();
         private Frame frame;
-        private final Button[] slots = new Button[12];
-        private final Label weight;
         private static final int CROP_X = 26;
         private static final int CROP_RIGHT = 3;
 
@@ -838,8 +1090,7 @@ final class InventoryDialog extends Dialog {
             }
         }
 
-        InventoryGump(GameData.Palette palette, List<ObjectEntry> party, Skin skin, Path file,
-                Consumer<Equipment.Slot> clicked) throws IOException {
+        Artwork(GameData.Palette palette, List<ObjectEntry> party, Path file) throws IOException {
             List<byte[]> entries = GameDataLoader.readFlex(ByteBuffer.wrap(Files.readAllBytes(file)));
             try {
                 for (ObjectEntry member : party) {
@@ -856,29 +1107,8 @@ final class InventoryDialog extends Dialog {
             background.setName("inventory-artwork");
             showArtwork(party.get(0));
             background.setTouchable(com.badlogic.gdx.scenes.scene2d.Touchable.disabled);
-            addActor(background);
-            Label.LabelStyle weightStyle = new Label.LabelStyle(skin.getFont("font24"), com.badlogic.gdx.graphics.Color.BLACK);
-            weight = new Label("", weightStyle);
-            weight.setAlignment(Align.center);
-            weight.setTouchable(com.badlogic.gdx.scenes.scene2d.Touchable.disabled);
-            addActor(weight);
-            for (int n = 0; n < slots.length; n++) {
-                final Equipment.Slot slot = Equipment.Slot.of(n);
-                Button.ButtonStyle style = new Button.ButtonStyle();
-                style.up = skin.getDrawable("clear");
-                style.over = skin.getDrawable("dim");
-                Button button = new Button(style);
-                button.setName("inventory-slot-" + n);
-                button.addListener(new ClickListener() {
-                    @Override
-                    public void clicked(InputEvent event, float x, float y) {
-                        clicked.accept(slot);
-                    }
-                });
-                slots[n] = button;
-                addActor(button);
-            }
-            setName("inventory-gump");
+
+            background.setScaling(Scaling.fit);
         }
 
         private void showArtwork(ObjectEntry member) {
@@ -888,63 +1118,6 @@ final class InventoryDialog extends Dialog {
             }
             frame = next;
             background.setDrawable(new TextureRegionDrawable(frame.texture));
-            invalidateHierarchy();
-        }
-
-        void refresh(Inventory inventory) {
-            showArtwork(inventory.holder);
-            weight.setText(String.format(java.util.Locale.ROOT, "%.1f/%.0f", inventory.weight(inventory.holder) / 10f, inventory.capacity(inventory.holder) / 10f));
-            for (int n = 0; n < slots.length; n++) {
-                slots[n].clearChildren();
-                for (ObjectEntry item : inventory.holder.contents) {
-                    if (item.inventorySlot == n) {
-                        ShapeRecord info = inventory.record(item);
-                        Frame sprite = info == null || info.frames == null ? null : info.frame(inventory.iconFrame(item));
-                        if (sprite != null && sprite.texture != null) {
-                            Image icon = new Image(sprite.texture);
-                            icon.setScaling(Scaling.fit);
-                            slots[n].add(icon).grow();
-                        }
-                        break;
-                    }
-                }
-            }
-            invalidate();
-        }
-
-        @Override
-        public float getPrefWidth() {
-            return (frame.width - CROP_X - CROP_RIGHT) * 3f;
-        }
-
-        @Override
-        public float getPrefHeight() {
-            return frame.height * 3f;
-        }
-
-        @Override
-        public void layout() {
-            float width = frame.width - CROP_X - CROP_RIGHT;
-            float scale = Math.min(getWidth() / width, getHeight() / frame.height);
-            float left = (getWidth() - width * scale) / 2, bottom = (getHeight() - frame.height * scale) / 2;
-            background.setBounds(left, bottom, width * scale, frame.height * scale);
-            weight.setBounds(left, bottom + (frame.height - 129) * scale, width * scale, 12 * scale);
-            for (int n = 0; n < slots.length; n++) {
-                float x = left + (POSITIONS[n][0] + frame.xleft - CROP_X) * scale;
-                float y = bottom + (frame.height - POSITIONS[n][1] - frame.yabove) * scale;
-                slots[n].setBounds(x - 10 * scale, y - 10 * scale, 20 * scale, 20 * scale);
-            }
-        }
-
-        Equipment.Slot slotAt(float stageX, float stageY) {
-            Vector2 point = stageToLocalCoordinates(new Vector2(stageX, stageY));
-            for (int n = 0; n < slots.length; n++) {
-                Actor slot = slots[n];
-                if (point.x >= slot.getX() && point.x < slot.getRight() && point.y >= slot.getY() && point.y < slot.getTop()) {
-                    return Equipment.Slot.of(n);
-                }
-            }
-            return null;
         }
 
         @Override

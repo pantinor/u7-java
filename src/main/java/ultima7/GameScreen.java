@@ -88,6 +88,9 @@ public class GameScreen extends InputAdapter implements Screen {
     private int dragPointer = -1;
     private float dragStartX, dragStartY;
     private InventoryDialog inventoryDialog;
+    private final Label torchStatus = new Label("", Ultima7.SKIN, "section");
+    private boolean torchHeld;
+    private float torchRefresh;
     private StatsDialog stats;
     private boolean statsKeyHeld;
     private boolean inventoryKeyHeld;
@@ -165,6 +168,11 @@ public class GameScreen extends InputAdapter implements Screen {
         clock.setAlignment(com.badlogic.gdx.utils.Align.center);
         clock.setBounds(MAP_SCREEN_X, MAP_SCREEN_Y + MAP_VIEWPORT_DIM + 18, MAP_VIEWPORT_DIM, 46);
         stage.addActor(clock);
+        torchStatus.setTouchable(Touchable.disabled);
+        torchStatus.setColor(Color.GOLD);
+        torchStatus.setPosition(MAP_SCREEN_X + 12, MAP_SCREEN_Y + 12);
+        torchStatus.setVisible(false);
+        stage.addActor(torchStatus);
 
         for (int i = 0; i < impacts.length; i++) {
             Label label = new Label("", Ultima7.SKIN, "section");
@@ -508,6 +516,12 @@ public class GameScreen extends InputAdapter implements Screen {
         }
         batch.end();
 
+        torchStatus.setVisible(scripts.partyTorch.active() && !interfacePaused());
+        if (torchStatus.isVisible() && (torchRefresh -= delta) <= 0) {
+            torchRefresh = .5f;
+            torchStatus.setText("Torch (T)   " + scripts.partyTorch.remaining() + " left");
+            torchStatus.pack();
+        }
         stage.draw();
         if (conversation.targeting() && (mouseInMap || inventoryDialog != null)) {
             batch.begin();
@@ -526,7 +540,14 @@ public class GameScreen extends InputAdapter implements Screen {
 
     @Override
     public boolean keyDown(int keycode) {
+        if (inventoryDialog != null && inventoryDialog.searching() && partyChoice == null
+                && reading == null && sign == null && clothMap == null) {
+            return inventoryDialog.searchKey(keycode);
+        }
         if (conversation.targeting()) {
+            if (inventoryDialog != null && keycode != Keys.ESCAPE && keycode != Keys.I) {
+                return inventoryDialog.shortcut(keycode);
+            }
             if (keycode == Keys.ESCAPE) {
                 dismissInventory();
                 conversation.selectTarget(0);
@@ -622,6 +643,14 @@ public class GameScreen extends InputAdapter implements Screen {
         if (scriptControlsAvatar() && !conversation.isOpen()) {
             return true;
         }
+        if (keycode == Keys.T && !interfacePaused()) {
+            if (!torchHeld) {
+                torchRefresh = 0;
+                log(scripts.partyTorch.toggle());
+            }
+            torchHeld = true;
+            return true;
+        }
         if (keycode == Keys.B && !interfacePaused()) {
             openSpellbook();
             return true;
@@ -689,6 +718,7 @@ public class GameScreen extends InputAdapter implements Screen {
 
     @Override
     public boolean keyUp(int keycode) {
+        if (keycode == Keys.T) torchHeld = false;
         if (keycode == Keys.SPACE) {
             pauseHeld = false;
         }
@@ -841,6 +871,11 @@ public class GameScreen extends InputAdapter implements Screen {
                 }
 
                 @Override
+                public boolean hasScript(ObjectEntry item) {
+                    return scripts.hasItemScript(item);
+                }
+
+                @Override
                 public void target(ObjectEntry item) {
                     dismissInventory();
                     conversation.selectTarget(ItemInteraction.target(item));
@@ -848,7 +883,7 @@ public class GameScreen extends InputAdapter implements Screen {
 
                 @Override
                 public String dropNear(Inventory source, ObjectEntry item) {
-                    return dropInventoryNear(source, item);
+                    return source.dropNear(item, collision, avatar);
                 }
 
                 @Override
@@ -880,25 +915,6 @@ public class GameScreen extends InputAdapter implements Screen {
         inventoryDialog.open(stage);
     }
 
-    private String dropInventoryNear(Inventory source, ObjectEntry item) {
-        int x = movement.getX(), y = movement.getY(), lift = movement.getLift();
-        for (int pass = 0; pass < 2; pass++) {
-            for (int radius = 1; radius <= 2; radius++) {
-                for (int dy = -radius; dy <= radius; dy++) {
-                    for (int dx = -radius; dx <= radius; dx++) {
-                        if (Math.max(Math.abs(dx), Math.abs(dy)) != radius) {
-                            continue;
-                        }
-                        int destination = collision.findItemDropLift(item, x + dx, y + dy, lift);
-                        if (destination >= 0 && (pass == 1 || destination == lift)) {
-                            return source.drop(item, collision, x + dx, y + dy, lift);
-                        }
-                    }
-                }
-            }
-        }
-        return "There is no room nearby to drop that.";
-    }
 
     private String dropAtMapPoint(Inventory source, ObjectEntry item, float uiX, float uiY, boolean fromMap) {
         if (uiX < MAP_SCREEN_X || uiX >= MAP_SCREEN_X + MAP_VIEWPORT_DIM
@@ -988,7 +1004,7 @@ public class GameScreen extends InputAdapter implements Screen {
                 openPartyChoice(item);
                 break;
             case TORCH:
-                return scripts.useTorch(source, item);
+                return carried ? scripts.partyTorch.use(item) : scripts.useTorch(source, item);
             case MAP:
                 openClothMap();
                 break;

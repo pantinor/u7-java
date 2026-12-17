@@ -23,6 +23,60 @@ public class InventoryTest {
         }
     }
 
+    @Test public void browsingDoesNotUnpackBagsOrRevealLockedItems() {
+        Fixture f = new Fixture();
+        f.world.shape(522, false, false, 1, 1, 1).weight = 1;
+        Inventory inv = f.inventory;
+        ObjectEntry bag = inv.create(2, 0, 0), chest = inv.create(522, 0, 0);
+        ObjectEntry visible = inv.create(3, 20, 0), hidden = inv.create(3, 30, 0);
+        assertTrue(inv.transfer(bag, f.avatar));
+        assertTrue(inv.transfer(chest, bag));
+        assertTrue(inv.transfer(visible, bag));
+        assertTrue(inv.transfer(hidden, chest));
+        assertEquals(inv.visible(f.avatar).size(), 3);
+        assertTrue(inv.visible(f.avatar).stream().noneMatch(o -> o == hidden));
+        assertSame(visible.owner, bag);
+        assertSame(hidden.owner, chest);
+        assertTrue(inv.visible(chest).isEmpty());
+    }
+
+    @Test public void distributeRespectsCapacityAndLeavesImmovableLoot() {
+        Fixture f = new Fixture();
+        Inventory inv = f.inventory;
+        ObjectEntry other = f.world.object(1, 11, 10, 0);
+        other.npc = new NpcLoader.Npc(1,"Iolo",11,10,0,1,0,true,false,0,0);
+        f.avatar.npc.properties[0] = other.npc.properties[0] = 1;
+        ObjectEntry chest = f.world.object(2, 11, 11, 0);
+        for (int i = 0; i < 6; i++) assertTrue(inv.transfer(inv.create(2, 0, 0), chest));
+        ObjectEntry fixed = chest.contents.get(0);
+        fixed.fixed = true;
+        assertEquals(inv.takeAll(chest, Arrays.asList(f.avatar, other)), 4);
+        assertEquals(inv.weight(f.avatar), 20);
+        assertEquals(inv.weight(other), 20);
+        assertEquals(chest.contents.size(), 2);
+        assertSame(fixed.owner, chest);
+    }
+
+    @Test public void takeMergesOnlyCompatibleStacksAndKeepsOverflow() {
+        Fixture f = new Fixture();
+        Inventory inv = f.inventory;
+        ShapeRecord info = f.world.shape(842, false, false, 1, 1, 1);
+        info.tfa[1] = Shapes.quantity;
+        info.weight = 1;
+        ObjectEntry chest = f.world.object(2, 11, 11, 0);
+        ObjectEntry existing = inv.create(842, 125, 0), other = inv.create(842, 2, 1);
+        ObjectEntry incoming = inv.create(842, 10, 0);
+        assertTrue(inv.transfer(existing, f.avatar));
+        assertTrue(inv.transfer(other, f.avatar));
+        assertTrue(inv.transfer(incoming, chest));
+        assertEquals(inv.takeAll(chest, Collections.singletonList(f.avatar)), 1);
+        assertEquals(inv.quantity(existing), 127);
+        assertEquals(inv.quantity(other), 2);
+        assertEquals(inv.quantity(incoming), 8);
+        assertSame(incoming.owner, f.avatar);
+        assertTrue(chest.contents.isEmpty());
+    }
+
     @Test public void nestedStacksCombineByShapeAndFlattenWithoutLosingBags() {
         Fixture f = new Fixture();
         Inventory items = f.inventory;
