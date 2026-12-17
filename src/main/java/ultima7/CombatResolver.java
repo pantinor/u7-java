@@ -16,7 +16,7 @@ final class CombatResolver {
     static final class Stats {
 
         final int strength, dexterity, intelligence, combat, defense, armor, immunity, vulnerability;
-        final int points, type, powers, powerImmunity, health;
+        final int points, type, powers, powerImmunity, health, usecode;
         final RangedAttack shot;
         final int reach;
         final boolean protectedActor, human;
@@ -74,6 +74,7 @@ final class CombatResolver {
                 attack = null;
             }
             reach = shot != null ? shot.range : attack == null ? 1 : Math.max(1, attack.weaponRange);
+            usecode = attack == null ? 0 : attack.weaponUsecode;
             Ammunition ammo = shot == null ? null : shot.ammo;
             int natural = spawned && monster != null ? monster.damage : 1;
             animation = attack == null ? 2 : attack.attackAnimation + (attack.readyType == 18 ? 4 : 0);
@@ -87,6 +88,27 @@ final class CombatResolver {
             lucky = attack != null && attack.lucky;
             // Explosions affect every combatant inside the blast, even on a missed shot.
             autoHit = attack != null && attack.autoHit || ammo != null && ammo.autoHit || shot != null && shot.explosive;
+        }
+
+        Stats(Stats attacker, RangedAttack missile, int accuracy) {
+            ShapeRecord weapon = missile.weapon;
+            Ammunition ammo = missile.ammo;
+            shot = missile;
+            strength = attacker == null ? 0 : attacker.strength;
+            intelligence = attacker == null ? 0 : attacker.intelligence;
+            combat = accuracy;
+            dexterity = defense = armor = immunity = vulnerability = health = powerImmunity = animation = 0;
+            human = protectedActor = false;
+            canAct = true;
+            reach = missile.range;
+            usecode = weapon.weaponUsecode;
+            attackSound = weapon.attackSound;
+            hitSound = CombatSounds.HIT;
+            powers = weapon.weaponPowers | (ammo == null ? 0 : ammo.powers);
+            points = (powers & 128) != 0 ? 0 : weapon.damage + (ammo == null ? 0 : ammo.damage);
+            type = ammo != null && ammo.type != 0 ? ammo.type : weapon.damageType;
+            lucky = weapon.lucky;
+            autoHit = missile.explosive || weapon.autoHit || ammo != null && ammo.autoHit;
         }
 
         private static int modified(int value, long flags) {
@@ -172,7 +194,7 @@ final class CombatResolver {
         java.util.StringJoiner applied = new java.util.StringJoiner(", ");
         for (Effect effect : Effect.values()) {
             if ((a.powers & effect.mask) != 0 && effectSucceeds(effect, a, d)) {
-                world.setFlag(target, effect.flag, true, world.combatAlignment(actor));
+                world.setFlag(target, effect.flag, true, actor.npc == null ? CombatAI.NEUTRAL : world.combatAlignment(actor));
                 applied.add(effect.label);
             }
         }
@@ -202,21 +224,30 @@ final class CombatResolver {
                     ? random.nextInt(d.health + 1) : 0;
             return new Result(attack, d.defense, roll, 0, 0, 0, drain);
         }
-        boolean fixed = a.points >= 127;
-        int strength = fixed || a.type == LIGHTNING ? 0 : die(a.strength / 3);
-        int points = fixed ? 127 : die(a.points);
-        boolean bypass = fixed || a.type == LIGHTNING || a.type == ETHEREAL || a.type == SONIC;
-        int absorbed = bypass ? 0 : die(d.armor);
+        return damage(a.strength, a.points, a.type, d, attack, roll);
+    }
+
+    Result damage(int base, int amount, int type, Stats d, int attack, int roll) {
+        boolean fixed = amount >= 127;
+        int strength = fixed || type == LIGHTNING ? 0 : die(base / 3);
+        int points = fixed ? 127 : die(amount);
+        boolean bypass = fixed || type == LIGHTNING || type == ETHEREAL || type == SONIC;
+        int absorbed = bypass || d == null ? 0 : die(d.armor);
         int damage = Math.max(0, strength + points - absorbed);
+        if (d == null) return new Result(attack, 0, roll, strength, points, absorbed, damage);
         if (damage == 0 && !d.canAct) {
-            damage = die(a.strength / 3);
+            damage = die(base / 3);
         }
-        int mask = 1 << a.type;
+        return new Result(attack, d.defense, roll, strength, points, absorbed, adjust(d, damage, type));
+    }
+
+    static int adjust(Stats d, int damage, int type) {
+        int mask = 1 << type;
         if ((d.immunity & mask) != 0) {
             damage = 0;
         } else if ((d.vulnerability & mask) != 0) {
             damage *= 2;
         }
-        return new Result(attack, d.defense, roll, strength, points, absorbed, damage);
+        return damage;
     }
 }

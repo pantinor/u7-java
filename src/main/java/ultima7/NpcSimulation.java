@@ -73,6 +73,7 @@ final class NpcSimulation extends Action {
     private State justDismissed;
     private BooleanSupplier paused = () -> false;
     final CombatSystem combat;
+    final ScriptedCombat scriptedCombat;
     CombatControls controls;
     private final CombatAI combatAI;
     private boolean avatarThreatened;
@@ -279,6 +280,7 @@ final class NpcSimulation extends Action {
         this.schedules = schedules;
         this.usecode = usecode;
         combat = new CombatSystem(usecode, new Random(), null);
+        scriptedCombat = new ScriptedCombat(this, usecode, world);
         avatar = usecode.actor(-356);
         combatAI = new CombatAI(usecode, world, avatar);
         roster = usecode.actors();
@@ -530,6 +532,7 @@ final class NpcSimulation extends Action {
         double elapsed = Math.min(delta, .25f);
         seconds += elapsed;
         usecode.effects.update(elapsed);
+        scriptedCombat.updateFields(elapsed, avatar);
         if (avatar != null && usecode.isDead(avatar)) return false;
         combat.update(elapsed);
         if (gameMinutes() / 60 != oldHour) {
@@ -692,7 +695,7 @@ final class NpcSimulation extends Action {
         }
         int x = ActorMotion.x(avatar), y = ActorMotion.y(avatar);
         for (State s : states) {
-            boolean exists = s.actor.currentChunk != null && !usecode.isDead(s.actor);
+            boolean exists = s.actor.currentChunk != null && !s.actor.hidden && !usecode.isDead(s.actor);
             int distance = distance(s.actor, x, y);
             boolean near = exists && distance <= (s.active ? INACTIVE_RADIUS : ACTIVE_RADIUS);
             // Companions keep following outside the visible area, with the same search budget.

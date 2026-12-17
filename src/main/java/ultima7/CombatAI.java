@@ -44,7 +44,8 @@ final class CombatAI {
             nearby.add(avatar);
         }
         for (State s : states) {
-            if (s.active && world.hasCombatant(s.actor) && world.combatAlignment(s.actor) != NEUTRAL) {
+            if (s.active && world.hasCombatant(s.actor)
+                    && (world.combatAlignment(s.actor) != NEUTRAL || world.oppressor(s.actor) != null)) {
                 nearby.add(s.actor);
                 if ((world.objectFlags(s.actor) & (1L << StatusEffects.CHARM)) != 0
                         || s.type == NpcSimulation.COMBAT || s.type == 29
@@ -68,7 +69,7 @@ final class CombatAI {
     boolean valid(ObjectEntry actor, ObjectEntry target) {
         if (target == null || !world.canTakeCombatDamage(target)
                 || target.hidden || (world.objectFlags(target) & (1L << 16)) != 0
-                || !enemies(world.combatAlignment(actor), world.combatAlignment(target))
+                || !hostile(actor, target)
                 || Math.abs(actor.tz - target.tz) > 2 || distance(actor, target) > PURSUIT) {
             return false;
         }
@@ -78,6 +79,12 @@ final class CombatAI {
         MonsterData info = monster(actor);
         return (world.objectFlags(target) & 1) == 0
                 || info != null && (info.movement & MonsterData.SEE_INVISIBLE) != 0;
+    }
+
+    private boolean hostile(ObjectEntry actor, ObjectEntry target) {
+        return enemies(world.combatAlignment(actor), world.combatAlignment(target))
+                || world.oppressor(actor) == target
+                || world.oppressor(target) == actor && seekers.contains(target) && !fleeing(target);
     }
 
     boolean initiates(ObjectEntry actor) {
@@ -105,10 +112,13 @@ final class CombatAI {
         ObjectEntry actor = s.actor;
         if (!world.hasCombatant(actor) || world.health(actor) <= 0 || world.cannotAct(actor, false)
                 || world.scripted(actor) || actor.hidden || actor.npc.attackMode == MANUAL
-                || world.combatAlignment(actor) == NEUTRAL || s.type == NpcSimulation.SLEEP
+                || s.type == NpcSimulation.SLEEP
                 || s.type == NpcSimulation.WAIT) {
             return null;
         }
+        ObjectEntry aggressor = world.oppressor(actor);
+        if (s.type == NpcSimulation.COMBAT && aggressor != null && valid(actor, aggressor)) return aggressor;
+        if (world.combatAlignment(actor) == NEUTRAL) return null;
         boolean party = world.isParty(actor) && world.combatAlignment(actor) == GOOD;
         if (party && (s.type != NpcSimulation.FOLLOW || distance(actor, avatar) > PARTY_LEASH)) {
             return null;

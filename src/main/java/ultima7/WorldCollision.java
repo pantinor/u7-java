@@ -28,7 +28,7 @@ public final class WorldCollision {
         if (chunk == null) return false;
         for (ObjectEntry other : chunk.objects) {
             if (other == mover || other.npc == null || other.tz != lift || other.tx != x % 16 || other.ty != y % 16
-                    || other.defeated || !record(other.shapeIndex).isSolid()) continue;
+                    || other.hidden || other.defeated || !record(other.shapeIndex).isSolid()) continue;
             return simulation.makeRoom(mover, other, fromX, fromY, lift, commit);
         }
         return false;
@@ -127,7 +127,8 @@ public final class WorldCollision {
                     continue;
                 }
                 for (ObjectEntry object : owner.objects) {
-                    if (object == ignore || object == secondIgnore || object.defeated || object.corpse) {
+                    if (object == ignore || object == secondIgnore || object.defeated || object.corpse
+                            || object.hidden && object.npc != null) {
                         continue;
                     }
                     ShapeRecord shape = record(object.shapeIndex);
@@ -197,6 +198,27 @@ public final class WorldCollision {
         // Trace from shoulder height to the item, including vertical obstructions.
         int z = actor.tz + Math.max(0, body.get3dHeight() - 1);
         return clearFlight(actor, target, x, y, z, endX, endY, targetLift, wallMounted);
+    }
+
+    // Untargeted script missiles can strike the first solid footprint along the ray.
+    ObjectEntry missileContact(ObjectEntry source, int x, int y, int lift) {
+        if (x < 0 || y < 0) return null;
+        for (int cy = y / 16; cy <= y / 16 + 1; cy++) {
+            for (int cx = x / 16; cx <= x / 16 + 1; cx++) {
+                Chunk chunk = chunkAt(cx, cy);
+                if (chunk == null) continue;
+                for (ObjectEntry o : chunk.objects) {
+                    if (o == source || o.hidden || o.defeated || o.corpse || o.egg != null) continue;
+                    ShapeRecord shape = record(o.shapeIndex);
+                    if (shape == null || !shape.isSolid() && o.npc == null && o.shapeIndex != 704) continue;
+                    int dx = ActorMotion.x(o) - x, dy = ActorMotion.y(o) - y;
+                    if (dx >= 0 && dx < shape.get3dXtiles(o.frameIndex)
+                            && dy >= 0 && dy < shape.get3dYtiles(o.frameIndex)
+                            && lift >= o.tz && lift < o.tz + shape.get3dHeight()) return o;
+                }
+            }
+        }
+        return null;
     }
 
     boolean clearFlight(ObjectEntry actor, ObjectEntry target, int x, int y, int z,

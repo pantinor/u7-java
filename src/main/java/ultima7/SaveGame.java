@@ -39,7 +39,8 @@ final class SaveGame {
 
     static final class ActorState {
 
-        int object, spawnEgg, body;
+        int object, spawnEgg, body, attackMode, oppressor;
+        int[] aim;
         Integer alignment, schedule;
         double wakeAt;
         StatusEffects.Timers effects;

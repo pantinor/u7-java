@@ -69,7 +69,22 @@ final class RangedAttack {
                 - (weapon.weaponUse == 1 ? distance : weapon.weaponUse == 2 ? distance / 2 : 0);
     }
 
+    // Scripted shots provide the exact missile and handle their own ammunition.
+    RangedAttack(ShapeRecord weapon, Ammunition ammo, int sprite) {
+        this.weapon = weapon;
+        this.ammo = ammo;
+        this.sprite = sprite;
+        inventory = null;
+        source = null;
+        cost = bonus = 0;
+        range = 31;
+        returning = false;
+        explosive = weapon.explodes || ammo != null && ammo.explodes;
+        unblockable = weapon.noBlocking || ammo != null && ammo.noBlocking;
+    }
+
     ObjectEntry release() {
+        if (cost == 0) return null;
         if (weapon.ammo == -1 || returning) return null;
         if (weapon.ammo == -2) {
             if (--source.quality == 0 && weapon.deleteDepleted) Inventory.detach(source);

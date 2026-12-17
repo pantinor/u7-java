@@ -39,12 +39,14 @@ final class MonsterSpawner {
         return shape != null && shape.isNpc() && shape.monster != null && shape.frames.length > 0;
     }
 
+    static int alignment(EggData egg, MonsterData info) {
+        int alignment = egg.data1 & 3;
+        return alignment == 0 ? info.alignment : alignment;
+    }
+
     static NpcLoader.Npc actor(int id, int shape, int frame, int tx, int ty, int lift,
             ObjectEntry egg, MonsterData info) {
-        int alignment = egg.egg.data1 & 3;
-        if (alignment == 0) {
-            alignment = info.alignment;
-        }
+        int alignment = alignment(egg.egg, info);
         String name = Shapes.SHAPE_NAMES.getOrDefault(shape, "Creature").replace('_', ' ').toLowerCase(Locale.ROOT);
         NpcLoader.Npc npc = new NpcLoader.Npc(id, name, tx, ty, lift, shape, frame, true, false,
                 alignment << 3, egg.egg.data1 >>> 8);

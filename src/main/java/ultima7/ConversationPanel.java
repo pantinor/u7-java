@@ -136,6 +136,30 @@ final class ConversationPanel extends Table implements Disposable {
         present(actor, scripts.interact(actor), false);
     }
 
+    boolean targeting() {
+        return open && session != null && session.waiting() == Usecode.Wait.TARGET;
+    }
+
+    ObjectEntry targetSource() {
+        return targeting() ? target : null;
+    }
+
+    void selectTarget(Object result) {
+        if (targeting() && session.selectTarget(result)) refresh();
+    }
+
+    Usecode.Session reading() {
+        if (!open || session == null) return null;
+        return session.waiting() == Usecode.Wait.BOOK || session.waiting() == Usecode.Wait.SIGN ? session : null;
+    }
+
+    void finishReading() {
+        if (reading() != null) {
+            session.advance();
+            refresh();
+        }
+    }
+
     boolean pendingText() {
         return automatic && session != null && session.waiting() == Usecode.Wait.TEXT;
     }
@@ -150,6 +174,10 @@ final class ConversationPanel extends Table implements Disposable {
     }
 
     void close() {
+        if (targeting()) {
+            selectTarget(0);
+            return;
+        }
         if (automatic && UsecodeWorld.isBed(target) && session != null && session.waiting() == Usecode.Wait.NUMBER) {
             session.number(0);
             number = null;
@@ -312,8 +340,13 @@ final class ConversationPanel extends Table implements Disposable {
                 }
                 message(text);
             }
-            showPortrait(session.speaker(), session.faceFrame());
+            if (session.speaker() != target || target == null || target.npc != null) {
+                showPortrait(session.speaker(), session.faceFrame());
+            }
             switch (session.waiting()) {
+                case TARGET:
+                    message("Choose a target on the map or press I for inventory. Escape cancels.");
+                    break;
                 case CHOICE:
                     int index = 0;
                     for (String choice : session.choices()) {

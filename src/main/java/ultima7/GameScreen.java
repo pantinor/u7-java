@@ -46,7 +46,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private final Viewport viewport = new ScreenViewport();
     private final OrthographicCamera camera;
     private final Vector3 mapPixelCoords = new Vector3();
-    private float time;
+    private final ItemInteraction clicks = new ItemInteraction();
 
     private final U7MapRenderer renderer;
     private final Batch batch;
@@ -77,10 +77,8 @@ public class GameScreen extends InputAdapter implements Screen {
     private ReadingView reading;
     private SignView sign;
     private Usecode.Session readingSession;
-    private ObjectEntry lastClickedItem;
     private PartyChoiceDialog partyChoice;
     private SpellbookDialog spellbook;
-    private float lastItemClickTime;
     private final ObjectEntry avatar;
     private final Inventory inventory;
     private final ItemNames itemNames;
@@ -112,10 +110,6 @@ public class GameScreen extends InputAdapter implements Screen {
     private final AreaPeek peek;
     private final Vector2 mouseUi = new Vector2();
     private final Vector2 mouseWorld = new Vector2();
-    private ObjectEntry lastClickedControl;
-    private float lastControlClickTime;
-    private float lastControlClickX;
-    private float lastControlClickY;
     private boolean mouseInMap;
     private boolean useKeyHeld;
     private boolean goToKeyHeld;
@@ -224,7 +218,7 @@ public class GameScreen extends InputAdapter implements Screen {
         moongates.arrived(movement.getX(), movement.getY(), movement.getLift());
         scripts.onTeleport(() -> {
             movementCursor.reset();
-            lastClickedItem = lastClickedControl = null;
+            clicks.reset();
             moongates.arrived(movement.getX(), movement.getY(), movement.getLift());
             updateMapPixelCoords();
         });
@@ -375,7 +369,7 @@ public class GameScreen extends InputAdapter implements Screen {
         peek.dismiss();
         movement.clearInput();
         useKeyHeld = false;
-        lastClickedControl = null;
+        clicks.reset();
         movementCursor.reset();
     }
 
@@ -439,7 +433,6 @@ public class GameScreen extends InputAdapter implements Screen {
             stage.draw();
             return;
         }
-        time += delta;
         // A conversation owns the transcript until it closes.
         while (!conversation.isOpen() && !progressNotices.isEmpty()) {
             log(progressNotices.removeFirst());
@@ -457,15 +450,23 @@ public class GameScreen extends InputAdapter implements Screen {
             log(PortcullisInteraction.Result.BLOCKED.message);
         }
         stage.act(delta);
+        if (readingSession == null && conversation.reading() != null) {
+            readingSession = conversation.reading();
+            showReadingSession();
+        }
         if (movement.getX() != ActorMotion.x(avatar) || movement.getY() != ActorMotion.y(avatar)
                 || movement.getLift() != avatar.tz) {
             movement.syncFromScript();
             updateMapPixelCoords();
         }
 
+        ScriptedCombat effects = npcSimulation.scriptedCombat;
+        effects.quake = Math.max(0, effects.quake - delta);
+        effects.flash = Math.max(0, effects.flash - delta);
+        float shake = Math.min(1, effects.quake * 10) * 3;
         camera.position.set(
-                mapPixelCoords.x + camera.viewportWidth / 2 - POINTER_X,
-                mapPixelCoords.y + camera.viewportHeight / 2 - POINTER_Y,
+                mapPixelCoords.x + camera.viewportWidth / 2 - POINTER_X + shake * (float) Math.sin(effects.quake * 75),
+                mapPixelCoords.y + camera.viewportHeight / 2 - POINTER_Y + shake * (float) Math.sin(effects.quake * 97),
                 0);
 
         camera.update();
@@ -500,9 +501,22 @@ public class GameScreen extends InputAdapter implements Screen {
             batch.draw(game.whitePixel(), MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM, MAP_VIEWPORT_DIM);
             batch.setColor(Color.WHITE);
         }
+        if (effects.flash > 0) {
+            batch.setColor(1, 1, 1, Math.min(.65f, effects.flash * 4));
+            batch.draw(game.whitePixel(), MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM, MAP_VIEWPORT_DIM);
+            batch.setColor(Color.WHITE);
+        }
         batch.end();
 
         stage.draw();
+        if (conversation.targeting() && (mouseInMap || inventoryDialog != null)) {
+            batch.begin();
+            batch.setColor(Color.CYAN);
+            batch.draw(game.whitePixel(), mouseUi.x - 8, mouseUi.y - 1, 16, 2);
+            batch.draw(game.whitePixel(), mouseUi.x - 1, mouseUi.y - 8, 2, 16);
+            batch.setColor(Color.WHITE);
+            batch.end();
+        }
         peek.render(batch, viewport.getWorldWidth(), viewport.getWorldHeight(), delta,
                 movement.getX(), movement.getY(), movement.getLift());
         if (saveRequest != 0) {
@@ -512,6 +526,17 @@ public class GameScreen extends InputAdapter implements Screen {
 
     @Override
     public boolean keyDown(int keycode) {
+        if (conversation.targeting()) {
+            if (keycode == Keys.ESCAPE) {
+                dismissInventory();
+                conversation.selectTarget(0);
+            } else if (keycode == Keys.I && !inventoryKeyHeld) {
+                inventoryKeyHeld = true;
+                if (inventoryDialog == null) openInventory();
+                else dismissInventory();
+            }
+            return true;
+        }
         if (spellbook != null) {
             spellbook.keyDown(keycode);
             return true;
@@ -601,7 +626,7 @@ public class GameScreen extends InputAdapter implements Screen {
             openSpellbook();
             return true;
         }
-        if (keycode == Keys.I) {
+        if (keycode == Keys.I && !conversation.isOpen()) {
             if (!inventoryKeyHeld) {
                 inventoryKeyHeld = true;
                 openInventory();
@@ -637,7 +662,7 @@ public class GameScreen extends InputAdapter implements Screen {
             cancelDrag();
             movement.clearInput();
             useKeyHeld = false;
-            lastClickedControl = null;
+            clicks.reset();
             return true;
         }
         if (peek.isVisible()) {
@@ -715,7 +740,7 @@ public class GameScreen extends InputAdapter implements Screen {
         movement.clearInput();
         movementCursor.reset();
         useKeyHeld = false;
-        lastClickedControl = lastClickedItem = null;
+        clicks.reset();
         stats = new StatsDialog(Ultima7.SKIN, usecodeWorld, id -> conversation.portraitTexture(id, 0), this::dismissStats);
         stats.show(stage, null);
         stats.fit(stage);
@@ -733,7 +758,7 @@ public class GameScreen extends InputAdapter implements Screen {
         movement.clearInput();
         movementCursor.reset();
         useKeyHeld = false;
-        lastClickedControl = null;
+        clicks.reset();
         goTo = new GoToDialog(game, Ultima7.SKIN, movement.getX(), movement.getY(), (x, y, lift) -> {
             movement.clearInput();
             movement.setPosition(x, y, lift);
@@ -769,7 +794,7 @@ public class GameScreen extends InputAdapter implements Screen {
         movement.clearInput();
         movementCursor.reset();
         characterName.setVisible(false);
-        lastClickedItem = lastClickedControl = null;
+        clicks.reset();
         useKeyHeld = false;
         try {
             spellbook = new SpellbookDialog(game, Ultima7.SKIN, inventory, usecodeWorld, scripts, books, () -> spellbook = null);
@@ -801,28 +826,24 @@ public class GameScreen extends InputAdapter implements Screen {
         movement.clearInput();
         movementCursor.reset();
         useKeyHeld = false;
-        lastClickedControl = null;
+        clicks.reset();
         characterName.setVisible(false);
         try {
             inventoryDialog = new InventoryDialog(game, Ultima7.SKIN, usecodeWorld.partyMembers(), itemNames, new InventoryDialog.WorldActions() {
                 @Override
-                public void readSpellbook(ObjectEntry book) {
-                    openSpellbook(book);
+                public String activate(Inventory source, ObjectEntry item, ItemInteraction.Action action) {
+                    return activateItem(source, item, action);
                 }
 
                 @Override
-                public void chooseEater(ObjectEntry item) {
-                    openPartyChoice(item);
+                public boolean targeting() {
+                    return conversation.targeting();
                 }
 
                 @Override
-                public String useTorch(Inventory source, ObjectEntry item) {
-                    return scripts.useTorch(source, item);
-                }
-
-                @Override
-                public boolean unlock(ObjectEntry item) {
-                    return usecodeWorld.unlock(item);
+                public void target(ObjectEntry item) {
+                    dismissInventory();
+                    conversation.selectTarget(ItemInteraction.target(item));
                 }
 
                 @Override
@@ -852,17 +873,6 @@ public class GameScreen extends InputAdapter implements Screen {
                 public void cancelPreview() {
                     dragPreview.setVisible(false);
                 }
-
-                @Override
-                public void viewMap(ObjectEntry item) {
-                    openClothMap();
-                }
-
-                @Override
-                public void read(ObjectEntry item) {
-                    openReading(item);
-                }
-
             }, () -> inventoryDialog = null, container);
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load the original inventory gump", exception);
@@ -967,33 +977,67 @@ public class GameScreen extends InputAdapter implements Screen {
         return usecodeWorld.canAccessContainer(container, collision);
     }
 
-    private void openReading(ObjectEntry item) {
-        if (reading != null || sign != null || !ReadingView.readable(item)) {
-            return;
+    private String activateItem(Inventory source, ObjectEntry item, ItemInteraction.Action action) {
+        boolean carried = source.carried(item);
+        switch (action) {
+            case SPELLBOOK:
+                openSpellbook(item);
+                break;
+            case FOOD:
+                if (!carried && !collision.canReach(avatar, item)) return "Move closer to " + itemNames.name(item) + ".";
+                openPartyChoice(item);
+                break;
+            case TORCH:
+                return scripts.useTorch(source, item);
+            case MAP:
+                openClothMap();
+                break;
+            case UNLOCK:
+                if (!usecodeWorld.unlock(item)) return item.shapeIndex == 522 ? "Chest is locked." : "That container is sealed.";
+                break;
+            case CONTAINER:
+                openInventory(item);
+                break;
+            case WINCH:
+                return portcullises.activate(item, movement.getX(), movement.getY(), movement.getLift(), movement.getHeight()).message;
+            case SWITCH:
+                if (!scripts.activateWallControl(item)) return "Move closer to the switch or lever.";
+                break;
+            case DOOR:
+                if (!collision.canReachControl(avatar, item)) return "Move closer to the door.";
+                return doors.toggle(item, movement.getX(), movement.getY(), movement.getLift(), movement.getHeight()).message;
+            case READ:
+            case SCRIPT:
+            case BED:
+                if (!scripts.hasItemScript(item)) return "No use action for " + itemNames.name(item) + ".";
+                if (!carried && action == ItemInteraction.Action.SCRIPT && !collision.canReach(avatar, item)) {
+                    return "Move closer to " + itemNames.name(item) + ".";
+                }
+                Usecode.Session session = scripts.interact(item);
+                // Books and signs sometimes start with a short spoken message.
+                for (int n = 0; n < 32 && session.waiting() == Usecode.Wait.TEXT; n++) {
+                    session.advance();
+                }
+                if (session.waiting() == Usecode.Wait.ERROR) return session.error();
+                if (session.mapRequested()) {
+                    openClothMap();
+                } else if (session.waiting() == Usecode.Wait.BOOK || session.waiting() == Usecode.Wait.SIGN) {
+                    readingSession = session;
+                    showReadingSession();
+                } else if (session.waiting() != Usecode.Wait.DONE || !session.transcript().isEmpty()) {
+                    dismissInventory();
+                    presentScript(item, session);
+                }
+                break;
+            default:
+                return "Nothing happens.";
         }
-        cancelDrag();
-        movement.clearInput();
-        movementCursor.reset();
-        characterName.setVisible(false);
-        readingSession = scripts.interact(item);
-        // Some item scripts first emit a short message before entering book mode.
-        for (int n = 0; readingSession != null && readingSession.waiting() == Usecode.Wait.TEXT && n < 32; n++) {
-            readingSession.advance();
-        }
-        if (readingSession != null && readingSession.mapRequested()) {
-            readingSession = null;
-            openClothMap();
-            return;
-        }
-        if (readingSession == null || readingSession.waiting() != Usecode.Wait.BOOK && readingSession.waiting() != Usecode.Wait.SIGN) {
-            log(readingSession != null && readingSession.error() != null ? readingSession.error() : "There is nothing to read here.");
-            readingSession = null;
-            return;
-        }
-        showReadingSession();
+        return null;
     }
 
     private void showReadingSession() {
+        movementCursor.reset();
+        characterName.setVisible(false);
         try {
             if (readingSession.waiting() == Usecode.Wait.SIGN) {
                 sign = new SignView(game.dayPalette(), game.staticDir.resolve("GUMPS.VGA"), Ultima7.SKIN, readingSession.sign(), this::dismissReading);
@@ -1023,6 +1067,11 @@ public class GameScreen extends InputAdapter implements Screen {
             sign.dispose();
             sign = null;
         }
+        if (readingSession != null && readingSession == conversation.reading()) {
+            readingSession = null;
+            conversation.finishReading();
+            return;
+        }
         if (readingSession != null) {
             readingSession.advance();
         }
@@ -1048,7 +1097,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private void updateMousePosition(int screenX, int screenY) {
         mouseUi.set(screenX, screenY);
         viewport.unproject(mouseUi);
-        mouseInMap = spellbook == null && partyChoice == null && stats == null && !scriptControlsAvatar() && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
+        mouseInMap = spellbook == null && partyChoice == null && stats == null && (conversation.targeting() || !scriptControlsAvatar()) && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
                 && mouseUi.y >= MAP_SCREEN_Y && mouseUi.y < MAP_SCREEN_Y + MAP_VIEWPORT_DIM;
     }
 
@@ -1073,11 +1122,18 @@ public class GameScreen extends InputAdapter implements Screen {
         boolean showCursor = mouseInMap && !conversation.isOpen() && dragCandidate == null && saveRequest == 0;
         boolean canGrab = showCursor && !tactics.active && canStartDrag(hovered);
         movementCursor.show(showCursor, canGrab);
-        characterName.setVisible(hovered != null && !dragging);
+        boolean targeting = conversation.targeting() && mouseInMap;
+        characterName.setVisible(targeting || hovered != null && !dragging);
         if (!characterName.isVisible()) {
             return;
         }
-        characterName.setText(itemNames.name(hovered));
+        if (targeting) {
+            ObjectEntry source = conversation.targetSource();
+            String prompt = source == null || source.npc != null ? "Target" : "Use " + itemNames.name(source) + " on";
+            characterName.setText(prompt + " " + (hovered == null ? "..." : itemNames.name(hovered)));
+        } else {
+            characterName.setText(itemNames.name(hovered));
+        }
         characterName.pack();
         characterName.setPosition(Math.min(mouseUi.x + 14, MAP_SCREEN_X + MAP_VIEWPORT_DIM - characterName.getWidth()),
                 Math.min(mouseUi.y + 18, MAP_SCREEN_Y + MAP_VIEWPORT_DIM - characterName.getHeight()));
@@ -1098,6 +1154,28 @@ public class GameScreen extends InputAdapter implements Screen {
             dismissClothMap();
             return true;
         }
+        if (conversation.targeting()) {
+            if (button == Buttons.RIGHT) {
+                dismissInventory();
+                conversation.selectTarget(0);
+                return true;
+            }
+            if (inventoryDialog != null) return false;
+            ObjectEntry target = objectAt(screenX, screenY);
+            if (!mouseInMap || button != Buttons.LEFT) return false;
+            if (target != null) {
+                conversation.selectTarget(ItemInteraction.target(target));
+            } else {
+                float tile = TILE_DIM * unitScale;
+                // Exult projects a click on empty space onto the ground plane.
+                int x = (int) Math.floor(mouseWorld.x / tile);
+                int y = (int) Math.floor(MAP_TILE_HEIGHT - mouseWorld.y / tile);
+                if (x >= 0 && x < GameData.MAP_TILE_WIDTH && y >= 0 && y < GameData.MAP_TILE_HEIGHT) {
+                    conversation.selectTarget(ItemInteraction.tile(x, y, 0));
+                }
+            }
+            return true;
+        }
         if (scriptControlsAvatar() && !conversation.isOpen()) {
             return false; // Allow the stage to receive volume slider input.
         }
@@ -1112,7 +1190,7 @@ public class GameScreen extends InputAdapter implements Screen {
             return true;
         }
         updateMousePosition(screenX, screenY);
-        if (conversation.pendingText()) {
+        if (conversation.isOpen()) {
             return mouseInMap;
         }
         ObjectEntry clicked = button == Buttons.LEFT && mouseInMap ? objectAt(screenX, screenY) : null;
@@ -1142,69 +1220,20 @@ public class GameScreen extends InputAdapter implements Screen {
             cancelDrag();
             movement.clearInput();
             useKeyHeld = false;
-            lastClickedControl = null;
+            clicks.reset();
             movementCursor.reset();
             characterName.setVisible(false);
             conversation.start(clicked);
             return true;
         }
-        if (conversation.isOpen()) {
-            return mouseInMap;
-        }
         if (button == Buttons.LEFT && mouseInMap) {
-            ObjectEntry object = clicked;
-            if (UsecodeWorld.isFood(object) || Inventory.isTorch(object) || UsecodeWorld.isBed(object) || UsecodeWorld.isFountain(object)
-                    || ReadingView.readable(object) || inventory.container(object)) {
-                boolean twice = lastClickedItem == object && time - lastItemClickTime <= .35f;
-                lastClickedItem = twice ? null : object;
-                lastItemClickTime = time;
-                if (twice) {
-                    cancelDrag();
-                    if (Inventory.isTorch(object)) {
-                        log(scripts.useTorch(inventory, object));
-                    } else if (UsecodeWorld.isBed(object)) {
-                        movement.clearInput();
-                        Usecode.Session session = scripts.interact(object);
-                        if (session != null && session.waiting() != Usecode.Wait.DONE) {
-                            presentScript(object, session);
-                        }
-                    } else if (UsecodeWorld.isFountain(object) || UsecodeWorld.isFood(object)) {
-                        movement.clearInput();
-                        if (collision.canReach(avatar, object)) {
-                            openPartyChoice(object);
-                        } else {
-                            log(UsecodeWorld.isFood(object) ? "Move closer to the food." : "Move closer to the fountain.");
-                        }
-                    } else if (ReadingView.readable(object)) {
-                        openReading(object);
-                    } else {
-                        openInventory(object);
-                    }
-                    return true;
-                }
-            } else {
-                lastClickedItem = null;
-            }
-            if (object != null && (PortcullisInteraction.isWinch(object.shapeIndex) || UsecodeScheduler.isWallControl(object))) {
-                float dx = mouseUi.x - lastControlClickX;
-                float dy = mouseUi.y - lastControlClickY;
-                if (object == lastClickedControl && time - lastControlClickTime <= 0.35f && dx * dx + dy * dy <= 144) {
-                    lastClickedControl = null;
-                    movement.clearInput();
-                    if (PortcullisInteraction.isWinch(object.shapeIndex)) {
-                        log(portcullises.activate(object, movement.getX(), movement.getY(), movement.getLift(), movement.getHeight()).message);
-                    } else if (!scripts.activateWallControl(object)) {
-                        log("Move closer to the switch or lever");
-                    }
-                } else {
-                    lastClickedControl = object;
-                    lastControlClickTime = time;
-                    lastControlClickX = mouseUi.x;
-                    lastControlClickY = mouseUi.y;
-                }
+            if (clicks.twice(clicked, renderer, mouseUi.x, mouseUi.y)) {
+                cancelDrag();
+                movement.clearInput();
+                String message = activateItem(inventory, clicked, ItemInteraction.action(inventory, clicked, false, false));
+                if (message != null) log(message);
                 return true;
             }
-            lastClickedControl = null;
             if (canStartDrag(clicked)) {
                 dragCandidate = clicked;
                 dragPointer = pointer;
@@ -1212,6 +1241,10 @@ public class GameScreen extends InputAdapter implements Screen {
                 dragStartY = mouseUi.y;
                 movement.clearInput();
                 movementCursor.reset();
+                return true;
+            }
+            if (clicked != null && clicked.npc == null) {
+                log(itemNames.name(clicked));
                 return true;
             }
         }
@@ -1236,7 +1269,7 @@ public class GameScreen extends InputAdapter implements Screen {
                     return true;
                 }
                 dragging = true;
-                lastClickedItem = null;
+                clicks.reset();
                 renderer.setDraggedObject(dragCandidate);
                 dragPreview.setDrawable(new TextureRegionDrawable(sprite.texture));
                 dragPreview.setSize(sprite.width * unitScale, sprite.height * unitScale);
@@ -1262,6 +1295,9 @@ public class GameScreen extends InputAdapter implements Screen {
                     log(error);
                 }
             }
+            if (!dragging && mouseInMap && objectAt(screenX, screenY) == dragCandidate) {
+                log(itemNames.name(dragCandidate));
+            }
             cancelDrag();
             return true;
         }
@@ -1274,7 +1310,7 @@ public class GameScreen extends InputAdapter implements Screen {
             tactics.reset();
             updateMapPixelCoords();
             movementCursor.reset();
-            lastClickedControl = null;
+            clicks.reset();
             log("Moongate to " + destination.name + ".");
         }
     }
@@ -1400,7 +1436,7 @@ public class GameScreen extends InputAdapter implements Screen {
         label.pack();
         impactTargets[slot] = hit.target;
         impactTimes[slot] = npcSimulation.elapsedSeconds();
-        String from = hit.actor == avatar ? "Avatar" : UsecodeWorld.name(hit.actor);
+        String from = hit.actor == avatar ? "Avatar" : itemNames.name(hit.actor);
         String to = hit.target == avatar ? "Avatar" : UsecodeWorld.name(hit.target);
         log(from + " vs " + to + "   " + hit.text);
     }

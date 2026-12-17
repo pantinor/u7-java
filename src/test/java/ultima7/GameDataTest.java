@@ -142,6 +142,34 @@ public class GameDataTest {
         assertNull(controls.order(avatar));
     }
 
+    private void checkEncounterOverlay(GameData game, Skin skin, Stage stage) {
+        GoToDialog dialog = new GoToDialog(game, skin, 100, 100, (x, y, z) -> fail(), () -> {});
+        try {
+            dialog.open(stage);
+            dialog.validate();
+            Actor toggle = dialog.findActor("goto-encounters");
+            assertNull(dialog.findActor("goto-encounter-overlay"));
+            click(toggle);
+            Actor overlay = dialog.findActor("goto-encounter-overlay");
+            assertTrue(overlay.isVisible());
+            assertFalse(overlay.isTouchable());
+            Image image = dialog.findActor("goto-map-image");
+            float scale = image.getWidth() / image.getDrawable().getMinWidth();
+            assertTrue(scale > 0);
+            Batch batch = mock(Batch.class);
+            overlay.draw(batch, 1);
+            com.badlogic.gdx.graphics.Color green = new com.badlogic.gdx.graphics.Color(0x39ff14ff);
+            verify(batch).setColor(green.r, green.g, green.b, 1f);
+            verify(batch, atLeastOnce()).draw(game.whitePixel(),
+                    Math.round(image.getX() + (float) WorldMapProjection.mapX(449) * scale),
+                    Math.round(image.getTop() - (float) WorldMapProjection.mapY(827) * scale), 1, 1);
+            click(toggle);
+            assertFalse(overlay.isVisible());
+        } finally {
+            dialog.dismiss();
+        }
+    }
+
     private static void click(Actor actor) {
         Vector2 p = actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2));
         Actor target = actor.getStage().hit(p.x, p.y, true);
@@ -836,6 +864,15 @@ public class GameDataTest {
             com.badlogic.gdx.scenes.scene2d.ui.Label availability = dialog.findActor("spell-availability");
             assertEquals(availability.getText().toString(), "Not learned in this book");
             dialog.validate();
+            com.badlogic.gdx.scenes.scene2d.ui.Table unknown = dialog.findActor("spell-8");
+            com.badlogic.gdx.scenes.scene2d.ui.Table known = dialog.findActor("spell-14");
+            assertNotEquals(unknown.getChildren().first().getColor(), com.badlogic.gdx.graphics.Color.WHITE);
+            assertEquals(known.getChildren().first().getColor(), com.badlogic.gdx.graphics.Color.WHITE);
+            assertSame(unknown.getBackground(), known.getBackground());
+            var batch = mock(com.badlogic.gdx.graphics.g2d.Batch.class);
+            when(batch.getColor()).thenReturn(com.badlogic.gdx.graphics.Color.WHITE.cpy());
+            unknown.getChildren().first().draw(batch, 1f);
+            verify(batch).setPackedColor(anyFloat());
             click(dialog.findActor("spell-tab-0"));
             dialog.validate();
             click(dialog.findActor("circle-8"));
@@ -961,6 +998,41 @@ public class GameDataTest {
                     assertEquals(((Label) rows.getChildren().peek()).getText().toString(), "job");
                     assertEquals(session.waiting(), Usecode.Wait.DONE);
                     assertFalse(panel.isOpen());
+
+                    Inventory carried = new Inventory(game.records, world.actor(-356));
+                    for (int shape : new int[]{627, 340, 641}) {
+                        ObjectEntry tool = carried.create(shape, 1, 0);
+                        tool.owner = carried.holder;
+                        carried.holder.contents.add(tool);
+                        try {
+                            assertEquals(ItemInteraction.action(carried, tool, false, false), ItemInteraction.Action.SCRIPT);
+                            assertTrue(scripts.hasItemScript(tool));
+                            Usecode.Session use = scripts.interact(tool);
+                            panel.present(tool, use, true);
+                            assertTrue(panel.targeting(), "Shape " + shape + " " + use.waiting() + " " + use.error());
+                            assertSame(panel.targetSource(), tool);
+                            panel.close();
+                            assertEquals(use.waiting(), Usecode.Wait.DONE, "Shape " + shape + " " + use.error());
+                            assertFalse(panel.isOpen());
+                            if (shape == 340) {
+                                // The original invalid-target branch can consume the potion on a die roll.
+                                Inventory.detach(tool);
+                                tool = carried.create(shape, 1, 0);
+                                tool.owner = carried.holder;
+                                carried.holder.contents.add(tool);
+                                Usecode.Session drink = scripts.interact(tool);
+                                panel.present(tool, drink, true);
+                                panel.selectTarget(ItemInteraction.target(carried.holder));
+                                assertEquals(drink.waiting(), Usecode.Wait.DONE, drink.error());
+                                assertNull(tool.owner);
+                                assertFalse(carried.holder.contents.contains(tool));
+                                assertTrue(world.asleep(carried.holder));
+                                world.sleeping(carried.holder, false);
+                            }
+                        } finally {
+                            Inventory.detach(tool);
+                        }
+                    }
                 } finally {
                     panel.dispose();
                 }
@@ -1019,6 +1091,10 @@ public class GameDataTest {
                         loot.validate();
                         com.badlogic.gdx.scenes.scene2d.ui.ScrollPane upper = loot.findActor("inventory-container-items");
                         Actor row = upper.findActor("inventory-item-178-0");
+                        when(actions.targeting()).thenReturn(true);
+                        click(row);
+                        verify(actions).target(map);
+                        when(actions.targeting()).thenReturn(false);
                         click(row);
                         assertSame(map.owner, container);
                         click(row);
@@ -1026,7 +1102,9 @@ public class GameDataTest {
                         assertEquals(map.inventorySlot, -1);
                         assertTrue(container.contents.isEmpty());
                         assertNull(upper.findActor("inventory-item-178-0"));
-                        verify(actions, never()).viewMap(map);
+                        verify(actions, never()).activate(any(), same(map), any());
+                        assertTrue(loot.shortcut(com.badlogic.gdx.Input.Keys.U));
+                        verify(actions).activate(any(), same(map), eq(ItemInteraction.Action.MAP));
                     } finally {
                         loot.dismiss();
                         Inventory.detach(map);
@@ -1072,6 +1150,7 @@ public class GameDataTest {
                 } finally {
                     view.dismiss();
                 }
+                checkEncounterOverlay(game, skin, stage);
                 checkMagic(game, skin, stage, world, inventory, scripts, companion);
             } finally {
                 stage.dispose();
@@ -1460,6 +1539,15 @@ public class GameDataTest {
         assertFalse(world.unlock(chest));
         assertEquals(game.flags[0x3e], 0);
         key.quality = 253;
+        assertTrue(scripts.hasItemScript(key));
+        Usecode.Session manual = scripts.interact(key);
+        assertTrue(manual.selectTarget(ItemInteraction.target(chest)));
+        assertEquals(manual.waiting(), Usecode.Wait.DONE, manual.error());
+        assertEquals(chest.shapeIndex, 800);
+        assertSame(chest.frame, game.records.get(800).frame(0));
+        chest.shapeIndex = 522;
+        chest.frame = game.records.get(522).frame(0);
+        game.flags[0x3e] = 0;
         assertTrue(world.unlock(chest));
         assertEquals(chest.shapeIndex, 800);
         assertSame(chest.frame, game.records.get(800).frame(0));
@@ -1499,7 +1587,15 @@ public class GameDataTest {
             assertTrue(inventory.transfer(book, bag));
             assertTrue(book.spellbook.learn(71));
             book.spellbook.bookmark = 71;
+            ObjectEntry wand = inventory.create(630, 3, 0);
+            assertTrue(inventory.transfer(wand, bag));
+            world.intrinsic(0x4b, new Object[]{mayor, 7}, avatar);
+            world.intrinsic(0x4c, new Object[]{mayor, avatar}, avatar);
+            assertEquals(world.intrinsic(0x41, new Object[]{avatar,
+                    ItemInteraction.tile(ActorMotion.x(avatar) + 2, ActorMotion.y(avatar), 0), 630}, wand), 1);
             SaveGame snapshot = SaveGame.capture(game, world, sim, scripts, "Trinsic", null);
+            sim.scriptedCombat.cancel(avatar);
+            Inventory.detach(wand);
             snapshot.write(file);
             Inventory.detach(book);
             item.quality = 1;
@@ -1515,6 +1611,12 @@ public class GameDataTest {
                 UsecodeScheduler resumed = new UsecodeScheduler(new Usecode(copy.staticDir.resolve("USECODE")),
                         copy.flags, next, map, (actor, session) -> fail("Unexpected dialogue"), lines::add);
                 loaded.restore(next, clock, resumed);
+                assertEquals(next.actor(-12).npc.attackMode, 7);
+                assertSame(next.oppressor(next.actor(-12)), next.actor(-356));
+                clock.scriptedCombat.release(next.actor(-356));
+                assertEquals(clock.combat.projectiles.size(), 1);
+                assertEquals(loaded.object(wand.objectId).quality, 2);
+                clock.combat.projectiles.clear();
                 assertTrue(loaded.object(book.objectId).spellbook.knows(71));
                 assertEquals(loaded.object(book.objectId).spellbook.bookmark, 71);
                 assertEquals(copy.flags, game.flags);

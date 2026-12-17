@@ -273,7 +273,7 @@ public final class GameData implements Disposable {
         int ammo = -1, projectile = -1, missileSpeed = 3, rotation;
         boolean returns, deleteDepleted, noBlocking, explodes;
         Ammunition ammunition;
-        int weaponPowers;
+        int weaponPowers, weaponUsecode;
         boolean lucky, autoHit, noDamage;
         boolean readySpell;
         int weight, volume;

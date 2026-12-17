@@ -2,6 +2,8 @@ package ultima7;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
@@ -30,6 +32,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import ultima7.GameData.Frame;
@@ -42,7 +45,7 @@ final class GoToDialog extends Dialog {
     private final Label error;
     private final Label destinationInfo;
     private final Label sextant;
-    private final CheckBox manual;
+    //private final CheckBox manual;
     private final Cell<ScrollPane> moonList;
     private final Cell<ScrollPane> cheatList;
     private final Cell<Label> infoCell;
@@ -76,20 +79,23 @@ final class GoToDialog extends Dialog {
         xField = field("goto-x", x, fieldStyle);
         yField = field("goto-y", y, fieldStyle);
         CheckBox.CheckBoxStyle radioStyle = skin.get("radio", CheckBox.CheckBoxStyle.class);
+        
         ButtonGroup<CheckBox> choices = new ButtonGroup<>();
         choices.setMinCheckCount(1);
         choices.setMaxCheckCount(1);
-        manual = radio("Manual coordinates", "goto-manual", radioStyle, choices);
-        manual.addListener(new ChangeListener() {
-            @Override
-            public void changed(ChangeEvent event, Actor actor) {
-                if (manual.isChecked()) {
-                    selected = null;
-                    destinationInfo.setText("Manual coordinates use ground level (Z=0).");
-                    error.setText("");
-                }
-            }
-        });
+        
+        //manual = radio("Manual coordinates", "goto-manual", radioStyle, choices);
+        
+//        manual.addListener(new ChangeListener() {
+//            @Override
+//            public void changed(ChangeEvent event, Actor actor) {
+//                if (manual.isChecked()) {
+//                    selected = null;
+//                    destinationInfo.setText("Manual coordinates use ground level (Z=0).");
+//                    error.setText("");
+//                }
+//            }
+//        });
         destinationInfo = new Label("Manual coordinates use ground level (Z=0).", labelStyle);
         destinationInfo.setName("goto-destination-info");
         destinationInfo.setWrap(true);
@@ -97,7 +103,7 @@ final class GoToDialog extends Dialog {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
                 if (!updatingFields) {
-                    manual.setChecked(true);
+                   // manual.setChecked(true);
                     updateMapTarget();
                 }
             }
@@ -110,20 +116,24 @@ final class GoToDialog extends Dialog {
         error.setWrap(true);
         getContentTable().pad(12);
         controls.defaults().pad(3);
-        controls.add(manual).colspan(2).growX().row();
+        //controls.add(manual).colspan(2).growX().row();
         coordinates.defaults().pad(4);
         coordinates.add(new Label("X", labelStyle));
         coordinates.add(xField).width(120).height(36);
         coordinates.add(new Label("Y", labelStyle)).padLeft(20);
         coordinates.add(yField).width(120).height(36);
         controls.add(coordinates).colspan(2).left().row();
+        
         sextant = new Label(sextantCoordinates(x, y), labelStyle);
         sextant.setName("goto-sextant");
         controls.add(sextant).colspan(2).left().row();
-        controls.add(new Label("X: 0-" + (GameData.MAP_TILE_WIDTH - 1)
-                + "     Y: 0-" + (GameData.MAP_TILE_HEIGHT - 1), labelStyle)).colspan(2).left().row();
+        CheckBox encounters = new CheckBox(" Show combat encounters", skin);
+        encounters.setName("goto-encounters");
+        controls.add(encounters).colspan(2).left().row();
+        
         controls.add(new Label("Moongates", labelStyle)).left();
         controls.add(new Label("Cheat destinations", labelStyle)).left().row();
+        
         moonList = controls.add(destinationList(skin, radioStyle, choices, GoToDestination.Group.MOONGATE)).growY().minHeight(80).top();
         cheatList = controls.add(destinationList(skin, radioStyle, choices, GoToDestination.Group.CHEAT)).growY().minHeight(80).top();
         controls.row();
@@ -136,6 +146,12 @@ final class GoToDialog extends Dialog {
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load the goto map", exception);
         }
+        encounters.addListener(new ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                map.showEncounters(game, encounters.isChecked());
+            }
+        });
         body.add(controls).growY();
         body.add(map).grow().minWidth(0).minHeight(0).padLeft(16);
         getContentTable().add(body).grow();
@@ -252,7 +268,6 @@ final class GoToDialog extends Dialog {
     }
 
     static String sextantCoordinates(int x, int y) {
-        // Black Gate uses ten tiles per degree, truncating offsets toward zero.
         int latitude = (y - 0x46e) / 10;
         int longitude = (x - 0x3a5) / 10;
         return Math.abs(latitude) + (latitude < 0 ? " North, " : " South, ")
@@ -273,7 +288,7 @@ final class GoToDialog extends Dialog {
 
     private void selectMapPoint(int x, int y, boolean activate) {
         selected = null;
-        manual.setChecked(true);
+       // manual.setChecked(true);
         updatingFields = true;
         xField.setText(Integer.toString(x));
         yField.setText(Integer.toString(y));
@@ -398,6 +413,49 @@ final class GoToDialog extends Dialog {
         }
     }
 
+    private static final class EncounterOverlay extends Actor {
+        private final List<Vector2> points = new ArrayList<>();
+        private final Texture pixel;
+        private final Image map;
+
+        EncounterOverlay(GameData game, Image map) {
+            this.map = map;
+            pixel = game.whitePixel();
+            setName("goto-encounter-overlay");
+            setTouchable(Touchable.disabled);
+            setColor(new Color(0x39ff14ff));
+            for (int cy = 0; cy < GameData.MAP_TILE_HEIGHT / GameData.TILES_PER_CHUNK; cy++) {
+                for (int cx = 0; cx < GameData.MAP_TILE_WIDTH / GameData.TILES_PER_CHUNK; cx++) {
+                    GameData.Chunk chunk = GameData.chunkAt(game.regions, cx, cy);
+                    if (chunk == null) continue;
+                    for (GameData.ObjectEntry object : chunk.objects) {
+                        GameData.EggData egg = object.egg;
+                        if (egg == null || egg.type() != 1 || egg.probability == 0 || (egg.data1 & 0xfc) == 0) continue;
+                        int id = egg.data2 & 1023;
+                        ShapeRecord shape = id < game.records.size() ? game.records.get(id) : null;
+                        if (shape == null || !shape.isNpc() || shape.monster == null
+                                || !CombatAI.enemies(CombatAI.GOOD, MonsterSpawner.alignment(egg, shape.monster))) continue;
+                        points.add(new Vector2((float) WorldMapProjection.mapX(ActorMotion.x(object)),
+                                (float) WorldMapProjection.mapY(ActorMotion.y(object))));
+                    }
+                }
+            }
+        }
+
+        @Override
+        public void draw(Batch batch, float parentAlpha) {
+            float previous = batch.getPackedColor();
+            Color tint = getColor();
+            batch.setColor(tint.r, tint.g, tint.b, parentAlpha);
+            float scale = map.getWidth() / map.getDrawable().getMinWidth();
+            for (Vector2 point : points) {
+                batch.draw(pixel, Math.round(map.getX() + point.x * scale),
+                        Math.round(map.getTop() - point.y * scale), 1, 1);
+            }
+            batch.setPackedColor(previous);
+        }
+    }
+
     private static final class GoToMap extends WidgetGroup implements Disposable {
 
         @FunctionalInterface
@@ -407,6 +465,7 @@ final class GoToDialog extends Dialog {
         }
         private final Texture texture;
         private final Image image;
+        private EncounterOverlay encounters;
         private final Group current, target;
         private final int imageWidth, imageHeight, currentX, currentY;
         private int targetX, targetY;
@@ -475,6 +534,14 @@ final class GoToDialog extends Dialog {
                     selection.select(tileX, tileY, twice);
                 }
             });
+        }
+
+        void showEncounters(GameData game, boolean show) {
+            if (encounters == null && show) {
+                encounters = new EncounterOverlay(game, image);
+                addActorAfter(image, encounters);
+            }
+            if (encounters != null) encounters.setVisible(show);
         }
 
         private Group marker(Skin skin, Color color, String name) {

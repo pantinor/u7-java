@@ -18,7 +18,7 @@ import java.util.Objects;
 
 final class Usecode {
 
-    static final int NPC_PROXIMITY = 0, DOUBLE_CLICK = 1, INTERNAL = 2, EGG_PROXIMITY = 3;
+    static final int NPC_PROXIMITY = 0, DOUBLE_CLICK = 1, INTERNAL = 2, EGG_PROXIMITY = 3, WEAPON = 4;
 
     interface World {
 
@@ -26,7 +26,7 @@ final class Usecode {
     }
 
     enum Wait {
-        TEXT, BOOK, SIGN, CHOICE, NUMBER, DONE, ERROR
+        TEXT, BOOK, SIGN, CHOICE, NUMBER, TARGET, DONE, ERROR
     }
 
     private final Map<Integer, Function> functions = new LinkedHashMap<>();
@@ -233,6 +233,13 @@ final class Usecode {
             }
             transcript.add("> " + number);
             speakers.add(-356);
+            resume();
+            return true;
+        }
+
+        boolean selectTarget(Object result) {
+            if (wait != Wait.TARGET) return false;
+            if (menuPush) push(result);
             resume();
             return true;
         }
@@ -519,7 +526,11 @@ final class Usecode {
                             args[n] = pop();
                         }
                         Object result = intrinsic(id, args, op == 0x38);
-                        if (op == 0x38 && wait != Wait.CHOICE && wait != Wait.NUMBER) {
+                        if (result == Wait.TARGET) {
+                            // The frame already points past the intrinsic. Resume with its return value.
+                            menuPush = op == 0x38;
+                            wait = Wait.TARGET;
+                        } else if (op == 0x38 && wait != Wait.CHOICE && wait != Wait.NUMBER) {
                             push(result);
                         }
                         break;

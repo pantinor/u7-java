@@ -5,7 +5,8 @@ import ultima7.GameData.ShapeRecord;
 
 /** A shot keeps its launch stats and trajectory even if the shooter moves or dies. */
 final class Projectile {
-    final ObjectEntry actor, target, item;
+    final ObjectEntry actor, item;
+    ObjectEntry target;
     final CombatResolver.Stats attack;
     final RangedAttack shot;
     final boolean returning;
@@ -24,7 +25,7 @@ final class Projectile {
         x = endX;
         y = endY;
         z = endZ;
-        aim(map, target);
+        if (target != null) aim(map, target);
         item = shot.release();
     }
 
@@ -50,13 +51,20 @@ final class Projectile {
         direction = Math.round((float) (Math.atan2(endX - x, y - endY) * 8 / Math.PI)) & 15;
     }
 
+    void aimAt(int tx, int ty, int tz) {
+        endX = tx;
+        endY = ty;
+        endZ = ground = tz;
+        direction = Math.round((float) (Math.atan2(tx - x, y - ty) * 8 / Math.PI)) & 15;
+    }
+
     int frame() {
         return 8 + ((direction + (int) (age / NpcSimulation.STEP_SECONDS) * shot.weapon.rotation) & 15);
     }
 
     boolean advance(double elapsed, WorldCollision map) {
         age += elapsed;
-        if ((returning || shot.ammo != null && shot.ammo.homing) && target.currentChunk != null) {
+        if (target != null && (returning || shot.ammo != null && shot.ammo.homing) && target.currentChunk != null) {
             aim(map, target);
         }
         float dx = endX - x, dy = endY - y, dz = endZ - z;
@@ -64,6 +72,23 @@ final class Projectile {
         float step = (float) (elapsed * shot.weapon.missileSpeed / NpcSimulation.STEP_SECONDS);
         float fraction = distance == 0 ? 1 : Math.min(1, step / distance);
         float nx = x + dx * fraction, ny = y + dy * fraction, nz = z + dz * fraction;
+        if (target == null && !shot.unblockable) {
+            int steps = (int) Math.ceil(distance * fraction);
+            for (int i = 1; i <= steps; i++) {
+                float t = fraction * i / steps;
+                int tx = Math.round(x + dx * t), ty = Math.round(y + dy * t), tz = Math.round(z + dz * t);
+                if (tx == Math.round(x) && ty == Math.round(y) && tz == Math.round(z)) continue;
+                ObjectEntry contact = map.missileContact(actor, tx, ty, tz);
+                if (contact != null) {
+                    target = contact;
+                    x = tx;
+                    y = ty;
+                    z = tz;
+                    ground = contact.tz;
+                    return true;
+                }
+            }
+        }
         if (!returning && !shot.unblockable && !map.clearFlight(actor, target,
                 Math.round(x), Math.round(y), Math.round(z), Math.round(nx), Math.round(ny), Math.round(nz), false)) {
             blocked = true;

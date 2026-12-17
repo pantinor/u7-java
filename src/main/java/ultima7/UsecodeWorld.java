@@ -18,6 +18,7 @@ final class UsecodeWorld implements Usecode.World {
     private final Map<ObjectEntry, int[]> properties = new IdentityHashMap<>();
     private final Map<ObjectEntry, Integer> schedules = new IdentityHashMap<>();
     private final Map<ObjectEntry, Integer> alignments = new IdentityHashMap<>();
+    private final Map<ObjectEntry, ObjectEntry> oppressors = new IdentityHashMap<>();
     private final Map<Integer, Long> timers = new HashMap<>();
     private final Random random = new Random();
     final StatusEffects effects = new StatusEffects(this, random);
@@ -86,12 +87,11 @@ final class UsecodeWorld implements Usecode.World {
         // Only this invocation sees the preselected click_on_item result.
         return scripts.interact(item, (id, args, caller) -> {
             if (id == 0x33) {
-                return List.of(target, x(target), y(target), target.tz);
+                return ItemInteraction.target(target);
             }
-            // Black Gate checks okay_to_take before eating. Carried provisions
-            // belong to the party. Ground food stores this flag in quality bit 3.
+            // Ground food stores okay_to_take in quality bit 3.
             if (id == 0x88 && isFood(item) && actor(args[0]) == item && integer(args[1]) == 11
-                    && (item.owner != null || item.shapeIndex == 377 && (item.quality & 8) != 0)) {
+                    && item.shapeIndex == 377 && (item.quality & 8) != 0) {
                 return 1;
             }
             // The port has no guard response for taking food yet.
@@ -312,6 +312,12 @@ final class UsecodeWorld implements Usecode.World {
         return scripts != null && scripts.controls(actor);
     }
 
+    void weaponHit(ObjectEntry target, int function) {
+        if (scripts != null && function > 0 && target.currentChunk != null) {
+            scripts.enqueue(target, function, Usecode.WEAPON);
+        }
+    }
+
     void trigger(ObjectEntry actor, int event) {
         if (scripts != null) {
             scripts.enqueue(actor, scripts.functionFor(actor), event);
@@ -344,7 +350,18 @@ final class UsecodeWorld implements Usecode.World {
         scripts.registerCreature(creature);
     }
 
+    void destroy(ObjectEntry object) {
+        for (ObjectEntry child : new ArrayList<>(object.contents)) {
+            Corpses.place(inventory, object, child);
+            if (objects.stream().noneMatch(entry -> entry == child)) objects.add(child);
+        }
+        remove(object);
+    }
+
     void remove(ObjectEntry object) {
+        if (scripts != null) scripts.forgetObject(object);
+        oppressors.remove(object);
+        oppressors.values().removeIf(other -> other == object);
         effects.clear(object);
         if (object.npc != null && object.npc.spawnEgg != null) {
             if (simulation != null) {
@@ -455,6 +472,18 @@ final class UsecodeWorld implements Usecode.World {
         return alignments.getOrDefault(actor, actor.npc.status >> 3 & 3);
     }
 
+    ObjectEntry oppressor(ObjectEntry actor) {
+        return oppressors.get(actor);
+    }
+
+    ScriptedCombat scriptedCombat() {
+        return simulation == null ? null : simulation.scriptedCombat;
+    }
+
+    void playSound(int effect) {
+        if (simulation != null) simulation.combat.playSound(effect);
+    }
+
     int combatAlignment(ObjectEntry actor) {
         if (actor == avatar) {
             return CombatAI.GOOD;
@@ -475,7 +504,7 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     boolean hasCombatant(ObjectEntry actor) {
-        return properties.containsKey(actor) && actor.currentChunk != null && !isDead(actor);
+        return actor != null && actor.currentChunk != null && !actor.hidden && properties.containsKey(actor) && !isDead(actor);
     }
 
     int dexterity(ObjectEntry actor) {
@@ -514,14 +543,18 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     int applyCombatDamage(ObjectEntry attacker, ObjectEntry target, int damage) {
-        if (damage <= 0 || !canTakeCombatDamage(target)) {
+        return applyCombatDamage(attacker, target, damage, false);
+    }
+
+    private int applyCombatDamage(ObjectEntry attacker, ObjectEntry target, int damage, boolean kill) {
+        if (damage <= 0 || !(kill ? hasCombatant(target) : canTakeCombatDamage(target))) {
             return 0;
         }
         int[] stats = properties.get(target);
         int previous = stats[3];
-        int remaining = Math.max(-50, previous - damage);
+        int remaining = kill ? -stats[0] / 3 - 1 : Math.max(-50, previous - damage);
 
-        if (remaining <= 0 && (objectFlags(target) & (1L << 29)) != 0) {
+        if (!kill && remaining <= 0 && (objectFlags(target) & (1L << 29)) != 0) {
             trigger(target, 7);
             return 0;
         }
@@ -766,12 +799,14 @@ final class UsecodeWorld implements Usecode.World {
                 }
                 return 0;
             case 0x0f:
+            case 0x86:
+                playSound(integer(args[0]));
+                return 0;
             case 0x82: // set_light and set_time_palette are derived every frame
             case 0x84: // from the current shape, hand slots and clock.
             case 0x7e:
             case 0x80:
-            case 0x86:
-                return 0; // Sound/music/window presentation.
+                return 0; // Window presentation.
             case 0x10: {
                 int min = Math.min(integer(args[0]), integer(args[1])), max = Math.max(integer(args[0]), integer(args[1]));
                 return min + random.nextInt(Math.max(1, max - min + 1));
@@ -937,6 +972,8 @@ final class UsecodeWorld implements Usecode.World {
                 return nearby(avatar, integer(args[0]), 192, false);
             case 0x31:
                 return bool(object != null && object.npc != null);
+            case 0x33: // click_on_item
+                return Usecode.Wait.TARGET;
             case 0x35:
                 return nearby(object, value, integer(args[2]), args.length > 3 && (integer(args[3]) & 12) != 0);
             case 0x37:
@@ -961,7 +998,61 @@ final class UsecodeWorld implements Usecode.World {
                     scripts.say(object, string(args[1]));
                 }
                 return 0;
-            case 0x59: // Earthquake presentation.
+            case 0x3f: // remove_npc leaves the NPC available to subsequent scripts.
+                if (object != null && object.npc != null && object != avatar) {
+                    setFlag(object, 6, false);
+                    schedules.put(object, NpcSimulation.WAIT);
+                    if (simulation != null) {
+                        simulation.interruptCombat(object, true);
+                        simulation.setSchedule(object, NpcSimulation.WAIT);
+                    }
+                    object.hidden = true;
+                    oppressors.remove(object);
+                    if (scripts != null) scripts.forgetObject(object);
+                }
+                return 0;
+            case 0x41:
+                return bool(simulation != null && scriptedCombat().prepare(object, args[1], integer(args[2]), actor(caller)));
+            case 0x49:
+                if (object != null && object.npc != null) applyCombatDamage(null, object, 1, true);
+                return 0;
+            case 0x4a:
+                return bool(CombatResolver.wins(random.nextInt(30), integer(args[0]), value));
+            case 0x4b:
+                if (object != null && object.npc != null && value >= 0 && value <= 9) {
+                    object.npc.attackMode = value;
+                    if (simulation != null) simulation.interruptCombat(object, false);
+                }
+                return 0;
+            case 0x4c: {
+                ObjectEntry other = actor(args[1]);
+                if (object != null && object.npc != null && object != other) {
+                    if (other == null || other.npc == null) oppressors.remove(object);
+                    else oppressors.put(object, other);
+                    if (simulation != null) simulation.interruptCombat(object, false);
+                }
+                return 0;
+            }
+            case 0x54:
+                return bool(simulation != null && scriptedCombat().attack(object, actor(args[1]), integer(args[2])));
+            case 0x59:
+                if (simulation != null) scriptedCombat().quake = Math.min(5f, Math.max(0, integer(args[0])) * .1f);
+                return 0;
+            case 0x5d:
+                if (simulation != null) scriptedCombat().flash = .18f;
+                return 0;
+            case 0x61: {
+                ObjectEntry victim = actor(args[3]);
+                if (victim == null || simulation == null) return 0;
+                scriptedCombat().damage(victim, integer(args[0]), value, integer(args[2]), true);
+                return 1;
+            }
+            case 0x71:
+                if (simulation != null) scriptedCombat().damage(object, 0, value, integer(args[2]), false);
+                return 0;
+            case 0x76:
+                if (simulation != null) scriptedCombat().fire(object, value, integer(args[2]), integer(args[3]),
+                        integer(args[4]), integer(args[5]));
                 return 0;
             case 0x42:
                 return object == null ? 0 : object.tz;
@@ -1010,8 +1101,9 @@ final class UsecodeWorld implements Usecode.World {
             case 0x6d:
             case 0x79:
             case 0x81:
-            case 0x8e:
                 return 0;
+            case 0x8e:
+                return bool(simulation != null && simulation.controls != null && simulation.controls.active);
             case 0x6e:
                 return object == null ? 0 : object.owner;
             case 0x6f:
@@ -1020,6 +1112,11 @@ final class UsecodeWorld implements Usecode.World {
                 }
                 return bool(object != null);
             case 0x88:
+                // Party possessions inherit okay_to_take, including items in nested bags.
+                if (value == 11 && object != null && object.owner != null) {
+                    ObjectEntry holder = Inventory.outermost(object);
+                    if (holder == avatar || isParty(holder)) return 1;
+                }
                 return object == null ? 0 : bool((objectFlags(object) & 1L << value) != 0);
             case 0x89:
             case 0x8a:
@@ -1119,7 +1216,7 @@ final class UsecodeWorld implements Usecode.World {
         List<Object> result = new ArrayList<>();
         if (center != null) {
             for (ObjectEntry candidate : actorsOnly ? actors.values() : objects) {
-                if (actorsOnly && isDead(candidate)) {
+                if (candidate.hidden && candidate.npc != null || actorsOnly && isDead(candidate)) {
                     continue;
                 }
                 if (candidate.owner == null && candidate.currentChunk != null && (shape < 0 || candidate.shapeIndex == shape) && candidate != center
@@ -1201,6 +1298,10 @@ final class UsecodeWorld implements Usecode.World {
             saved.properties = properties.get(actor).clone();
             saved.effects = effects.snapshot(actor);
             saved.alignment = alignments.get(actor);
+            saved.attackMode = actor.npc.attackMode;
+            ObjectEntry other = oppressors.get(actor);
+            if (other != null && other.currentChunk != null) saved.oppressor = SaveGame.id(other, visited);
+            if (simulation != null) scriptedCombat().capture(actor, saved, visited);
             saved.schedule = schedules.get(actor);
             if (simulation != null) {
                 saved.wakeAt = simulation.wakeAt(actor);
@@ -1226,6 +1327,9 @@ final class UsecodeWorld implements Usecode.World {
             stats[5] = Math.max(0, Math.min(stats[5], stats[6]));
             properties.put(actor, stats);
             effects.restore(actor, saved.effects);
+            actor.npc.attackMode = saved.attackMode;
+            if (saved.oppressor != 0) oppressors.put(actor, save.object(saved.oppressor));
+            if (simulation != null) scriptedCombat().restore(actor, saved, save);
             if (saved.alignment != null) {
                 alignments.put(actor, saved.alignment);
             }

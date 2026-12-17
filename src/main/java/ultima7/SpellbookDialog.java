@@ -2,6 +2,7 @@ package ultima7;
 
 import com.badlogic.gdx.Input.Keys;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
@@ -23,6 +24,8 @@ import ultima7.GameData.ShapeRecord;
 final class SpellbookDialog extends Dialog {
 
     private static final Color GOLD = new Color(0xffd679ff);
+    private static final Color UNKNOWN_ICON = new Color(0x828996ff);
+    private final Drawable rowNormal, rowHover, outline;
     private static final Color GREEN = new Color(0xace2abff);
     private static final Color RED = new Color(0xff9788ff);
     private final Skin skin;
@@ -56,6 +59,9 @@ final class SpellbookDialog extends Dialog {
             selections[i] = initialSpell(books.get(i).spellbook);
         }
         this.skin = skin;
+        rowNormal = skin.newDrawable("white", new Color(0x373732ff));
+        rowHover = skin.newDrawable("white", new Color(0x494944ff));
+        outline = skin.newDrawable("white", Color.CYAN);
         this.closed = closed;
         supplyOwner = magic.inventory.holder;
         selected = selections[0];
@@ -154,7 +160,7 @@ final class SpellbookDialog extends Dialog {
         return button;
     }
 
-    private Table spellRow(GameData.Frame frame, int id, Color background) {
+    private Table spellRow(GameData.Frame frame, int id) {
         // Keep black lettering inside the artwork. Trim only trailing blank rows and columns.
         int width = 0, height = 0;
         for (int y = 0; y < frame.height; y++) {
@@ -171,12 +177,27 @@ final class SpellbookDialog extends Dialog {
         Table row = new Table();
         row.setName("spell-" + id);
         row.setTouchable(Touchable.enabled);
-        Image image = new Image(icon);
+        Image image = new Image(icon) {
+            @Override
+            public void draw(Batch batch, float parentAlpha) {
+                super.draw(batch, parentAlpha);
+                if (id != selected) return;
+                // Draw outside the cropped artwork, independent of the icon tint.
+                float previous = batch.getPackedColor();
+                batch.setColor(1, 1, 1, parentAlpha);
+                float x = getX() + getImageX(), y = getY() + getImageY();
+                float w = getImageWidth(), h = getImageHeight();
+                outline.draw(batch, x - 2, y - 2, w + 4, 2);
+                outline.draw(batch, x - 2, y + h, w + 4, 2);
+                outline.draw(batch, x - 2, y, 2, h);
+                outline.draw(batch, x + w, y, 2, h);
+                batch.setPackedColor(previous);
+            }
+        };
+        if (!magic.book.spellbook.knows(id)) image.setColor(UNKNOWN_ICON);
         image.setTouchable(Touchable.disabled);
         row.add(image).size(icon.getRegionWidth() * 2, icon.getRegionHeight() * 2);
-        Drawable normal = skin.newDrawable("white", background);
-        Drawable hover = skin.newDrawable("white", background.cpy().lerp(Color.WHITE, 0.12f));
-        row.setBackground(id == selected ? skin.newDrawable("white", background.cpy().lerp(GOLD, 0.40f)) : normal);
+        row.setBackground(rowNormal);
         row.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
@@ -185,12 +206,12 @@ final class SpellbookDialog extends Dialog {
 
             @Override
             public void enter(InputEvent event, float x, float y, int pointer, Actor from) {
-                if (id != selected) row.setBackground(hover);
+                if (id != selected) row.setBackground(rowHover);
             }
 
             @Override
             public void exit(InputEvent event, float x, float y, int pointer, Actor to) {
-                if (id != selected) row.setBackground(normal);
+                row.setBackground(rowNormal);
             }
         });
         return row;
@@ -248,8 +269,7 @@ final class SpellbookDialog extends Dialog {
         }
         for (int i = 0; i < 8; i++) {
             int id = circle * 8 + i;
-            SpellState state = spellState(id, counts, stats[5]);
-            spells.add(spellRow(icons[i].frames[circle], id, state.background)).grow().spaceBottom(2).row();
+            spells.add(spellRow(icons[i].frames[circle], id)).grow().spaceBottom(2).row();
         }
         String reason = magic.blocked(selected, counts);
         cast.setDisabled(reason != null || targeting || ingredients);

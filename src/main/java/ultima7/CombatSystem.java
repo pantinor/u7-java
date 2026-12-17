@@ -199,13 +199,27 @@ final class CombatSystem {
         turn.clear();
     }
 
-    private boolean impact(ObjectEntry actor, ObjectEntry target, CombatResolver.Stats attack) {
+    void reportDamage(ObjectEntry source, ObjectEntry target, int damage) {
+        feedback.accept(new Impact(source, target, damage, "-" + damage));
+    }
+
+    void playSound(int id) {
+        if (id >= 0) sound.accept(id);
+    }
+
+    int damage(int strength, int points, int type, ObjectEntry target) {
+        return resolver.damage(strength, points, type,
+                target.npc == null ? null : world.combatStats(target), 0, -1).damage;
+    }
+
+    boolean impact(ObjectEntry actor, ObjectEntry target, CombatResolver.Stats attack) {
         CombatResolver.Stats defense = world.combatStats(target);
         CombatResolver.Result result = roll(actor, target, attack, defense);
         boolean conscious = world.health(target) > 0;
-        int damage = world.applyCombatDamage(actor, target, result.damage);
+        int damage = world.applyCombatDamage(actor.npc == null ? null : actor, target, result.damage);
         String powers = result.hit ? resolver.applyPowers(world, actor, target, attack, defense, damage) : "";
         if (result.hit) {
+            world.weaponHit(target, attack.usecode);
             sound.accept(damage > 0 || !powers.isEmpty() ? attack.hitSound : CombatSounds.BLOCK);
         }
         String text = !result.hit ? "Miss" : damage > 0 ? "-" + damage : powers.isEmpty() ? "Blocked" : powers;
@@ -234,12 +248,11 @@ final class CombatSystem {
             if (p.returning) continue;
             boolean hit = false, paused = false;
             if (p.shot.explosive) {
-                // BG blast approximation. Include allies and the shooter in the radius.
-                for (ObjectEntry victim : world.actors()) {
-                    if (world.canTakeCombatDamage(victim) && p.near(map, victim, 2)) {
-                        impact(p.actor, victim, p.attack);
-                        paused |= simulation.pauseAfterImpact(victim);
-                    }
+                paused = simulation.scriptedCombat.explode(p.actor, p.attack,
+                        Math.round(p.x), Math.round(p.y), p.ground);
+            } else if (p.target != null && p.target.npc == null && p.target.currentChunk != null) {
+                if (!p.blocked && p.near(map, p.target, 1)) {
+                    simulation.scriptedCombat.hitObject(p.actor, p.target, p.attack);
                 }
             } else if (world.canTakeCombatDamage(p.target)) {
                 if (!p.blocked && p.near(map, p.target, 2)) {

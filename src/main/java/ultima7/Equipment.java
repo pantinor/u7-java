@@ -123,6 +123,7 @@ final class Equipment {
                     int speed = (data.get(start + 10) & 255) >>> 5;
                     info.missileSpeed = (missile & 12) != 0 ? 4 : speed == 0 ? 3 : speed < 3 ? 2 : 1;
                     info.weaponPowers = data.get(start + 11) & 255;
+                    info.weaponUsecode = data.getShort(start + 13) & 0xffff;
                     info.noDamage = (info.weaponPowers & 128) != 0;
                 }
             }

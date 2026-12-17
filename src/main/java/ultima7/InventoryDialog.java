@@ -18,7 +18,6 @@ import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.Scaling;
-import com.badlogic.gdx.utils.TimeUtils;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
@@ -39,13 +38,11 @@ final class InventoryDialog extends Dialog {
 
     interface WorldActions {
 
-        boolean unlock(ObjectEntry item);
+        String activate(Inventory source, ObjectEntry item, ItemInteraction.Action action);
 
-        String useTorch(Inventory source, ObjectEntry item);
+        boolean targeting();
 
-        void chooseEater(ObjectEntry item);
-
-        void readSpellbook(ObjectEntry book);
+        void target(ObjectEntry item);
 
         String dropNear(Inventory source, ObjectEntry item);
 
@@ -54,11 +51,6 @@ final class InventoryDialog extends Dialog {
         void preview(ObjectEntry item, float stageX, float stageY);
 
         void cancelPreview();
-
-        void viewMap(ObjectEntry item);
-
-        default void read(ObjectEntry item) {
-        }
 
     }
     private final Runnable closed;
@@ -83,16 +75,14 @@ final class InventoryDialog extends Dialog {
     private final Table body, center;
     private final Label status;
     private final Label armor;
-    private final TextButton drop;
+    private final TextButton use, drop;
     private final Drawable selectionTint;
     private final Map<ObjectEntry, Table> rows = new IdentityHashMap<>();
     private final Set<ObjectEntry> collapsed = Collections.newSetFromMap(new IdentityHashMap<>());
     private final InventoryGump gump;
     private ObjectEntry selected, dragged;
     private boolean dismissed;
-    private Object lastClickSource;
-    private ObjectEntry lastClickItem;
-    private long lastClickTime;
+    private final ItemInteraction clicks = new ItemInteraction();
 
     InventoryDialog(GameData game, Skin skin, List<ObjectEntry> party, ItemNames names, WorldActions world,
             Runnable closed, ObjectEntry openContainer) throws IOException {
@@ -169,6 +159,7 @@ final class InventoryDialog extends Dialog {
         inspection.setScrollingDisabled(true, false);
         center.add(inspection).growX().minHeight(80).prefHeight(140).padTop(10);
         center.row();
+        use = button("Use (U)", "inventory-use", this::useSelected);
         drop = button("Drop (D)", "inventory-drop", this::dropSelected);
         Label hint = new Label("Drag over Drop to place on the map", skin);
         hint.setWrap(true);
@@ -184,14 +175,18 @@ final class InventoryDialog extends Dialog {
         getContentTable().add(status).growX().padTop(8);
         getContentTable().row();
         getContentTable().add(hint).growX().padTop(6);
-        getButtonTable().add(drop).width(120).height(36).padTop(10).padRight(12);
-        getButtonTable().add(button("Pool Gold (P)", "inventory-pool-gold", this::poolGold))
-                .width(160).height(36).padTop(10).padRight(12);
-        getButtonTable().add(button("Combine Items (C)", "inventory-combine-items", this::combineItems))
-                .width(208).height(36).padTop(10).padRight(12);
-        getButtonTable().add(button("Empty All Containers (E)", "inventory-empty", this::emptyContainers))
-                .width(278).height(36).padTop(10).padRight(12);
-        getButtonTable().add(button("Close", "inventory-close", this::dismiss)).width(120).height(36).padTop(10);
+        if (world.targeting()) {
+            hint.setText("Select an item to target it. Escape cancels.");
+            getButtonTable().add(button("Back to map (I)", "inventory-close", this::dismiss)).height(36).padTop(10);
+        } else {
+            getButtonTable().defaults().height(36).padTop(10).padRight(8);
+            getButtonTable().add(use).width(100);
+            getButtonTable().add(drop).width(108);
+            getButtonTable().add(button("Pool Gold (P)", "inventory-pool-gold", this::poolGold)).width(148);
+            getButtonTable().add(button("Combine Items (C)", "inventory-combine-items", this::combineItems)).width(194);
+            getButtonTable().add(button("Empty All Containers (E)", "inventory-empty", this::emptyContainers)).width(250);
+            getButtonTable().add(button("Close", "inventory-close", this::dismiss)).width(96).padRight(0);
+        }
         refresh();
     }
 
@@ -242,7 +237,7 @@ final class InventoryDialog extends Dialog {
     private void selectMember(ObjectEntry member) {
         inventory = new Inventory(inventory.records, member);
         selected = null;
-        lastClickSource = null;
+        clicks.reset();
         scroll.setScrollY(0);
         inspection.setScrollY(0);
         refresh();
@@ -261,7 +256,11 @@ final class InventoryDialog extends Dialog {
         if (dragged != null) {
             return false;
         }
+        if (world.targeting()) return true;
         switch (key) {
+            case Keys.U:
+                useSelected();
+                break;
             case Keys.P:
                 poolGold();
                 break;
@@ -443,7 +442,7 @@ final class InventoryDialog extends Dialog {
                         collapsed.add(item);
                     }
                     selected = item;
-                    lastClickSource = null;
+                    clicks.reset();
                     refresh();
                 } else {
                     selectItem(item, row, destination == containerItems);
@@ -453,7 +452,7 @@ final class InventoryDialog extends Dialog {
         DragListener drag = new DragListener() {
             @Override
             public void dragStart(InputEvent event, float x, float y, int pointer) {
-                lastClickSource = null;
+                clicks.reset();
                 selected = item;
                 dragged = item;
                 updateSelectionTint();
@@ -508,7 +507,7 @@ final class InventoryDialog extends Dialog {
             }
         };
         drag.setTapSquareSize(4);
-        row.addListener(drag);
+        if (!world.targeting()) row.addListener(drag);
         destination.add(row).growX().padBottom(5);
         destination.row();
         if (branch && !collapsed.contains(item)) {
@@ -604,63 +603,49 @@ final class InventoryDialog extends Dialog {
     }
 
     private void selectItem(ObjectEntry item, Object source, boolean fromContainer) {
-        long now = TimeUtils.nanoTime();
-        boolean doubleClick = lastClickItem == item && lastClickSource == source && now - lastClickTime <= 350_000_000L;
+        if (world.targeting()) {
+            world.target(item);
+            return;
+        }
         selected = item;
         status.setText("");
-        lastClickItem = item;
-        lastClickSource = source;
-        lastClickTime = now;
-        if (doubleClick) {
-            lastClickSource = null;
-            if (fromContainer) {
-                String error = inventory.store(item, inventory.holder);
-                status.setText(error == null ? "" : error);
-                refresh();
-                return;
-            }
-            if (item.spellbook != null) {
-                world.readSpellbook(item);
-                return;
-            }
-            if (UsecodeWorld.isFood(item)) {
-                world.chooseEater(item);
-                return;
-            }
-            if (Inventory.isTorch(item)) {
-                status.setText(world.useTorch(inventory, item));
-                refresh();
-                return;
-            }
-            if (item.shapeIndex == 178) {
-                updateSelectionTint();
-                showDetails();
-                world.viewMap(item);
-                return;
-            }
-            if (ReadingView.readable(item)) {
-                updateSelectionTint();
-                showDetails();
-                world.read(item);
-                return;
-            }
-            if (inventory.locked(item)) {
-                if (world.unlock(item)) {
-                    refresh();
-                } else {
-                    updateSelectionTint();
-                    showDetails();
-                    status.setText(item.shapeIndex == 522 ? "Chest is locked." : "That container is sealed.");
-                }
-                return;
-            }
-            List<Equipment.Slot> slots = Equipment.slots(item, inventory.record(item));
-            String error = inventory.readied(item) ? inventory.unready(item) : slots.isEmpty() ? "This item cannot be readied." : inventory.ready(item, slots.get(0));
-            status.setText(error == null ? "" : error);
-            refresh();
+        if (clicks.twice(item, source, 0, 0)) {
+            activate(item, fromContainer, false);
         } else {
             updateSelectionTint();
             showDetails();
+        }
+    }
+
+    private void useSelected() {
+        if (dragged == null && inventory.carried(selected) && !world.targeting()) {
+            clicks.reset();
+            activate(selected, false, true);
+        }
+    }
+
+    private void activate(ObjectEntry item, boolean fromContainer, boolean explicitUse) {
+        ItemInteraction.Action action = ItemInteraction.action(inventory, item, fromContainer, explicitUse);
+        String error = null;
+        switch (action) {
+            case TAKE:
+                error = inventory.store(item, inventory.holder);
+                break;
+            case CONTAINER:
+                if (!collapsed.remove(item)) collapsed.add(item);
+                break;
+            case EQUIP:
+                List<Equipment.Slot> slots = Equipment.slots(item, inventory.record(item));
+                error = inventory.readied(item) ? inventory.unready(item)
+                        : slots.isEmpty() ? "This item cannot be readied." : inventory.ready(item, slots.get(0));
+                break;
+            default:
+                error = world.activate(inventory, item, action);
+                break;
+        }
+        if (!dismissed) {
+            status.setText(error == null ? "" : error);
+            refresh();
         }
     }
 
@@ -668,6 +653,7 @@ final class InventoryDialog extends Dialog {
         details.clearChildren();
         details.top();
         details.defaults().growX().left();
+        use.setDisabled(!inventory.carried(selected));
         drop.setDisabled(!inventory.carried(selected));
         if (selected == null) {
             return;
@@ -723,8 +709,8 @@ final class InventoryDialog extends Dialog {
                 return;
             }
         }
-        lastClickSource = null;
-        if (selected != null) {
+        clicks.reset();
+        if (!world.targeting() && selected != null) {
             String error = inventory.ready(selected, slot);
             status.setText(error == null ? "" : error);
             refresh();

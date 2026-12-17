@@ -187,8 +187,18 @@ final class UsecodeScheduler {
                         playMusic(song);
                         break;
                     case 0x56:
+                        next(); // Speech track.
+                        break;
                     case 0x58:
-                        next(); // Sound effects.
+                        world.playSound(next());
+                        break;
+                    case 0x78: {
+                        int amount = next(), type = next();
+                        if (world.scriptedCombat() != null) world.scriptedCombat().damage(target, 0, amount, type, false);
+                        break;
+                    }
+                    case 0x7a:
+                        if (world.scriptedCombat() != null) world.scriptedCombat().release(target);
                         break;
                     case 0x5a:
                         int weather = next() & 255;
@@ -339,6 +349,10 @@ final class UsecodeScheduler {
         return caller.npc != null && caller.npc.usecode >= 0 ? caller.npc.usecode : caller.shapeIndex;
     }
 
+    boolean hasItemScript(ObjectEntry item) {
+        return item != null && item.npc == null && item.egg == null && code.hasFunction(functionFor(item));
+    }
+
     boolean hasSpell(int spell) {
         return code.hasFunction(SpellCatalog.BASE + spell);
     }
@@ -421,9 +435,13 @@ final class UsecodeScheduler {
         creatures.forget(creature);
         eggs.forget(creature);
         actors.removeIf(actor -> actor == creature);
-        events.removeIf(event -> event.caller == creature);
-        scripts.removeIf(script -> script.motion.actor == creature);
-        if (running != null && running.motion.actor == creature) {
+    }
+
+    void forgetObject(ObjectEntry object) {
+        if (world.scriptedCombat() != null) world.scriptedCombat().cancel(object);
+        events.removeIf(event -> event.caller == object);
+        scripts.removeIf(script -> script.motion.actor == object);
+        if (running != null && running.motion.actor == object) {
             running.cancelled = true;
         }
     }
@@ -432,6 +450,9 @@ final class UsecodeScheduler {
         // A torch's first fuel tick is protected against interruption by movement.
         // Explicitly extinguishing it must still cancel that tick.
         scripts.removeIf(s -> s.motion.actor == target && (!s.protectedScript || Inventory.isTorch(target)));
+        if (world.scriptedCombat() != null && scripts.stream().noneMatch(s -> s.motion.actor == target)) {
+            world.scriptedCombat().cancel(target);
+        }
         if (running != null && running.motion.actor == target && !running.protectedScript) {
             running.cancelled = true;
         }
@@ -495,7 +516,7 @@ final class UsecodeScheduler {
             nextProximity = now + 5;
             for (int n = 0; n < actors.size(); n++) {
                 ObjectEntry actor = actors.get(proximityIndex++ % actors.size());
-                if (actor != avatar && actor.currentChunk != null && distance(actor) <= 8
+                if (actor != avatar && !actor.hidden && actor.currentChunk != null && distance(actor) <= 8
                         && !world.cannotAct(actor, false) && !controls(actor) && code.hasFunction(functionFor(actor))) {
                     enqueue(actor, functionFor(actor), Usecode.NPC_PROXIMITY);
                     break;
@@ -505,7 +526,11 @@ final class UsecodeScheduler {
         for (int budget = MAX_EVENTS; budget > 0; budget--) {
             if (!events.isEmpty()) {
                 Event e = events.remove();
-                Usecode.Session session = code.start(e.function, e.caller, e.event, flags, world);
+                // Weapon callbacks receive the struck object without prompting the player again.
+                Usecode.World context = e.event == Usecode.WEAPON
+                        ? (id, args, caller) -> id == 0x33 ? ItemInteraction.target(e.caller) : world.intrinsic(id, args, caller)
+                        : world;
+                Usecode.Session session = code.start(e.function, e.caller, e.event, flags, context);
                 if (session.waiting() == Usecode.Wait.ERROR) {
                     output.accept(session.error());
                 } else if (session.waiting() != Usecode.Wait.DONE) {
