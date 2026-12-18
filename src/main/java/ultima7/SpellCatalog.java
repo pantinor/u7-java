@@ -33,8 +33,15 @@ final class SpellCatalog {
 
     static final int MASS_CURE = 20, HEAL = 25, GREAT_HEAL = 44, RESTORATION = 63, RESURRECT = 68;
 
+    static final int FIRE_BLAST = 18, PARALYZE = 28, POISON = 30, SLEEP = 31, LIGHTNING = 33, DEATH_BOLT = 57;
+    static final int COMBAT_RANGE = 9;
+
+    static boolean offensive(int id) {
+        return id == FIRE_BLAST || id == PARALYZE || id == POISON || id == SLEEP || id == LIGHTNING || id == DEATH_BOLT;
+    }
+
     static boolean targeted(int id) {
-        return id == 0 || id == 9 || id == HEAL || id == GREAT_HEAL || id == RESURRECT;
+        return offensive(id) || id == 0 || id == 9 || id == HEAL || id == GREAT_HEAL || id == RESURRECT;
     }
 
     static boolean supported(int id) {

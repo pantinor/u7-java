@@ -12,7 +12,7 @@ final class MonsterData {
     private static final int SIZE = 25;
     static final int FLY = 1, SWIM = 2, WALK = 4, ETHEREAL = 8, SEE_INVISIBLE = 128;
     final int strength, dexterity, intelligence, combat, alignment, movement;
-    final int armor, damage, vulnerable, immune, attackSound;
+    final int armor, damage, reach, vulnerable, immune, attackSound;
     final boolean cannotDie;
     final int traitScore, powerImmunity;
     private int equipment;
@@ -26,6 +26,7 @@ final class MonsterData {
         alignment = data[p + 5] & 3;
         armor = (data[p + 6] & 255) >> 4;
         cannotDie = (data[p + 6] & 2) != 0;
+        reach = data[p + 8] & 15;
         damage = (data[p + 8] & 255) >> 4;
         movement = data[p + 9] & 255;
 
@@ -39,7 +40,7 @@ final class MonsterData {
                 + ((traits & 4) != 0 ? 8 : 0) + ((traits & 1) != 0 ? 2 : 0)
                 + Integer.bitCount(movement & (FLY | SWIM))
                 + 2 * Integer.bitCount(movement & (ETHEREAL | 32 | SEE_INVISIBLE))
-                + ((movement & 64) != 0 ? 8 : 0) + Progression.reachBonus(data[p + 8] & 15);
+                + ((movement & 64) != 0 ? 8 : 0) + Progression.reachBonus(reach);
 
         vulnerable = data[p + 10] & 255;
         immune = data[p + 11] & 255;
@@ -51,6 +52,7 @@ final class MonsterData {
         strength = dexterity = intelligence = combat = 10;
         alignment = armor = damage = vulnerable = immune = 0;
         cannotDie = false;
+        reach = 1;
         movement = WALK;
         traitScore = powerImmunity = 0;
         attackSound = -1;
@@ -148,6 +150,10 @@ final class MonsterData {
             }
             records.get(shape).monster = new MonsterData(data, p);
         }
+    }
+
+    boolean swimOnly() {
+        return (movement & (SWIM | FLY | WALK | ETHEREAL)) == SWIM;
     }
 
     boolean stationary() {

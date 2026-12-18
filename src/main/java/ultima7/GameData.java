@@ -212,7 +212,9 @@ public final class GameData implements Disposable {
 
         boolean hasVisiblePixels() {
             for (int i = 0; i < pixels.capacity(); i++) {
-                if ((pixels.get(i) & 255) != Palette.TRANSPARENT_INDEX) return true;
+                if ((pixels.get(i) & 255) != Palette.TRANSPARENT_INDEX) {
+                    return true;
+                }
             }
             return false;
         }
@@ -583,6 +585,7 @@ public final class GameData implements Disposable {
     }
 
     public static class Palette {
+
         public static final int TRANSPARENT_INDEX = 255;
         public static final int DAY = 0;
         public static final int DAWN = 1;
@@ -648,7 +651,9 @@ public final class GameData implements Disposable {
     }
 
     public static class ObjectEntry {
+
         int objectId;
+        int bargeWidth, bargeHeight;
 
         public int tx;
         public int ty;

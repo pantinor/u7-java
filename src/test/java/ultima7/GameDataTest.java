@@ -602,7 +602,10 @@ public class GameDataTest {
         assertTrue(moved, "A wolf should roam near its encounter");
         ObjectEntry fighter = world.actor(-356);
         int xpBefore = world.actorProperties(fighter)[8];
-        assertEquals(world.applyCombatDamage(fighter, wolf, world.health(wolf)), world.actorProperties(wolf)[0]);
+        // Other nearby creatures may already have wounded the wolf during pursuit.
+        int remaining = world.health(wolf);
+        assertTrue(remaining > 0);
+        assertEquals(world.applyCombatDamage(fighter, wolf, remaining), remaining);
         int[] rewarded = world.actorProperties(fighter);
         assertTrue(rewarded[8] > xpBefore);
         assertTrue(world.asleep(wolf));
@@ -876,6 +879,16 @@ public class GameDataTest {
             unknown.getChildren().first().draw(batch, 1f);
             verify(batch).setPackedColor(anyFloat());
             click(dialog.findActor("spell-tab-0"));
+            dialog.validate();
+            click(dialog.findActor("circle-2"));
+            dialog.keyDown(com.badlogic.gdx.Input.Keys.NUM_3);
+            click(dialog.findActor("spell-combat"));
+            assertEquals(book.spellbook.combatSpell(), SpellCatalog.FIRE_BLAST);
+            assertNotNull(dialog.findActor("spell-auto-18"));
+            assertEquals(other.spellbook.bookmark, 3);
+            click(dialog.findActor("spell-combat"));
+            assertEquals(book.spellbook.combatSpell(), -1);
+            assertNull(dialog.findActor("spell-auto-18"));
             dialog.validate();
             click(dialog.findActor("circle-8"));
             dialog.validate();

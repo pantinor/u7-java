@@ -83,6 +83,7 @@ final class ItemInteraction {
         }
         ShapeRecord shape = inventory.record(item);
         if (carried && !explicitUse && item.shapeIndex != 641 && item.shapeIndex != 627 && item.shapeIndex != 340
+                && item.shapeIndex != 159 && item.shapeIndex != 662 && item.shapeIndex != 785
                 && (inventory.readied(item) || shape != null && (shape.readyType >= 0 || shape.damage >= 0 || shape.armor >= 0))) {
             return Action.EQUIP;
         }

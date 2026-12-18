@@ -112,8 +112,12 @@ public final class PlayerMovement {
         return mouseWalking || !held.isEmpty();
     }
 
+    Direction inputDirection() {
+        return mouseWalking ? pointerDirection : held.isEmpty() ? null : held.get(held.size() - 1);
+    }
+
     public boolean step() {
-        Direction direction = mouseWalking ? pointerDirection : held.isEmpty() ? null : held.get(held.size() - 1);
+        Direction direction = inputDirection();
         if (direction != null) {
             return tryMove(direction);
         }

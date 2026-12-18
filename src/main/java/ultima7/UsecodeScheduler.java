@@ -149,10 +149,14 @@ final class UsecodeScheduler {
                         return;
                     case 0x38:
                     case 0x39:
-                        motion.move(x(target), y(target), Math.max(0, Math.min(15, target.tz + (op == 0x38 ? -1 : 1))));
+                        int height = target.tz + (op == 0x38 ? -1 : 1);
+                        if (target.shapeIndex == Shapes.BARGE) {
+                            world.barges.move(target, 0, 0, Math.max(0, Math.min(10, height)), false);
+                        } else motion.move(x(target), y(target), Math.max(0, Math.min(15, height)));
                         break;
                     case 0x46:
-                        motion.frame(next());
+                        int frame = next();
+                        if (!casting || !world.onDeck(target)) motion.frame(frame);
                         break;
                     case 0x48:
                         if (target.egg != null) {
@@ -211,7 +215,8 @@ final class UsecodeScheduler {
                         enqueue(target, next(), target.egg == null ? Usecode.INTERNAL : Usecode.EGG_PROXIMITY);
                         break;
                     case 0x59:
-                        motion.frame(PlayerMovement.standingFrame(direction(next())));
+                        int facing = PlayerMovement.standingFrame(direction(next()));
+                        if (!casting || !world.onDeck(target)) motion.frame(facing);
                         break;
                     case 0x80:
                         enqueue(target, next(), next());
@@ -223,7 +228,7 @@ final class UsecodeScheduler {
                         if (op >= 0x30 && op <= 0x37) {
                             step(motion, op, 0);
                         } else if (op >= 0x61 && op <= 0x70) {
-                            motion.frame((target.frameIndex & 48) + op - 0x61);
+                            if (!casting || !world.onDeck(target)) motion.frame((target.frameIndex & 48) + op - 0x61);
                         } else {
                             throw new IllegalArgumentException(String.format("Unsupported script command %02X", op));
                         }
@@ -248,7 +253,7 @@ final class UsecodeScheduler {
         creatures = world.encounters(map);
         eggs = new EggActivation(map, this, creatures);
         partyTorch = new PartyTorch(world, this);
-        world.bindScripts(this);
+        world.bindScripts(this, map);
         // Black Gate starts with the Avatar hidden until the arrival sequence reveals them.
         if (avatar != null && flags.length > 0x3b && flags[0x3b] == 0) {
             world.setFlag(avatar, 16, true);
@@ -271,7 +276,12 @@ final class UsecodeScheduler {
         if (target.currentChunk == null || z < 0 || z > 15) {
             return;
         }
-        if (dir < 0) {
+        if (target.shapeIndex == Shapes.BARGE) {
+            // One scripted ferry step spans four tiles.
+            for (int i = 0; i < 4; i++) {
+                if (!world.barges.move(target, dir < 0 ? 0 : d.dx, dir < 0 ? 0 : d.dy, z, true)) break;
+            }
+        } else if (dir < 0) {
             motion.move(x(target), y(target), z);
         } else {
             motion.step(x(target) + d.dx, y(target) + d.dy, z);
@@ -363,8 +373,16 @@ final class UsecodeScheduler {
         return code.incantation(spell);
     }
 
-    String castSpell(int spell, ObjectEntry caster, ObjectEntry target) {
-        Usecode.Session session = code.start(SpellCatalog.BASE + spell, caster, flags, (id, args, caller) -> {
+    boolean spellSight(ObjectEntry caster, ObjectEntry target) {
+        return map.canSeeActor(caster, target, SpellCatalog.COMBAT_RANGE);
+    }
+
+    String castSpell(int spell, ObjectEntry caster, ObjectEntry target, boolean automatic) {
+        // Poison and Sleep only accept double-click. Death Bolt treats a non-Avatar
+        // weapon event as a hit on the caller, so companions also use double-click.
+        int event = automatic && caster == avatar && spell != SpellCatalog.POISON && spell != SpellCatalog.SLEEP
+                ? Usecode.WEAPON : Usecode.DOUBLE_CLICK;
+        Usecode.Session session = code.start(SpellCatalog.BASE + spell, caster, event, flags, (id, args, caller) -> {
             if (id == 0x33 && target != null) return List.of(target, x(target), y(target), target.tz);
             if (id == 1 && world.actor(args[0]) == caster) {
                 // The casting sequence ends in a gesture. Restore the standing pose
@@ -460,6 +478,40 @@ final class UsecodeScheduler {
         }
     }
 
+    boolean casting(ObjectEntry actor) {
+        for (Script script : scripts) {
+            if (script.motion.actor == actor && script.casting) return true;
+        }
+        return false;
+    }
+
+    boolean scheduled(ObjectEntry item) {
+        return scripts.stream().anyMatch(script -> script.motion.actor == item);
+    }
+
+    boolean inside() {
+        if (avatar == null || avatar.currentChunk == null) return false;
+        int roof = map.lowestBlockedLift(x(avatar), y(avatar), avatar.tz + 4);
+        return roof >= 0 && roof < 31;
+    }
+
+    boolean water(List<Object> pos) {
+        if (pos.size() < 2 || pos.size() > 4) return false;
+        int offset = pos.size() == 4 ? 1 : 0;
+        ObjectEntry item = offset == 1 ? world.actor(pos.get(0)) : null;
+        if (item != null) {
+            ShapeRecord shape = map.record(item.shapeIndex);
+            return shape != null && shape.isWater();
+        }
+        int tx = integer(pos.get(offset)), ty = integer(pos.get(offset + 1));
+        if (tx < 0 || ty < 0) return false;
+        var chunk = map.chunkAt(tx / 16, ty / 16);
+        if (chunk == null || chunk.shapes == null) return false;
+        var tile = chunk.shapes[ty % 16][tx % 16];
+        ShapeRecord shape = tile == null ? null : map.record(tile.shapeIndex);
+        return shape != null && shape.isWater();
+    }
+
     boolean controls(ObjectEntry actor) {
         for (Script script : scripts) {
             if (script.motion.actor == actor && (script.casting || !script.protectedScript)) {
@@ -483,17 +535,31 @@ final class UsecodeScheduler {
     }
 
     boolean teleportParty(int tx, int ty, int lift) {
-        if (arriving || avatar == null || world.isDead(avatar)) return false;
-        ActorMotion motion = new ActorMotion(map, avatar);
+        return !arriving && relocate(avatar, tx, ty, lift, true);
+    }
+
+    boolean relocate(ObjectEntry actor, int tx, int ty, int lift, boolean party) {
+        if (actor == null || actor.npc == null || world.isDead(actor) || lift < 0 || lift > 15
+                || tx < 0 || ty < 0 || map.chunkAt(tx / 16, ty / 16) == null) return false;
+        world.beforeRelocation(actor, tx, ty, lift);
+        ActorMotion motion = new ActorMotion(map, actor);
         if (!motion.move(tx, ty, lift)) return false;
+        if (actor != avatar) actor.hidden = false; // Reintroduce a living NPC after remove_npc.
         motion.stand();
-        arriving = true;
-        world.partyArrived();
-        onArrival.run();
+        if (actor == avatar) {
+            arriving = true;
+            if (party) world.partyArrived();
+            onArrival.run();
+        }
         return true;
     }
 
     private void checkEggs(int hour, boolean landing) {
+        // Exult activates eggs at the moving barge's anchor, including its lift.
+        if (!landing && world.barges.driving()) {
+            eggs.update(world.barges.vehicle(), true, hour, false);
+            return;
+        }
         eggs.update(avatar, true, hour, landing);
         for (int i = 0; i < actors.size() && (landing || !arriving); i++) {
             ObjectEntry actor = actors.get(i);
@@ -508,6 +574,7 @@ final class UsecodeScheduler {
         if (avatar == null || avatar.currentChunk == null) {
             return;
         }
+        world.barges.update();
         if (!arriving) checkEggs(hour, false);
         if (arriving) {
             // Exult checks destination eggs without recursively firing another teleport.

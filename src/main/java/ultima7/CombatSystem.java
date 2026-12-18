@@ -34,17 +34,19 @@ final class CombatSystem {
         final int[] poses;
         final int facing;
         final RangedAttack shot;
+        final boolean seated;
         int index;
         double elapsed;
 
-        Strike(ActorMotion motion, ObjectEntry target, CombatResolver.Stats stats) {
+        Strike(ActorMotion motion, ObjectEntry target, CombatResolver.Stats stats, boolean seated) {
             this.motion = motion;
             this.target = target;
             poses = POSES[stats.animation];
             shot = stats.shot;
-            motion.face(ActorMotion.x(target), ActorMotion.y(target));
+            this.seated = seated;
+            if (!seated) motion.face(ActorMotion.x(target), ActorMotion.y(target));
             facing = motion.actor.frameIndex & 48;
-            motion.combatPose(facing, poses[0]);
+            if (!seated) motion.combatPose(facing, poses[0]);
         }
     }
 
@@ -111,7 +113,7 @@ final class CombatSystem {
     }
 
     private void stop(ObjectEntry actor, CombatState state) {
-        if (state.strike != null && world.hasCombatant(actor) && world.health(actor) > 0
+        if (state.strike != null && !state.strike.seated && world.hasCombatant(actor) && world.health(actor) > 0
                 && !world.scripted(actor) && !world.asleep(actor)) {
             state.strike.motion.stand();
         }
@@ -128,7 +130,7 @@ final class CombatSystem {
             ObjectEntry actor = entry.getKey();
             if (!world.hasCombatant(actor)) {
                 entries.remove();
-            } else if (world.health(actor) > 0 && !world.cannotAct(actor, false)) {
+            } else if (world.health(actor) > 0 && !world.cannotAct(actor, false) && !world.casting(actor)) {
                 entry.getValue().advance(delta, world.dexterity(actor));
             }
         }
@@ -162,10 +164,22 @@ final class CombatSystem {
             }
             if (strike == null) {
                 if (!state.ready() || waitingForReturn(actor)) continue;
+                SpellCasting magic = world.combatBook(actor);
+                if (magic != null) {
+                    if (!magic.readyForCombat()) {
+                        magic.inventory.readyFallback(magic.book);
+                    } else if (magic.usefulAgainst(target)) {
+                        if (magic.offensiveTarget(target) != null) continue;
+                        String error = magic.autoCast(target);
+                        if (error == null) state.spend();
+                        else world.message(error);
+                        continue;
+                    }
+                }
                 CombatResolver.Stats stats = attackStats(map, actor, target);
                 if (!inReach(map, actor, target, stats)) continue;
                 state.spend();
-                state.strike = new Strike(new ActorMotion(map, actor), target, stats);
+                state.strike = new Strike(new ActorMotion(map, actor), target, stats, world.onDeck(actor));
                 if (stats.shot == null) simulation.caughtFleeing(state.strike);
                 sound.accept(stats.attackSound);
                 continue;
@@ -174,7 +188,7 @@ final class CombatSystem {
             while (strike.elapsed >= NpcSimulation.STEP_SECONDS && state.strike != null) {
                 strike.elapsed -= NpcSimulation.STEP_SECONDS;
                 if (++strike.index < strike.poses.length) {
-                    strike.motion.combatPose(strike.facing, strike.poses[strike.index]);
+                    if (!strike.seated) strike.motion.combatPose(strike.facing, strike.poses[strike.index]);
                     continue;
                 }
                 stop(actor, state);
@@ -276,6 +290,10 @@ final class CombatSystem {
     }
 
     boolean inReach(WorldCollision map, ObjectEntry actor, ObjectEntry target) {
+        SpellCasting magic = world.combatBook(actor);
+        if (magic != null && magic.usefulAgainst(target) && magic.readyForCombat()) {
+            return magic.offensiveTarget(target) == null;
+        }
         return inReach(map, actor, target, attackStats(map, actor, target));
     }
 

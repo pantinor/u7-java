@@ -35,7 +35,7 @@ import ultima7.GameData.Frame;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
 
-final class InventoryDialog extends Dialog {
+final class InventoryDialog extends Dialog implements UsecodeWorld.Gumps {
 
     interface WorldActions {
 
@@ -825,8 +825,29 @@ final class InventoryDialog extends Dialog {
     }
 
 
+    private String itemMessage;
+
+    @Override
+    public boolean open() {
+        return !dismissed;
+    }
+
+    @Override
+    public void close(ObjectEntry item) {
+        if (item == null || item == openContainer || item == folder || item == inventory.holder
+                || entireParty && party.contains(item)) dismiss();
+    }
+
+    @Override
+    public void say(ObjectEntry item, String text) {
+        itemMessage = text;
+        status.setText(text);
+    }
+
     private void result(String error) {
-        status.setText(error == null ? "" : error);
+        if (dismissed) return;
+        status.setText(error != null ? error : itemMessage != null ? itemMessage : "");
+        itemMessage = null;
         refresh();
     }
 

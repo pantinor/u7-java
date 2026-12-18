@@ -91,6 +91,25 @@ final class CombatAI {
         return seekers.contains(actor) || world.isParty(actor);
     }
 
+    // A seated defender cannot close the distance. Ignore enemies outside its actual weapon range.
+    ObjectEntry chooseFromDeck(ObjectEntry actor, ObjectEntry current, CombatSystem combat) {
+        if (world.cannotAct(actor, false) || world.health(actor) <= 0 || actor.hidden) return null;
+        if (world.casting(actor)) return valid(actor, current) ? current : null;
+        if (world.scripted(actor)) return null;
+        ObjectEntry best = null;
+        int score = Integer.MAX_VALUE;
+        for (ObjectEntry foe : nearby) {
+            if (foe == actor || !seekers.contains(foe) || !valid(actor, foe) || world.health(foe) > 0 && world.asleep(foe)
+                    || !combat.inReach(map, actor, foe)) continue;
+            int cost = distance(actor, foe) + (world.health(foe) <= 0 ? PURSUIT + 1 : 0);
+            if (cost < score || cost == score && foe == current) {
+                best = foe;
+                score = cost;
+            }
+        }
+        return best;
+    }
+
     ObjectEntry chooseAvatar(ObjectEntry current, ObjectEntry unreachable) {
         ObjectEntry best = null;
         int score = Integer.MAX_VALUE;

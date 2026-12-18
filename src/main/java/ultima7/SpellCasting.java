@@ -71,7 +71,45 @@ final class SpellCasting {
         return null;
     }
 
+    boolean readyForCombat() {
+        int spell = book.spellbook.combatSpell();
+        // Original BG spell scripts fizzle during a magic storm.
+        return spell >= 0 && world.weather.type() != 3 && blocked(spell, counts(inventory.holder)) == null;
+    }
+
+    boolean usefulAgainst(ObjectEntry target) {
+        long flags = world.objectFlags(target);
+        switch (book.spellbook.combatSpell()) {
+            case SpellCatalog.PARALYZE: return (flags & (1L << StatusEffects.PARALYSIS)) == 0;
+            case SpellCatalog.POISON: return (flags & (1L << StatusEffects.POISON)) == 0;
+            case SpellCatalog.SLEEP: return !world.asleep(target);
+            default: return true;
+        }
+    }
+
+    String offensiveTarget(ObjectEntry target) {
+        ObjectEntry caster = inventory.holder;
+        if (!world.spellEnemy(caster, target)) return "Choose a hostile opponent.";
+        if (CombatAI.distance(caster, target) > SpellCatalog.COMBAT_RANGE) return "Opponent is out of range.";
+        return scripts.spellSight(caster, target) ? null : "Line of sight is blocked.";
+    }
+
+    List<ObjectEntry> opponents() {
+        List<ObjectEntry> result = world.actors();
+        result.removeIf(actor -> offensiveTarget(actor) != null);
+        result.sort(java.util.Comparator.comparingInt(actor -> CombatAI.distance(inventory.holder, actor)));
+        return result;
+    }
+
     String cast(int spell, ObjectEntry target) {
+        return cast(spell, target, false);
+    }
+
+    String autoCast(ObjectEntry target) {
+        return cast(book.spellbook.combatSpell(), target, true);
+    }
+
+    private String cast(int spell, ObjectEntry target, boolean automatic) {
         ObjectEntry caster = inventory.holder;
         List<ObjectEntry> party = world.partyMembers();
         if (books(inventory, party).stream().noneMatch(item -> item == book)) {
@@ -81,7 +119,10 @@ final class SpellCasting {
         if (reason != null) {
             return reason;
         }
-        if (spell == SpellCatalog.RESURRECT) {
+        if (SpellCatalog.offensive(spell)) {
+            String invalid = offensiveTarget(target);
+            if (invalid != null) return invalid;
+        } else if (spell == SpellCatalog.RESURRECT) {
             if (world.deadPartyNear(caster).stream().noneMatch(actor -> actor == target)) {
                 return "Choose a nearby fallen companion.";
             }
@@ -90,7 +131,7 @@ final class SpellCasting {
             return "Choose a living party member.";
         }
 
-        String error = scripts.castSpell(spell, caster, spell == SpellCatalog.RESURRECT ? target.body : target);
+        String error = scripts.castSpell(spell, caster, spell == SpellCatalog.RESURRECT ? target.body : target, automatic);
         if (error != null) {
             return error;
         }

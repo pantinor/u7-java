@@ -25,6 +25,10 @@ final class Spellbook {
         return spell >= 0 && spell < 72 && (circles[spell / 8] & (1 << (spell % 8))) != 0;
     }
 
+    int combatSpell() {
+        return knows(bookmark) && SpellCatalog.offensive(bookmark) ? bookmark : -1;
+    }
+
     boolean learn(int spell) {
         if (spell < 0 || spell >= 72 || knows(spell)) {
             return false;

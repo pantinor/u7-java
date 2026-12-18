@@ -73,7 +73,8 @@ final class CombatResolver {
                 // Out of ammunition. Close for an unarmed attack.
                 attack = null;
             }
-            reach = shot != null ? shot.range : attack == null ? 1 : Math.max(1, attack.weaponRange);
+            int naturalReach = spawned && monster != null ? Math.max(1, monster.reach) : 1;
+            reach = shot != null ? shot.range : attack == null ? naturalReach : Math.max(1, attack.weaponRange);
             usecode = attack == null ? 0 : attack.weaponUsecode;
             Ammunition ammo = shot == null ? null : shot.ammo;
             int natural = spawned && monster != null ? monster.damage : 1;

@@ -524,6 +524,27 @@ final class Inventory {
         return item.inventorySlot == Equipment.Slot.HAND.id || item.inventorySlot == Equipment.Slot.OTHER_HAND.id;
     }
 
+    // Keep the book readied when a one-handed weapon and a spare hand allow it.
+    void readyFallback(ObjectEntry book) {
+        ObjectEntry weapon = null, offhand = null;
+        int score = -1;
+        for (ObjectEntry item : visible(holder)) {
+            ShapeRecord info = record(item);
+            if (item.owner == holder && item.inventorySlot == Equipment.Slot.OTHER_HAND.id) offhand = item;
+            if (info == null || info.damage < 0 || item.fixed || !Equipment.slots(item, info).contains(Equipment.Slot.HAND)) continue;
+            if (info.weaponUse == 3 && RangedAttack.select(this, holder, item, info, 0, 0, 1) == null) continue;
+            if (item.owner == holder && item.inventorySlot == Equipment.Slot.HAND.id) return;
+            int value = info.damage + info.weaponBonus;
+            if (value > score) {
+                score = value;
+                weapon = item;
+            }
+        }
+        if (weapon == null) return;
+        boolean keep = record(weapon).readyType != 18 && (offhand == null || offhand == weapon);
+        if (ready(weapon, Equipment.Slot.HAND) == null && keep) ready(book, Equipment.Slot.OTHER_HAND);
+    }
+
     String readyTorch(ObjectEntry item) {
         if (!carried(item) || insideLocked(item.owner)) return "That torch is inaccessible.";
         if (readied(item) && inHand(item)) return null;

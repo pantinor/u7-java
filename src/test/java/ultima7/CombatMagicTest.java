@@ -1,0 +1,174 @@
+package ultima7;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.testng.annotations.DataProvider;
+import org.testng.annotations.Test;
+import static org.testng.Assert.*;
+import ultima7.GameData.ObjectEntry;
+import ultima7.NpcSimulationTest.Fixture;
+
+public class CombatMagicTest {
+    private static final class Scene implements AutoCloseable {
+        final Fixture f = new Fixture(15, 8, NpcSimulation.WAIT, NpcSimulationTest.timetable(new int[0][]));
+        final List<String> messages = new ArrayList<>();
+        final Inventory inventory = f.world.inventoryFor(f.avatar);
+        final UsecodeScheduler scripts;
+        final SpellCasting magic;
+        final ObjectEntry book;
+        final CombatControls controls;
+
+        Scene(int spell, int mana) throws Exception {
+            f.data.shape(761, false, false, 1, 1, 1).tfa[1] = Shapes.spellbook;
+            f.data.shape(842, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+            for (int id : new int[]{72, 408, 424, 527, 540, 807, 856}) {
+                f.data.shape(id, false, false, 1, 1, 1).frames = f.data.records.get(100).frames;
+            }
+            f.data.records.get(761).weight = 20;
+            Equipment.load(GameDataLoader.STATIC_DIR, f.data.records);
+            byte[] flags = new byte[2048];
+            flags[0x3b] = 1;
+            scripts = new UsecodeScheduler(new Usecode(Path.of(TestGameData.directory(), "USECODE")),
+                    flags, f.world, f.data.collision, (a, s) -> fail(s.error()), messages::add);
+            controls = new CombatControls(f.world, f.sim, new PlayerMovement(f.data.collision, 4, f.avatar),
+                    f.data.collision, messages::add);
+            f.world.intrinsic(0x3d, new Object[]{f.npc, CombatAI.EVIL}, f.avatar);
+            stat(8, 12800);
+            stat(6, 30);
+            stat(5, mana);
+            stat(1, 20);
+            book = inventory.create(761, 0, 0);
+            assertTrue(inventory.transfer(book, f.avatar));
+            magic = new SpellCasting(inventory, f.world, scripts, book);
+            book.spellbook.learn(spell);
+            book.spellbook.bookmark = spell;
+            for (int i = 0; i < 8; i++) assertTrue(inventory.add(f.avatar, 2, 842, 0, i));
+        }
+
+        void stat(int id, int amount) {
+            f.world.intrinsic(0x21, new Object[]{f.avatar, id, amount}, f.avatar);
+        }
+
+        int mana() { return f.world.actorProperties(f.avatar)[5]; }
+
+        @Override public void close() { f.close(); }
+    }
+
+    @DataProvider public Object[][] missiles() {
+        return new Object[][]{{18, 856}, {28, 408}, {30, 424}, {31, 72}, {33, 807}, {57, 527}};
+    }
+
+    @Test(dataProvider = "missiles")
+    public void originalScriptFiresOneProjectile(int spell, int weapon) throws Exception {
+        try (Scene s = new Scene(spell, 15)) {
+            var f = s.f;
+            assertNull(f.world.combatBook(f.avatar));
+            assertEquals(s.magic.opponents(), List.of(f.npc));
+            assertNull(s.magic.cast(spell, f.npc));
+            assertNotNull(s.magic.cast(spell, f.npc));
+            for (int i = 1; i <= 20; i++) s.scripts.update(i * .12, 12);
+            assertEquals(f.sim.combat.projectiles.size(), 1, s.messages.toString());
+            var p = f.sim.combat.projectiles.get(0);
+            assertSame(p.target, f.npc);
+            assertEquals(p.shot.weapon.num, weapon);
+            assertEquals(s.mana(), 15 - spell / 8);
+            int[] counts = s.magic.counts(f.avatar);
+            for (int i = 0; i < 8; i++) {
+                assertEquals(counts[i], 2 - ((SpellCatalog.RECIPES[spell] >> i) & 1));
+            }
+        }
+    }
+
+    @Test(dataProvider = "missiles")
+    public void automaticCombatUsesOriginalSpell(int spell, int weapon) throws Exception {
+        try (Scene s = new Scene(spell, 15)) {
+            var f = s.f;
+            assertNull(s.inventory.ready(s.book, Equipment.Slot.OTHER_HAND));
+            s.controls.select(f.npc);
+            for (int i = 0; i < 60 && f.sim.combat.projectiles.isEmpty(); i++) f.sim.act(.05f);
+            assertEquals(f.sim.combat.projectiles.size(), 1, s.messages.toString());
+            assertEquals(f.sim.combat.projectiles.get(0).shot.weapon.num, weapon);
+            assertEquals(s.mana(), 15 - spell / 8);
+            assertFalse(f.sim.combat.ready(f.avatar));
+        }
+    }
+
+    @Test public void automaticAcquisitionRepeatsUntilReagentsRunOut() throws Exception {
+        try (Scene s = new Scene(18, 12)) {
+            var f = s.f;
+            s.stat(2, 20);
+            f.world.intrinsic(0x21, new Object[]{f.npc, 0, 40}, f.avatar);
+            f.world.intrinsic(0x21, new Object[]{f.npc, 3, 40}, f.avatar);
+            f.npc.npc.attackMode = 9; // Keep the target outside melee range after the last cast.
+            f.sim.setSchedule(f.npc, NpcSimulation.COMBAT);
+            assertNull(s.inventory.ready(s.book, Equipment.Slot.HAND));
+            f.run(5);
+            assertEquals(s.mana(), 8, s.messages.toString());
+            assertEquals(s.magic.counts(f.avatar)[0], 0);
+            assertFalse(s.magic.readyForCombat());
+            assertFalse(f.sim.combat.inReach(f.data.collision, f.avatar, f.npc));
+        }
+    }
+
+    @Test public void rejectsFriendlyDistantAndObstructedTargets() throws Exception {
+        try (Scene s = new Scene(18, 15)) {
+            var f = s.f;
+            assertNotNull(s.magic.cast(18, f.avatar));
+            f.world.setFlag(f.npc, 6, true);
+            assertNotNull(s.magic.cast(18, f.npc));
+            f.world.setFlag(f.npc, 6, false);
+            var motion = new ActorMotion(f.data.collision, f.npc);
+            motion.move(18, 8, 0);
+            assertNotNull(s.magic.cast(18, f.npc));
+            motion.move(17, 8, 0);
+            assertNull(s.magic.offensiveTarget(f.npc));
+            f.data.shape(101, true, false, 1, 1, 6);
+            f.data.object(101, 12, 8, 0);
+            assertNotNull(s.magic.cast(18, f.npc));
+            assertTrue(s.magic.opponents().isEmpty());
+            assertEquals(s.mana(), 15);
+            assertEquals(s.magic.counts(f.avatar)[0], 2);
+        }
+    }
+
+    @Test public void autoCastSpendsActionThenReadiesWeapon() throws Exception {
+        try (Scene s = new Scene(18, 2)) {
+            var f = s.f;
+            var sword = f.data.shape(123, false, false, 1, 1, 1);
+            sword.weight = 10;
+            sword.damage = 7;
+            sword.readyType = 3;
+            ObjectEntry blade = s.inventory.create(123, 0, 0);
+            assertTrue(s.inventory.transfer(blade, f.avatar));
+            assertNull(s.inventory.ready(s.book, Equipment.Slot.HAND));
+            s.controls.select(f.npc);
+            assertFalse(s.controls.stepAvatar());
+            f.run(.2);
+            assertEquals(s.mana(), 2);
+            f.run(.3);
+            assertEquals(s.mana(), 0, s.messages.toString());
+            assertTrue(s.scripts.controls(f.avatar));
+            assertFalse(f.sim.combat.ready(f.avatar));
+            f.run(1.5);
+            assertEquals(blade.inventorySlot, Equipment.Slot.HAND.id);
+            assertEquals(s.book.inventorySlot, Equipment.Slot.OTHER_HAND.id);
+            assertEquals(s.magic.counts(f.avatar)[0], 1);
+            assertEquals(s.mana(), 0);
+        }
+    }
+
+    @Test public void queuedSpellRechecksTargetOnResume() throws Exception {
+        try (Scene s = new Scene(33, 8)) {
+            s.controls.togglePause();
+            s.controls.queueSpell(s.magic, 33, s.f.npc);
+            s.f.run(1);
+            assertEquals(s.mana(), 8);
+            new ActorMotion(s.f.data.collision, s.f.npc).move(21, 8, 0);
+            s.controls.togglePause();
+            s.f.run(.1);
+            assertEquals(s.mana(), 8);
+            assertFalse(s.messages.isEmpty());
+        }
+    }
+}

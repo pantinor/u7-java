@@ -38,7 +38,7 @@ final class SpellbookDialog extends Dialog {
     private final ShapeRecord[] icons = new ShapeRecord[8];
     private final Table circles = new Table(), spells = new Table(), details = new Table();
     private final Label status;
-    private final TextButton cast, supplies;
+    private final TextButton cast, supplies, combatSpell;
     private int selected;
     private boolean ingredients, targeting, dismissed;
     private ObjectEntry supplyOwner;
@@ -104,12 +104,18 @@ final class SpellbookDialog extends Dialog {
             targeting = false;
             refresh();
         });
-        for (TextButton action : new TextButton[]{cast, supplies, button("Close", "spell-close", this::dismiss)}) {
+        combatSpell = button("Set Combat Spell", "spell-combat", () -> {
+            Spellbook book = magic.book.spellbook;
+            book.bookmark = book.combatSpell() == selected ? -1 : selected;
+            refresh();
+        });
+        for (TextButton action : new TextButton[]{cast, combatSpell, supplies, button("Close", "spell-close", this::dismiss)}) {
             getButtonTable().add(action).width(200).height(40).pad(4);
         }
     }
 
     private static int initialSpell(Spellbook book) {
+        if (book.combatSpell() >= 0) return book.combatSpell();
         for (int id = 0; id < 72; id++) {
             if (book.knows(id) && SpellCatalog.supported(id)) return id;
         }
@@ -197,6 +203,12 @@ final class SpellbookDialog extends Dialog {
         if (!magic.book.spellbook.knows(id)) image.setColor(UNKNOWN_ICON);
         image.setTouchable(Touchable.disabled);
         row.add(image).size(icon.getRegionWidth() * 2, icon.getRegionHeight() * 2);
+        if (magic.book.spellbook.combatSpell() == id) {
+            Label mark = new Label("Auto", skin);
+            mark.setColor(GOLD);
+            mark.setName("spell-auto-" + id);
+            row.add(mark).padLeft(8);
+        }
         row.setBackground(rowNormal);
         row.addListener(new ClickListener() {
             @Override
@@ -273,9 +285,25 @@ final class SpellbookDialog extends Dialog {
         }
         String reason = magic.blocked(selected, counts);
         cast.setDisabled(reason != null || targeting || ingredients);
+        int chosen = book.combatSpell();
+        combatSpell.setText(chosen == selected ? "Clear Combat Spell" : "Set Combat Spell");
+        combatSpell.setDisabled(targeting || ingredients || !SpellCatalog.offensive(selected)
+                || !book.knows(selected) || !magic.scripts.hasSpell(selected));
         supplies.setText(ingredients ? "Back to spell" : "Reagents");
         status.setText(reason == null ? "Ready to cast.  Use arrows to browse and 1–8 to select." : reason);
-        if (targeting) {
+        if (chosen >= 0 && !ingredients) {
+            ObjectEntry owner = Inventory.outermost(magic.book);
+            SpellCasting activeBook = magic.world.combatBook(owner);
+            boolean equipped = activeBook != null && activeBook.book == magic.book;
+            String hint = equipped ? (activeBook.readyForCombat() ? "Auto-cast ready" : "Auto-cast unavailable")
+                    : activeBook == null && owner != magic.inventory.holder ? "Companions can auto-cast with a readied book while sailing"
+                    : activeBook == null ? "Equip this book in either of the Avatar's hands to auto-cast"
+                    : "The book in the weapon hand takes priority";
+            status.setText("Combat spell   " + SpellCatalog.NAMES[chosen] + "     •     " + hint);
+        }
+        if (targeting && SpellCatalog.offensive(selected)) {
+            showOpponents();
+        } else if (targeting) {
             details.add(heading("Choose a target")).padBottom(8).row();
             boolean revive = selected == SpellCatalog.RESURRECT;
             List<ObjectEntry> targets = revive ? magic.world.deadPartyNear(magic.inventory.holder) : magic.world.partyMembers();
@@ -294,6 +322,26 @@ final class SpellbookDialog extends Dialog {
             showSpell(counts, stats, reason);
         }
         invalidateHierarchy();
+    }
+
+    private void showOpponents() {
+        details.add(heading("Choose an opponent")).padBottom(8).row();
+        ObjectEntry caster = magic.inventory.holder;
+        Table rows = new Table().top();
+        for (ObjectEntry foe : magic.opponents()) {
+            int dx = ActorMotion.x(foe) - ActorMotion.x(caster), dy = ActorMotion.y(foe) - ActorMotion.y(caster);
+            String direction = (dy < 0 ? "N" : dy > 0 ? "S" : "") + (dx < 0 ? "W" : dx > 0 ? "E" : "");
+            int distance = CombatAI.distance(caster, foe);
+            String label = UsecodeWorld.name(foe) + "    " + distance + (distance == 1 ? " tile " : " tiles ") + direction
+                    + "    HP " + magic.world.health(foe);
+            rows.add(button(label, "spell-target-" + foe.npc.id, () -> commit(foe))).growX().height(36).padBottom(4).row();
+        }
+        if (rows.getChildren().size == 0) rows.add(new Label("No visible opponents in range.", skin));
+        ScrollPane scroll = new ScrollPane(rows, skin);
+        scroll.setScrollingDisabled(true, false);
+        details.add(scroll).grow().row();
+        details.add(button("Cancel", "spell-cancel", () -> select(selected))).height(36).row();
+        status.setText("Range   " + SpellCatalog.COMBAT_RANGE + " tiles.   Esc cancels without spending mana or reagents.");
     }
 
     private void showSpell(int[] counts, int[] stats, String reason) {

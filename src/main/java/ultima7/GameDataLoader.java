@@ -234,7 +234,9 @@ final class GameDataLoader {
         List<byte[]> chunks = readFlex(archive);
         for (int i = 0; i < Math.min(chunks.size(), CHUNKS_PER_REGION * CHUNKS_PER_REGION); i++) {
             byte[] data = chunks.get(i);
-            if (data == null) continue;
+            if (data == null) {
+                continue;
+            }
             Chunk chunk = region.chunks[i / CHUNKS_PER_REGION][i % CHUNKS_PER_REGION];
             // Each IFIX entry packs local tile, lift, shape and frame into four bytes.
             for (int p = 0; p + 3 < data.length; p += 4) {
@@ -337,6 +339,10 @@ final class GameDataLoader {
                 e.quality = data1 & 0xff;
                 e.tz = (bb.get() >> 4) & 0xf;
                 int data2 = read2(bb);
+                if (rec.getShapeClass() == Shapes.barge) {
+                    e.bargeWidth = type & 255;
+                    e.bargeHeight = type >>> 8;
+                }
                 if (rec.getShapeClass() == Shapes.hatchable) {
                     e.egg = new EggData(type, probability, data1, data2);
                 }

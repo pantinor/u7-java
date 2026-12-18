@@ -49,9 +49,10 @@ final class SaveGame {
 
     static final class World {
 
-        int nextId, count, initialMinutes, lastCreated;
+        int nextId, count, initialMinutes, lastCreated, sailor;
         double seconds;
         int lightUntil, weather, weatherUntil, weatherX = -1, weatherY = -1;
+        ArrayList<int[]> barges = new ArrayList<>();
         ArrayList<Activity> activities = new ArrayList<>();
         ArrayList<ActorState> actors = new ArrayList<>();
         ArrayList<long[]> timers = new ArrayList<>();
@@ -205,6 +206,9 @@ final class SaveGame {
         out.writeInt(o.shapeIndex);
         out.writeInt(o.npc == null ? o.frameIndex : state.persistentFrame(o));
         out.writeInt(o.quality);
+        if (o.shapeIndex == Shapes.BARGE && o.bargeWidth > 0 && o.bargeHeight > 0) {
+            world.barges.add(new int[]{o.objectId, o.bargeWidth, o.bargeHeight});
+        }
         out.writeInt(o.inventorySlot);
         if (o.shapeIndex == Spellbook.SHAPE) {
             Spellbook book = o.spellbook == null ? new Spellbook() : o.spellbook;
@@ -310,6 +314,14 @@ final class SaveGame {
             index[id] = o;
         }
 
+        for (int[] dims : world.barges) {
+            require(dims.length == 3 && dims[1] > 0 && dims[1] <= 255 && dims[2] > 0 && dims[2] <= 255,
+                    "Invalid barge dimensions");
+            ObjectEntry barge = object(dims[0]);
+            require(barge != null && barge.shapeIndex == Shapes.BARGE, "Invalid barge marker");
+            barge.bargeWidth = dims[1];
+            barge.bargeHeight = dims[2];
+        }
         for (ActorState state : world.actors) {
             if (state.body != 0) {
                 ObjectEntry deceased = object(state.object);

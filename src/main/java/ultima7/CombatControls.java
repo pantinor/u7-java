@@ -8,6 +8,7 @@ import static ultima7.ActorMotion.x;
 import static ultima7.ActorMotion.y;
 
 final class CombatControls {
+
     private static final int RETREAT_DISTANCE = 6;
 
     static final class Order {
@@ -86,7 +87,9 @@ final class CombatControls {
 
     void encounter(boolean danger, ObjectEntry foe) {
         active = danger || foe != null || orders.values().stream().anyMatch(o -> o.target != null && o.magic == null);
-        if (!active && orders.get(member) == null) member = avatar;
+        if (!active && orders.get(member) == null) {
+            member = avatar;
+        }
         if (automatic != foe) {
             automatic = foe;
             if (order(avatar) == null) {
@@ -97,8 +100,16 @@ final class CombatControls {
     }
 
     ObjectEntry autoTarget(CombatAI ai) {
+        if (world.barges != null && world.barges.driving()) {
+            Order order = order(avatar);
+            if (!world.onDeck(avatar) || order != null && order.target != null) return null;
+            return ai.chooseFromDeck(avatar, automatic, simulation.combat);
+        }
         if (retreat || movement.hasInput() || order(avatar) != null || world.cannotAct(avatar, false)
-                || world.scripted(avatar) || avatar.hidden) return null;
+                || avatar.hidden) {
+            return null;
+        }
+        if (world.scripted(avatar)) return world.casting(avatar) && enemy(avatar, automatic) ? automatic : null;
         return ai.chooseAvatar(automatic, simulation.elapsedSeconds() < retryAt ? unreachable : null);
     }
 
@@ -145,7 +156,8 @@ final class CombatControls {
 
     void move(int x, int y) {
         target = null;
-        put(member, new Order(null, x, y, member.tz, null, -1));
+        ObjectEntry mover = world.barges != null && world.barges.driving() ? avatar : member;
+        put(mover, new Order(null, x, y, mover.tz, null, -1));
     }
 
     void queueSpell(SpellCasting magic, int id, ObjectEntry recipient) {
@@ -160,11 +172,13 @@ final class CombatControls {
             return;
         }
         if (actor == avatar) {
-            automatic = null;
-            retreat = active && order.magic == null && order.target == null
+            if (order.target != null || !world.onDeck(actor)) automatic = null;
+            retreat = active && !world.onDeck(actor) && order.magic == null && order.target == null
                     && Math.max(Math.abs(order.x - x(avatar)), Math.abs(order.y - y(avatar))) >= RETREAT_DISTANCE;
             disengage = retreat;
-            if (retreat) orders.clear();
+            if (retreat) {
+                orders.clear();
+            }
             movement.clearInput();
             path = null;
             retries = 0;
@@ -199,8 +213,12 @@ final class CombatControls {
     }
 
     void dropOrdersFor(ObjectEntry actor) {
-        if (actor == automatic || actor == avatar) automatic = null;
-        if (actor == avatar) retreat = disengage = false;
+        if (actor == automatic || actor == avatar) {
+            automatic = null;
+        }
+        if (actor == avatar) {
+            retreat = disengage = false;
+        }
         orders.entrySet().removeIf(e -> e.getKey() == actor || e.getValue().target == actor && e.getValue().magic == null);
         if (target == actor || member == actor) {
             target = null;
@@ -233,7 +251,9 @@ final class CombatControls {
             return !world.hasCombatant(actor) || !ally(actor) || world.health(actor) <= 0
                     || order.magic == null && order.target != null && !enemy(actor, order.target);
         });
-        if (automatic != null && (!enemy(avatar, automatic) || movement.hasInput())) automatic = null;
+        if (automatic != null && (!enemy(avatar, automatic) || movement.hasInput() && !world.onDeck(avatar))) {
+            automatic = null;
+        }
         Order current = order(avatar);
         if (current != null && current.magic != null) {
             cancel(avatar);
@@ -246,16 +266,51 @@ final class CombatControls {
 
     ObjectEntry engagedOpponent() {
         Order current = order(avatar);
-        return current == null ? automatic : current.magic == null ? current.target : null;
+        return current == null || current.target == null ? automatic : current.magic == null ? current.target : null;
+    }
+
+    private boolean steer(Order order) {
+        Direction direction = movement.inputDirection();
+        ObjectEntry b = world.barges.vehicle();
+        if (world.scripted(b)) {
+            return false;
+        }
+        if (order != null && order.target != null) return false;
+        if (direction == null && order != null) {
+            // Like Exult, aim the centre of the hull at the destination.
+            int dx = order.x - (x(b) - b.bargeWidth / 2), dy = order.y - (y(b) - b.bargeHeight / 2);
+            if (order.magic != null || dx == 0 && dy == 0) {
+                orders.remove(avatar);
+                return false;
+            }
+            direction = ActorMotion.direction(dx, dy);
+        }
+        if (direction == null) {
+            return false;
+        }
+        if (!world.barges.steer(direction)) {
+            if (order != null) {
+                orders.remove(avatar);
+                message.accept("The way is blocked.");
+            }
+            return false;
+        }
+        movement.syncFromScript();
+        return true;
     }
 
     // Run at the existing player movement cadence, with bounded path searches.
     boolean stepAvatar() {
-        if (paused() || world.cannotAct(avatar, false) || simulation.combat.attacking(avatar)) {
+        if (paused() || world.cannotAct(avatar, false) || simulation.combat.attacking(avatar) && !world.onDeck(avatar)) {
             return false;
         }
         Order o = order(avatar);
-        if (o == null && automatic != null) o = new Order(automatic, 0, 0, 0, null, -1);
+        if (world.barges != null && world.barges.driving()) {
+            return steer(o);
+        }
+        if (o == null && automatic != null) {
+            o = new Order(automatic, 0, 0, 0, null, -1);
+        }
         if (o == null) {
             return movement.step();
         }

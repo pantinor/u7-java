@@ -79,6 +79,12 @@ final class NpcPathfinder {
                 && (dx == -1 || dx == width || dy == -1 || dy == depth);
     }
 
+    private boolean canAttack(Node n) {
+        if (tolerance <= 1) return adjacent(world, motion.actor, opponent, n.x, n.y, n.z);
+        return Math.abs(n.z - opponent.tz) <= 1
+                && world.canSeeActorFrom(motion.actor, opponent, tolerance, n.x, n.y, n.z);
+    }
+
     int advance(int budget) {
         int used = 0;
         while (!done && used < budget) {
@@ -93,7 +99,7 @@ final class NpcPathfinder {
             }
             expanded++;
             if (bed != null ? besideBed(world, bed, n.x, n.y, n.z)
-                    : opponent != null ? adjacent(world, motion.actor, opponent, n.x, n.y, n.z)
+                    : opponent != null ? canAttack(n)
                             : Math.max(Math.abs(n.x - gx), Math.abs(n.y - gy)) <= tolerance && Math.abs(n.z - gz) <= 1) {
                 path = new ArrayList<>();
                 for (Node step = n; step.previous != null; step = step.previous) {

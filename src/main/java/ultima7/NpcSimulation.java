@@ -82,7 +82,10 @@ final class NpcSimulation extends Action {
     int lastEvents, lastPathNodes;
 
     private State rest;
-    private int callback, callbackEvent;
+    static final int SIT = 16;
+    private static final int[] SEAT_DX = {0, 1, 0, -1}, SEAT_DY = {-1, 0, 1, 0};
+    private int callback, callbackEvent, failureFunction, failureEvent;
+    private ObjectEntry failureTarget, seatedAt;
     private float darkness;
     private boolean fadingOut;
     private final Map<ObjectEntry, Double> wakeTimes = new IdentityHashMap<>();
@@ -193,8 +196,8 @@ final class NpcSimulation extends Action {
             finishRest();
             return;
         }
-        ObjectEntry bed = s.furniture;
-        if (bed.currentChunk == null || usecode.cannotAct(avatar, false)) {
+        ObjectEntry target = s.furniture;
+        if (target.currentChunk == null || usecode.cannotAct(avatar, false)) {
             finishRest();
             return;
         }
@@ -211,35 +214,46 @@ final class NpcSimulation extends Action {
                 s.due = seconds + STEP_SECONDS;
                 return;
             }
-        } else if (path != null && world.canReach(avatar, bed)) {
-            if (callback != 0) {
+        } else if (path != null && (callback != 0 || world.canReach(avatar, target))) {
+            if (s.type == SIT) {
                 finishRest();
-                usecode.queue(bed, callback, callbackEvent);
+                if (ActorMotion.x(avatar) == seatX(target) && ActorMotion.y(avatar) == seatY(target)
+                        && avatar.tz == target.tz && !occupiedFurniture(target, s, false)) {
+                    if (s.motion.frame(seatFrame(target))) seatedAt = target;
+                }
+                if (seatedAt == null) leaveSeat();
                 return;
             }
-            if (!occupiedFurniture(bed, s, true) && lieDown(s)) {
+            if (callback != 0) {
+                finishRest();
+                usecode.queue(target, callback, callbackEvent);
+                return;
+            }
+            if (!occupiedFurniture(target, s, true) && lieDown(s)) {
                 s.due = seconds + 8;
-                usecode.queue(bed, 0x622, Usecode.DOUBLE_CLICK);
+                usecode.queue(target, 0x622, Usecode.DOUBLE_CLICK);
                 return;
             }
         }
         finishRest();
-        usecode.message("I cannot reach that spot.");
+        if (s.type == SIT) leaveSeat();
+        if (failureTarget != null) usecode.queue(failureTarget, failureFunction, failureEvent);
+        else usecode.message("I cannot reach that spot.");
     }
 
-    boolean approachBed(ObjectEntry bed, int x, int y, int z, int function, int event) {
-        if (rest != null || bed == null || bed.currentChunk == null || usecode.cannotAct(avatar, false)) {
+    boolean approachObject(ObjectEntry target, int x, int y, int z, int function, int event) {
+        if (rest != null || target == null || target.currentChunk == null || usecode.cannotAct(avatar, false)) {
             return false;
         }
         State s = new State(world, avatar);
         if (function == 0) {
-            bed = bedTop(bed);
+            target = bedTop(target);
         }
-        if (furnitureUsers.containsKey(bed) || function == 0 && occupiedFurniture(bed, s, true)) {
+        if (furnitureUsers.containsKey(target) || function == 0 && occupiedFurniture(target, s, true)) {
             usecode.message("That bed is occupied.");
             return false;
         }
-        s.search = function == 0 ? new NpcPathfinder(world, s.motion, bed)
+        s.search = function == 0 ? new NpcPathfinder(world, s.motion, target)
                 : new NpcPathfinder(world, s.motion, x, y, z, 0);
         if (function != 0) {
             if (s.motion.footprintLift(x, y, z, avatar.frameIndex & 48, null) != z) {
@@ -253,13 +267,100 @@ final class NpcSimulation extends Action {
                 return false;
             }
         }
-        s.type = SLEEP;
-        s.furniture = bed;
-        furnitureUsers.put(bed, s);
+        s.type = function == 0 ? SLEEP : FOLLOW;
+        s.furniture = target;
+        furnitureUsers.put(target, s);
+        failureTarget = null;
         callback = function;
         callbackEvent = event;
         rest = s;
         return true;
+    }
+
+    void pathFailure(int function, ObjectEntry target, int event) {
+        if (rest != null && callback != 0) {
+            failureTarget = target;
+            failureFunction = function;
+            failureEvent = event;
+        }
+    }
+
+    private static int seatX(ObjectEntry chair) {
+        return ActorMotion.x(chair) + SEAT_DX[chair.frameIndex & 3];
+    }
+
+    private static int seatY(ObjectEntry chair) {
+        return ActorMotion.y(chair) + SEAT_DY[chair.frameIndex & 3];
+    }
+
+    private static int seatFrame(ObjectEntry chair) {
+        int dir = chair.frameIndex & 3;
+        return PlayerMovement.standingFrame(ActorMotion.direction(SEAT_DX[dir], SEAT_DY[dir])) + 10;
+    }
+
+    void sitDown(ObjectEntry actor, ObjectEntry chair) {
+        if (actor == null || actor.npc == null || actor.currentChunk == null || chair == null
+                || chair.currentChunk == null || usecode.cannotAct(actor, false)) return;
+        State s = actor == avatar ? new State(world, avatar) : byActor.get(actor);
+        // A passenger may still be standing on the script's assigned seat while
+        // the party boards. Reserve a free seat on this vessel instead.
+        if (s != null && usecode.barges != null && (actor == avatar || usecode.isParty(actor))
+                && (furnitureUsers.containsKey(chair) || occupiedFurniture(chair, s, false))) {
+            ObjectEntry ship = usecode.barges.under(chair);
+            if (ship != null && ship == usecode.barges.under(actor)) {
+                for (ObjectEntry other : nearby(ActorMotion.x(ship), ActorMotion.y(ship), Math.max(ship.bargeWidth, ship.bargeHeight))) {
+                    if (other.shapeIndex == 292 && usecode.barges.under(other) == ship
+                            && !furnitureUsers.containsKey(other) && !occupiedFurniture(other, s, false)) {
+                        chair = other;
+                        break;
+                    }
+                }
+            }
+        }
+        if (s == null || furnitureUsers.containsKey(chair) || occupiedFurniture(chair, s, false)) {
+            if (actor == avatar) usecode.message("That chair is occupied.");
+            return;
+        }
+        if (actor == avatar) {
+            if (rest != null) return;
+            if (controls != null) controls.cancel(actor);
+            s.type = SIT;
+            s.search = new NpcPathfinder(world, s.motion, seatX(chair), seatY(chair), chair.tz, 0);
+            rest = s;
+            callback = 0;
+            failureTarget = null;
+        } else {
+            setSchedule(actor, SIT);
+        }
+        if (actor == avatar && usecode.barges != null) usecode.barges.board(chair);
+        s.furniture = chair;
+        furnitureUsers.put(chair, s);
+    }
+
+    private void leaveSeat() {
+        seatedAt = null;
+        for (State follower : partyFollowers) {
+            if (follower.type == SIT) setSchedule(follower.actor, FOLLOW);
+        }
+    }
+
+    void beforeRelocation(ObjectEntry actor, int x, int y, int lift) {
+        combat.interrupt(actor);
+        if (controls != null) controls.cancel(actor);
+        if (actor == avatar) {
+            finishRest();
+            if (seatedAt != null) leaveSeat();
+        } else {
+            State s = byActor.get(actor);
+            if (s != null) {
+                int type = s.type;
+                if (type == SIT) type = usecode.isParty(actor) ? FOLLOW : WAIT;
+                setSchedule(actor, type);
+                s.ax = x;
+                s.ay = y;
+                s.az = lift;
+            }
+        }
     }
 
     private void finishRest() {
@@ -298,6 +399,17 @@ final class NpcSimulation extends Action {
             s.daily = schedules.at(actor.npc.id, previousPeriod);
             if (!usecode.isParty(actor) && s.type != WAIT && s.type != COMBAT && s.daily != null) {
                 applyDaily(s);
+            }
+        }
+        // Saved games already store the Avatar's pose and the chair's world position.
+        if (avatar != null && avatar.currentChunk != null && (avatar.frameIndex & 15) == 10) {
+            int x = ActorMotion.x(avatar), y = ActorMotion.y(avatar);
+            for (ObjectEntry chair : nearby(x, y, 1)) {
+                if ((chair.shapeIndex == 292 || chair.shapeIndex == 873) && chair.tz == avatar.tz
+                        && seatX(chair) == x && seatY(chair) == y && avatar.frameIndex == seatFrame(chair)) {
+                    seatedAt = chair;
+                    break;
+                }
             }
         }
         usecode.bindSimulation(this);
@@ -503,6 +615,7 @@ final class NpcSimulation extends Action {
 
     int scheduleType(ObjectEntry actor) {
         if (actor == avatar) {
+            if (seatedAt != null || rest != null && rest.type == SIT) return SIT;
             return rest != null && rest.lying ? SLEEP : FOLLOW;
         }
         State s = byActor.get(actor);
@@ -538,6 +651,11 @@ final class NpcSimulation extends Action {
         if (gameMinutes() / 60 != oldHour) {
             usecode.recoverHourly();
             usecode.useFood();
+        }
+        if (seatedAt != null && (seatedAt.currentChunk == null || avatar.frameIndex != seatFrame(seatedAt)
+                || ActorMotion.x(avatar) != seatX(seatedAt) || ActorMotion.y(avatar) != seatY(seatedAt))) {
+            if ((avatar.frameIndex & 15) == 10) new ActorMotion(world, avatar).stand();
+            leaveSeat();
         }
         updateSleep(Math.min(delta, .25f));
         int period = gameMinutes() / 180;
@@ -770,6 +888,10 @@ final class NpcSimulation extends Action {
             enqueue(s, 1);
             return;
         }
+        if (s.type == SIT && usecode.onDeck(s.actor)) {
+            enqueue(s, STEP_SECONDS);
+            return;
+        }
         if (s.opponent != null) {
             updateEncounter(s);
             return;
@@ -853,7 +975,7 @@ final class NpcSimulation extends Action {
                     enqueue(s, 5);
                     return;
                 }
-            case 16:
+            case SIT:
             case 26:
             case 30:
                 furniture(s);
@@ -908,6 +1030,14 @@ final class NpcSimulation extends Action {
         boolean threatened = false;
         boolean partyThreatened = false;
         for (State s : states) {
+            if (s.type == SIT && usecode.isParty(s.actor) && usecode.barges != null && usecode.barges.moving(s.actor)) {
+                if (s.active && s.order == null && usecode.onDeck(s.actor)) {
+                    ObjectEntry foe = combatAI.chooseFromDeck(s.actor, s.opponent, combat);
+                    if (s.opponent != foe) changeOpponent(s, foe);
+                    partyThreatened |= foe != null;
+                }
+                continue;
+            }
             if (!s.active || s.order != null || !combatAI.initiates(s.actor)) {
                 continue;
             }
@@ -945,6 +1075,14 @@ final class NpcSimulation extends Action {
     }
 
     private void changeOpponent(State s, ObjectEntry next) {
+        if (s.type == SIT && usecode.onDeck(s.actor)) {
+            // Keep the seat reservation and schedule while firing from the deck.
+            s.order = null;
+            if (s.opponent != null) combat.leave(s.actor);
+            s.opponent = next;
+            if (next != null) combat.enter(s.actor);
+            return;
+        }
         // Keep the underlying schedule and destination intact while combat owns movement.
         cancel(s);
         s.opponent = next;
@@ -1018,7 +1156,9 @@ final class NpcSimulation extends Action {
             }
             startWalk(s, x + dx * (8 + s.random.nextInt(8)), y + dy * (8 + s.random.nextInt(8)), s.actor.tz, 2);
         } else {
-            startWalk(s, tx, ty, target.tz, 1);
+            // A swimmer may have a clear shot from the water but no path onto land.
+            int reach = info != null && info.swimOnly() ? usecode.combatStats(s.actor, CombatAI.distance(s.actor, target)).reach : 1;
+            startWalk(s, tx, ty, target.tz, reach);
             s.search.opponent = target;
         }
     }
@@ -1265,7 +1405,8 @@ final class NpcSimulation extends Action {
 
     private void furniture(State s) {
         boolean sleep = s.type == SLEEP;
-        if (s.furniture == null || s.furniture.currentChunk == null || distance(s.furniture, s.ax, s.ay) > 24) {
+        if (s.furniture == null || s.furniture.currentChunk == null
+                || distance(s.furniture, s.ax, s.ay) > 24 && !(s.type == SIT && usecode.isParty(s.actor))) {
             releaseFurniture(s);
             for (ObjectEntry object : nearby(s.ax, s.ay, 24)) {
                 int shape = object.shapeIndex;
@@ -1298,9 +1439,7 @@ final class NpcSimulation extends Action {
             return;
         }
         ObjectEntry f = s.furniture;
-        int direction = f.frameIndex % 4;
-        int[] ox = {0, 1, 0, -1}, oy = {-1, 0, 1, 0};
-        int x = ActorMotion.x(f) + (sleep ? 0 : ox[direction]), y = ActorMotion.y(f) + (sleep ? 0 : oy[direction]);
+        int x = sleep ? ActorMotion.x(f) : seatX(f), y = sleep ? ActorMotion.y(f) : seatY(f);
         if (sleep) {
             if (!s.lying && !NpcPathfinder.besideBed(world, f, ActorMotion.x(s.actor), ActorMotion.y(s.actor), s.actor.tz)) {
                 startWalk(s, x, y, f.tz, 1);
@@ -1314,8 +1453,7 @@ final class NpcSimulation extends Action {
                 startWalk(s, x, y, f.tz, 0);
                 return;
             }
-            int[] facing = {0, 48, 16, 32};
-            s.motion.frame(facing[direction] + 10);
+            s.motion.frame(seatFrame(f));
         }
         enqueue(s, 3);
     }
@@ -1341,10 +1479,8 @@ final class NpcSimulation extends Action {
     }
 
     private boolean occupiedFurniture(ObjectEntry furniture, State user, boolean bed) {
-        int[] ox = {0, 1, 0, -1}, oy = {-1, 0, 1, 0};
-        int direction = furniture.frameIndex % 4;
-        int x = ActorMotion.x(furniture) + (bed ? 0 : ox[direction]);
-        int y = ActorMotion.y(furniture) + (bed ? 0 : oy[direction]);
+        int x = bed ? ActorMotion.x(furniture) : seatX(furniture);
+        int y = bed ? ActorMotion.y(furniture) : seatY(furniture);
         ShapeRecord shape = world.record(furniture.shapeIndex);
         int width = bed ? shape.get3dXtiles(furniture.frameIndex) : 1;
         int depth = bed ? shape.get3dYtiles(furniture.frameIndex) : 1;

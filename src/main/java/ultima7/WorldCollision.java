@@ -82,17 +82,16 @@ public final class WorldCollision {
                 return -1;
             }
         }
+        MonsterData monster = actor != null && actor.npc != null && actor.npc.spawnEgg != null
+                ? record(actor.shapeIndex).monster : null;
+        // A deck or a low quay is solid support for walkers, not water for swimmers.
+        if (lift > 0 && monster != null && monster.swimOnly()) return -1;
         if (lift == 0) {
-            int modes = MonsterData.WALK;
-            if (actor != null && actor.npc != null && actor.npc.spawnEgg != null) {
-                MonsterData monster = record(actor.shapeIndex).monster;
-                // Stationary creatures still need a valid landing tile.
-                if (monster != null && !monster.stationary()) {
-                    modes = monster.movement;
-                }
-            }
+            int modes = monster == null || monster.stationary() ? MonsterData.WALK : monster.movement;
             int required = terrain.isWater() ? MonsterData.SWIM : MonsterData.WALK;
-            if (terrain.isSolid() || (modes & (required | MonsterData.FLY | MonsterData.ETHEREAL)) == 0) {
+            // BG ocean tiles carry both SOLID and WATER. SOLID blocks walkers, not swimmers.
+            if ((modes & (required | MonsterData.FLY | MonsterData.ETHEREAL)) == 0
+                    || terrain.isSolid() && (modes & (MonsterData.SWIM | MonsterData.FLY | MonsterData.ETHEREAL)) == 0) {
                 return -1;
             }
         }
@@ -169,8 +168,12 @@ public final class WorldCollision {
     }
 
     boolean canSeeActor(ObjectEntry actor, ObjectEntry target, int range) {
+        return canSeeActorFrom(actor, target, range, ActorMotion.x(actor), ActorMotion.y(actor), actor.tz);
+    }
+
+    boolean canSeeActorFrom(ObjectEntry actor, ObjectEntry target, int range, int x, int y, int z) {
         int height = record(target.shapeIndex).get3dHeight();
-        return canReachAt(actor, target, ActorMotion.x(target), ActorMotion.y(target),
+        return canReachFrom(actor, x, y, z, target, ActorMotion.x(target), ActorMotion.y(target),
                 target.tz + Math.max(0, height - 1), false, range);
     }
 
@@ -179,13 +182,17 @@ public final class WorldCollision {
     }
 
     private boolean canReachAt(ObjectEntry actor, ObjectEntry target, int tx, int ty, int targetLift, boolean wallMounted, int range) {
+        return canReachFrom(actor, ActorMotion.x(actor), ActorMotion.y(actor), actor.tz, target, tx, ty, targetLift, wallMounted, range);
+    }
+
+    private boolean canReachFrom(ObjectEntry actor, int ax, int ay, int az, ObjectEntry target,
+            int tx, int ty, int targetLift, boolean wallMounted, int range) {
         ShapeRecord body = record(actor.shapeIndex), item = record(target.shapeIndex);
         if (body == null || item == null) {
             return false;
         }
 
         // Tile anchors are the southeast corners. Measure from the closest edges.
-        int ax = ActorMotion.x(actor), ay = ActorMotion.y(actor);
         int x = Math.min(ax, Math.max(tx, ax - body.get3dXtiles(actor.frameIndex) + 1));
         int y = Math.min(ay, Math.max(ty, ay - body.get3dYtiles(actor.frameIndex) + 1));
         int endX = Math.min(tx, Math.max(x, tx - item.get3dXtiles(target.frameIndex) + 1));
@@ -196,7 +203,7 @@ public final class WorldCollision {
         }
 
         // Trace from shoulder height to the item, including vertical obstructions.
-        int z = actor.tz + Math.max(0, body.get3dHeight() - 1);
+        int z = az + Math.max(0, body.get3dHeight() - 1);
         return clearFlight(actor, target, x, y, z, endX, endY, targetLift, wallMounted);
     }
 

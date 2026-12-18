@@ -88,6 +88,8 @@ public class GameScreen extends InputAdapter implements Screen {
     private int dragPointer = -1;
     private float dragStartX, dragStartY;
     private InventoryDialog inventoryDialog;
+    private final TextButton shipButton = new TextButton("", Ultima7.SKIN);
+    private boolean shipKeyHeld;
     private final Label torchStatus = new Label("", Ultima7.SKIN, "section");
     private boolean torchHeld;
     private float torchRefresh;
@@ -173,6 +175,10 @@ public class GameScreen extends InputAdapter implements Screen {
         torchStatus.setPosition(MAP_SCREEN_X + 12, MAP_SCREEN_Y + 12);
         torchStatus.setVisible(false);
         stage.addActor(torchStatus);
+        shipButton.setName("ship-control");
+        shipButton.setBounds(MAP_SCREEN_X + MAP_VIEWPORT_DIM - 222, MAP_SCREEN_Y + 12, 210, 38);
+        shipButton.setVisible(false);
+        addMapButton(shipButton, this::useShip);
 
         for (int i = 0; i < impacts.length; i++) {
             Label label = new Label("", Ultima7.SKIN, "section");
@@ -225,6 +231,7 @@ public class GameScreen extends InputAdapter implements Screen {
 
         moongates.arrived(movement.getX(), movement.getY(), movement.getLift());
         scripts.onTeleport(() -> {
+            movement.syncFromScript();
             movementCursor.reset();
             clicks.reset();
             moongates.arrived(movement.getX(), movement.getY(), movement.getLift());
@@ -241,7 +248,35 @@ public class GameScreen extends InputAdapter implements Screen {
     }
 
     private boolean scriptControlsAvatar() {
-        return avatar.hidden || scripts.controls(avatar) || npcSimulation.resting() || usecodeWorld.cannotAct(avatar, false);
+        return avatar.hidden || scripts.controls(avatar) && !(scripts.casting(avatar) && usecodeWorld.onDeck(avatar))
+                || npcSimulation.resting() || usecodeWorld.cannotAct(avatar, false)
+                || scripts.controls(usecodeWorld.barges.under(avatar));
+    }
+
+    private void updateShipButton() {
+        BargeSystem boats = usecodeWorld.barges;
+        ObjectEntry part = interfacePaused() || tactics.paused() || usecodeWorld.isDead(avatar) ? null : boats.shipControl();
+        shipButton.setVisible(part != null);
+        if (part == null) return;
+        boolean seating = boats.boardingShip();
+        shipButton.setDisabled(seating || scriptControlsAvatar());
+        shipButton.setText(seating ? "Taking seats..." : part.shapeIndex == 781 ? "Lower plank (S)"
+                : part.shapeIndex == 150 ? "Board ship (S)" : boats.driving() ? "Stop sailing (S)" : "Set sail (S)");
+    }
+
+    private void useShip() {
+        BargeSystem boats = usecodeWorld.barges;
+        ObjectEntry part = boats.shipControl();
+        if (part == null || boats.boardingShip() || tactics.paused() || scriptControlsAvatar()) return;
+        movement.clearInput();
+        tactics.cancel(avatar);
+        if (part.shapeIndex == 150) {
+            if (!boats.walkAboard(part, tactics)) log("Walk across the gangplank onto the deck.");
+            return;
+        }
+        String error = activateItem(inventory, part, ItemInteraction.Action.SCRIPT);
+        if (error != null) log(error);
+        else if (part.shapeIndex == 251 && boats.boardingShip()) log("Taking seats. Steer with the arrow keys or right-click.");
     }
 
     private void addMapButton(String name, Image icon, int left, Runnable action) {
@@ -516,6 +551,7 @@ public class GameScreen extends InputAdapter implements Screen {
         }
         batch.end();
 
+        updateShipButton();
         torchStatus.setVisible(scripts.partyTorch.active() && !interfacePaused());
         if (torchStatus.isVisible() && (torchRefresh -= delta) <= 0) {
             torchRefresh = .5f;
@@ -627,7 +663,7 @@ public class GameScreen extends InputAdapter implements Screen {
         if (conversation.pendingText()) {
             return conversation.keyDown(keycode);
         }
-        if (!interfacePaused() && (!scriptControlsAvatar() || tactics.paused())) {
+        if (!interfacePaused() && (!scriptControlsAvatar() || tactics.paused() || scripts.casting(avatar))) {
             if (keycode == Keys.SPACE) {
                 if (!pauseHeld) {
                     tactics.togglePause();
@@ -641,6 +677,11 @@ public class GameScreen extends InputAdapter implements Screen {
             }
         }
         if (scriptControlsAvatar() && !conversation.isOpen()) {
+            return true;
+        }
+        if (keycode == Keys.S && !interfacePaused() && shipButton.isVisible()) {
+            if (!shipKeyHeld) useShip();
+            shipKeyHeld = true;
             return true;
         }
         if (keycode == Keys.T && !interfacePaused()) {
@@ -711,13 +752,14 @@ public class GameScreen extends InputAdapter implements Screen {
         if (direction == null) {
             return false;
         }
-        tactics.cancel(avatar);
+        if (!usecodeWorld.onDeck(avatar) || tactics.order(avatar) != null) tactics.cancel(avatar);
         movement.press(direction);
         return true;
     }
 
     @Override
     public boolean keyUp(int keycode) {
+        if (keycode == Keys.S) shipKeyHeld = false;
         if (keycode == Keys.T) torchHeld = false;
         if (keycode == Keys.SPACE) {
             pauseHeld = false;
@@ -908,7 +950,11 @@ public class GameScreen extends InputAdapter implements Screen {
                 public void cancelPreview() {
                     dragPreview.setVisible(false);
                 }
-            }, () -> inventoryDialog = null, container);
+            }, () -> {
+                usecodeWorld.gumps = null;
+                inventoryDialog = null;
+            }, container);
+            usecodeWorld.gumps = inventoryDialog;
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load the original inventory gump", exception);
         }
@@ -1026,7 +1072,10 @@ public class GameScreen extends InputAdapter implements Screen {
             case SCRIPT:
             case BED:
                 if (!scripts.hasItemScript(item)) return "No use action for " + itemNames.name(item) + ".";
-                if (!carried && action == ItemInteraction.Action.SCRIPT && !collision.canReach(avatar, item)) {
+                if (!carried && action == ItemInteraction.Action.SCRIPT && item.shapeIndex != 292
+                        && item.shapeIndex != 873 && !collision.canReach(avatar, item)
+                        && !(BargeSystem.control(item.shapeIndex) && usecodeWorld.barges.under(item) != null
+                        && usecodeWorld.barges.under(item) == usecodeWorld.barges.under(avatar))) {
                     return "Move closer to " + itemNames.name(item) + ".";
                 }
                 Usecode.Session session = scripts.interact(item);
@@ -1114,7 +1163,8 @@ public class GameScreen extends InputAdapter implements Screen {
         mouseUi.set(screenX, screenY);
         viewport.unproject(mouseUi);
         mouseInMap = spellbook == null && partyChoice == null && stats == null && (conversation.targeting() || !scriptControlsAvatar()) && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
-                && mouseUi.y >= MAP_SCREEN_Y && mouseUi.y < MAP_SCREEN_Y + MAP_VIEWPORT_DIM;
+                && mouseUi.y >= MAP_SCREEN_Y && mouseUi.y < MAP_SCREEN_Y + MAP_VIEWPORT_DIM
+                && !(shipButton.isVisible() && shipButton.hit(mouseUi.x - shipButton.getX(), mouseUi.y - shipButton.getY(), true) != null);
     }
 
     private ObjectEntry objectAt(int screenX, int screenY) {
