@@ -6,6 +6,10 @@ import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Dialog;
+import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
+import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
+import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
@@ -37,6 +41,9 @@ final class StatsDialog extends Dialog {
         addListener(new ClickListener(-1) {
             @Override
             public void clicked(InputEvent event, float x, float y) {
+                for (Actor a = event.getTarget(); a != null && a != StatsDialog.this; a = a.getParent()) {
+                    if (a instanceof SelectBox || a instanceof CheckBox) return;
+                }
                 close.run();
             }
         });
@@ -49,10 +56,23 @@ final class StatsDialog extends Dialog {
         Label title = new Label("Party Stats", skin, "default-24");
         title.setColor(GOLD);
         top.add(title).expandX().left();
-        //top.add(new Label("Press any key to close", skin, "default-14"));
+        List<ObjectEntry> party = world.partyMembers();
+        SelectBox<String> guard = new SelectBox<>(skin, "default-16");
+        guard.setName("stats-guard");
+        String[] names = new String[party.size()];
+        int guarded = 0;
+        for (int i = 0; i < party.size(); i++) {
+            names[i] = i == 0 ? "Avatar" : UsecodeWorld.name(party.get(i));
+            if (party.get(i).npc.guarded) guarded = i;
+        }
+        guard.setItems(names);
+        guard.setSelectedIndex(guarded);
+        guard.addListener(change(() -> world.guardMember(party.get(guard.getSelectedIndex()))));
+        top.add(new Label("Auto aid uses a readied spellbook, mana and reagents.", skin, "default-14")).padRight(24);
+        top.add(new Label("Protect mode guards", skin)).padRight(8);
+        top.add(guard).width(150).height(28);
         body.add(top).growX().padBottom(12).row();
 
-        List<ObjectEntry> party = world.partyMembers();
         Table grid = new Table();
         grid.top();
         grid.add().width(CAPTION_WIDTH);
@@ -99,6 +119,26 @@ final class StatsDialog extends Dialog {
             experience.setText(maxLevel ? xp + " (Max)" : xp + " / " + next);
         }
         grid.row();
+        grid.add(new Label("Attack mode", skin)).left().padLeft(8);
+        for (ObjectEntry member : party) {
+            SelectBox<String> modes = new SelectBox<>(skin, "default-16");
+            modes.setName("stats-mode-" + member.npc.id);
+            modes.setItems(CombatAI.MODES);
+            int mode = member.npc.attackMode;
+            modes.setSelectedIndex(mode >= 0 && mode < CombatAI.MODES.length ? mode : 0);
+            modes.addListener(change(() -> world.partyMode(member, modes.getSelectedIndex())));
+            grid.add(modes).width(0).growX().height(28).padLeft(COLUMN_GAP).padTop(3);
+        }
+        grid.row();
+        grid.add(new Label("Auto aid", skin)).left().padLeft(8);
+        for (ObjectEntry member : party) {
+            CheckBox aid = new CheckBox("", skin, "default-16");
+            aid.setName("stats-aid-" + member.npc.id);
+            aid.setChecked(member.npc.autoAid);
+            aid.addListener(change(() -> member.npc.autoAid = aid.isChecked()));
+            grid.add(aid).height(26).padLeft(COLUMN_GAP);
+        }
+        grid.row();
         for (int row = 0; row < ROWS.length; row++) {
             boolean group = row == 0 || row == 5 || row == 7 || row == 10;
             if (group) {
@@ -131,6 +171,14 @@ final class StatsDialog extends Dialog {
         pane.setFadeScrollBars(false);
         pane.setOverscroll(false, false);
         body.add(pane).grow().minSize(0).maxWidth(CAPTION_WIDTH + party.size() * (MAX_COLUMN_WIDTH + COLUMN_GAP));
+    }
+
+    private static ChangeListener change(Runnable update) {
+        return new ChangeListener() {
+            @Override public void changed(ChangeEvent event, Actor actor) {
+                update.run();
+            }
+        };
     }
 
     void fit(Stage stage) {

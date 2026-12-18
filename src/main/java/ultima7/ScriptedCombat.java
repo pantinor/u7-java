@@ -136,6 +136,35 @@ final class ScriptedCombat {
         return launch(from, target, x(target), y(target), target.tz, id, -1, -1, -1);
     }
 
+    boolean fireTrap(ObjectEntry egg, ObjectEntry avatar) {
+        int id = egg.egg.data1 & 1023, dir = egg.egg.data2 & 255;
+        if (!weapon(id) || dir > 8) {
+            return false;
+        }
+        ShapeRecord info = map.record(id);
+        int sprite = info.projectile == -3 ? id : info.projectile;
+        if (info.ammunition != null && info.ammunition.sprite != info.ammunition.family
+                && info.ammunition.sprite != -1) {
+            sprite = info.ammunition.sprite == -3 ? id : info.ammunition.sprite;
+        }
+        if (sprite <= 0) {
+            sprite = 856;
+        }
+        // Black Gate uses direction 8 for the Avatar and a higher attack score.
+        if (dir == 8) {
+            // A remote button can fire launchers beyond the weapon's proximity range.
+            return world.canTakeCombatDamage(avatar) && map.canSeeActor(egg, avatar, CombatAI.distance(egg, avatar))
+                    && launch(egg, avatar, x(avatar), y(avatar), avatar.tz, id, id, sprite, 60);
+        }
+        for (Direction d : Direction.values()) {
+            if (d.compassIndex == dir) {
+                int range = Math.max(1, info.weaponRange);
+                return launch(egg, null, x(egg) + d.dx * range, y(egg) + d.dy * range, egg.tz, id, id, sprite, 25);
+            }
+        }
+        return false;
+    }
+
     void fire(ObjectEntry from, int dir, int sprite, int accuracy, int weapon, int ammo) {
         if (from == null || from.currentChunk == null || !weapon(weapon)) {
             return;
@@ -211,7 +240,7 @@ final class ScriptedCombat {
         if (!roll) {
             amount = CombatResolver.adjust(world.combatStats(target), amount, type);
         }
-        int lost = world.applyCombatDamage(target, amount);
+        int lost = world.applyCombatDamage(null, target, amount, type);
         simulation.pauseAfterImpact(target);
         return lost;
     }

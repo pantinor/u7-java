@@ -2,7 +2,6 @@ package ultima7;
 
 import java.nio.ByteBuffer;
 
-/** Black Gate AMMO.DAT. One shape can have both weapon and ammunition records. */
 final class Ammunition {
     final int family, sprite, damage, type, powers, drop;
     final boolean lucky, autoHit, returns, noBlocking, explodes, homing;

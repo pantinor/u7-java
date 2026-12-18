@@ -296,7 +296,7 @@ final class SpellbookDialog extends Dialog {
             SpellCasting activeBook = magic.world.combatBook(owner);
             boolean equipped = activeBook != null && activeBook.book == magic.book;
             String hint = equipped ? (activeBook.readyForCombat() ? "Auto-cast ready" : "Auto-cast unavailable")
-                    : activeBook == null && owner != magic.inventory.holder ? "Companions can auto-cast with a readied book while sailing"
+                    : activeBook == null && owner != magic.inventory.holder ? "Equip this book in either hand to auto-cast"
                     : activeBook == null ? "Equip this book in either of the Avatar's hands to auto-cast"
                     : "The book in the weapon hand takes priority";
             status.setText("Combat spell   " + SpellCatalog.NAMES[chosen] + "     •     " + hint);

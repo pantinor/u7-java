@@ -667,7 +667,7 @@ public final class GameData implements Disposable {
         public boolean fixed;
         public ObjectEntry owner;
         boolean hidden;
-        boolean defeated, corpse;
+        boolean defeated, corpse, temporary;
         ObjectEntry body;
         public int inventorySlot = -1;
         public final List<ObjectEntry> contents = new ArrayList<>();

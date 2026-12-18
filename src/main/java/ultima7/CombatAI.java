@@ -13,7 +13,14 @@ import static ultima7.ActorMotion.y;
 final class CombatAI {
 
     static final int NEUTRAL = 0, GOOD = 1, EVIL = 2, CHAOTIC = 3;
-    private static final int BERSERK = 3, FLEE = 7, MANUAL = 9;
+    static final String[] MODES = {"Nearest", "Weakest", "Strongest", "Berserk", "Protect",
+        "Defend", "Flank", "Flee", "Random", "Manual"};
+    static final int WEAKEST = 1, STRONGEST = 2, BERSERK = 3, PROTECT = 4, DEFEND = 5, FLANK = 6,
+            FLEE = 7, RANDOM = 8, MANUAL = 9;
+    private final java.util.Random random = new java.util.Random();
+    private final IdentityHashMap<ObjectEntry, ObjectEntry> victims = new IdentityHashMap<>();
+    private final Set<ObjectEntry> focused = Collections.newSetFromMap(new IdentityHashMap<>());
+    private ObjectEntry guarded;
     private static final int SIGHT = 20, PURSUIT = 24, PARTY_LEASH = 12;
     private final UsecodeWorld world;
     private final WorldCollision map;
@@ -37,6 +44,9 @@ final class CombatAI {
     }
 
     void beginScan(List<State> states) {
+        victims.clear();
+        focused.clear();
+        guarded = avatar;
         claimed.clear();
         seekers.clear();
         nearby.clear();
@@ -47,9 +57,13 @@ final class CombatAI {
             if (s.active && world.hasCombatant(s.actor)
                     && (world.combatAlignment(s.actor) != NEUTRAL || world.oppressor(s.actor) != null)) {
                 nearby.add(s.actor);
+                if (world.isParty(s.actor) && world.combatAlignment(s.actor) == GOOD) {
+                    if (s.actor.npc.guarded) guarded = s.actor;
+                    if (s.opponent != null && s.actor.npc.attackMode != FLANK) focused.add(s.opponent);
+                } else if (s.opponent != null) victims.put(s.actor, s.opponent);
                 if ((world.objectFlags(s.actor) & (1L << StatusEffects.CHARM)) != 0
                         || s.type == NpcSimulation.COMBAT || s.type == 29
-                        || s.actor.npc.spawnEgg != null && (s.type == NpcSimulation.LOITER || s.type == 12)) {
+                        || s.actor.npc.generated() && (s.type == NpcSimulation.LOITER || s.type == 12)) {
                     seekers.add(s.actor);
                 }
             }
@@ -82,8 +96,10 @@ final class CombatAI {
     }
 
     private boolean hostile(ObjectEntry actor, ObjectEntry target) {
-        return enemies(world.combatAlignment(actor), world.combatAlignment(target))
-                || world.oppressor(actor) == target
+        // A scripted grudge must not override a temporary change of allegiance.
+        if (enemies(world.combatAlignment(actor), world.combatAlignment(target))) return true;
+        if (((world.rawFlags(actor) | world.rawFlags(target)) & (1L << StatusEffects.CHARM)) != 0) return false;
+        return world.oppressor(actor) == target
                 || world.oppressor(target) == actor && seekers.contains(target) && !fleeing(target);
     }
 
@@ -91,67 +107,98 @@ final class CombatAI {
         return seekers.contains(actor) || world.isParty(actor);
     }
 
-    // A seated defender cannot close the distance. Ignore enemies outside its actual weapon range.
     ObjectEntry chooseFromDeck(ObjectEntry actor, ObjectEntry current, CombatSystem combat) {
-        if (world.cannotAct(actor, false) || world.health(actor) <= 0 || actor.hidden) return null;
+        return partyTarget(actor, current, null, combat);
+    }
+
+    ObjectEntry chooseAvatar(ObjectEntry current, ObjectEntry unreachable) {
+        return partyTarget(avatar, current, unreachable, null);
+    }
+
+    private ObjectEntry partyTarget(ObjectEntry actor, ObjectEntry current, ObjectEntry unreachable, CombatSystem deck) {
+        int mode = actor.npc.attackMode;
+        if (mode == MANUAL || !world.hasCombatant(actor) || world.cannotAct(actor, false)
+                || world.health(actor) <= 0 || world.combatAlignment(actor) != GOOD) return null;
         if (world.casting(actor)) return valid(actor, current) ? current : null;
-        if (world.scripted(actor)) return null;
+        if (world.scripted(actor) || distance(actor, avatar) > PARTY_LEASH) return null;
+        if (deck != null && fleeing(actor)) return null;
+        boolean randomChoice = mode == RANDOM || mode == BERSERK && random.nextInt(3) == 0;
         ObjectEntry best = null;
         int score = Integer.MAX_VALUE;
         for (ObjectEntry foe : nearby) {
-            if (foe == actor || !seekers.contains(foe) || !valid(actor, foe) || world.health(foe) > 0 && world.asleep(foe)
-                    || !combat.inReach(map, actor, foe)) continue;
-            int cost = distance(actor, foe) + (world.health(foe) <= 0 ? PURSUIT + 1 : 0);
+            if (!seekers.contains(foe) || foe == unreachable || foe == actor || !valid(actor, foe)) continue;
+            int d = distance(actor, foe);
+            boolean down = world.health(foe) <= 0;
+            if (distance(avatar, foe) > PARTY_LEASH || d > SIGHT || !down && world.asleep(foe)) continue;
+            if (deck != null && !combatReady(deck, actor, foe)) continue;
+            if ((foe != current || actor == avatar) && !map.canSeeActor(actor, foe, SIGHT)) continue;
+            if (!down && fleeing(foe) && mode != BERSERK && d > 5 && distance(avatar, foe) > 5) continue;
+            int cost = d - (foe == current ? 2 : 0);
+            if (randomChoice) cost = foe == current ? -1 : random.nextInt(32);
+            else switch (mode) {
+                case WEAKEST: cost += 32 * world.strength(foe); break;
+                case STRONGEST: cost -= 32 * world.strength(foe); break;
+                case PROTECT:
+                    if (victims.get(foe) == guarded || world.oppressor(guarded) == foe) cost -= 64;
+                    else cost += distance(guarded, foe);
+                    break;
+                case DEFEND:
+                    if (victims.get(foe) == actor) cost -= 64;
+                    else if (2 * world.health(actor) < world.strength(actor)) cost += 32 * world.strength(foe);
+                    break;
+                case FLANK:
+                    if (focused.contains(foe)) cost -= 32;
+                    break;
+            }
+            if (down) cost += 100000;
             if (cost < score || cost == score && foe == current) {
                 best = foe;
                 score = cost;
             }
+        }
+        if (best != null) {
+            focused.add(best);
+            claimed.putIfAbsent(best, actor);
         }
         return best;
     }
 
-    ObjectEntry chooseAvatar(ObjectEntry current, ObjectEntry unreachable) {
-        ObjectEntry best = null;
-        int score = Integer.MAX_VALUE;
-        for (ObjectEntry foe : nearby) {
-            if (foe == avatar || foe == unreachable || !seekers.contains(foe) || !valid(avatar, foe)) continue;
-            int d = distance(avatar, foe);
-            boolean down = world.health(foe) <= 0;
-            if (d > PARTY_LEASH || !down && world.asleep(foe) || !map.canSeeActor(avatar, foe, PARTY_LEASH)) continue;
-            int cost = d + (down ? PARTY_LEASH + 1 : 0);
-            if (cost < score || cost == score && foe == current) {
-                best = foe;
-                score = cost;
-            }
-        }
-        return best;
+    ObjectEntry flankPartner(ObjectEntry actor, ObjectEntry foe) {
+        if (actor.npc.attackMode != FLANK || actor != avatar && !world.isParty(actor)) return null;
+        ObjectEntry ally = victims.get(foe);
+        if (ally == null || ally == actor) ally = claimed.get(foe);
+        return ally != null && ally != actor && (ally == avatar || world.isParty(ally)) ? ally : avatar != actor ? avatar : null;
+    }
+
+    private boolean combatReady(CombatSystem combat, ObjectEntry actor, ObjectEntry foe) {
+        return combat.inReach(map, actor, foe)
+                || actor.npc.autoAid && world.equippedBook(actor, false) != null
+                || world.inventoryFor(actor).hasRangedOption(distance(actor, foe))
+                && map.canSeeActor(actor, foe, SIGHT);
     }
 
     ObjectEntry choose(State s, double now) {
         ObjectEntry actor = s.actor;
         if (!world.hasCombatant(actor) || world.health(actor) <= 0 || world.cannotAct(actor, false)
-                || world.scripted(actor) || actor.hidden || actor.npc.attackMode == MANUAL
+                || actor.hidden || actor.npc.attackMode == MANUAL
                 || s.type == NpcSimulation.SLEEP
-                || s.type == NpcSimulation.WAIT) {
+                || s.type == NpcSimulation.WAIT && (world.rawFlags(actor) & (1L << StatusEffects.CHARM)) == 0) {
             return null;
         }
+        if (world.isParty(actor) && world.combatAlignment(actor) == GOOD) {
+            return s.type == NpcSimulation.FOLLOW
+                    ? partyTarget(actor, s.opponent, now < s.retryAt ? s.unreachable : null, null) : null;
+        }
+        if (world.scripted(actor)) return null;
         ObjectEntry aggressor = world.oppressor(actor);
         if (s.type == NpcSimulation.COMBAT && aggressor != null && valid(actor, aggressor)) return aggressor;
         if (world.combatAlignment(actor) == NEUTRAL) return null;
-        boolean party = world.isParty(actor) && world.combatAlignment(actor) == GOOD;
-        if (party && (s.type != NpcSimulation.FOLLOW || distance(actor, avatar) > PARTY_LEASH)) {
-            return null;
-        }
-
         if (!initiates(actor)) {
             return claimed.get(actor);
         }
         ObjectEntry best = null;
         int score = Integer.MAX_VALUE;
         for (ObjectEntry other : nearby) {
-            if (party && !seekers.contains(other)) {
-                continue;
-            }
             if (other == actor || (other == s.unreachable && now < s.retryAt) || !valid(actor, other)) {
                 continue;
             }
@@ -163,6 +210,17 @@ final class CombatAI {
             }
 
             int cost = d - (current ? 2 : 0);
+            if (actor.npc.generated()) {
+                switch (actor.npc.attackMode) {
+                    case 1: cost += 64 * world.strength(other); break;
+                    case 2: cost -= 64 * world.strength(other); break;
+                    case 5:
+                        if (2 * world.health(actor) < world.strength(actor)) cost += 64 * world.strength(other);
+                        break;
+                    case 6: if (claimed.containsKey(other)) cost -= 32; break;
+                    case 8: cost = current ? -64 : s.random.nextInt(32); break;
+                }
+            }
             if (!current && claimed.containsKey(other)) {
                 cost += 16;
             }

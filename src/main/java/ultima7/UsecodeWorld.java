@@ -33,8 +33,11 @@ final class UsecodeWorld implements Usecode.World {
     BargeSystem barges;
 
     interface Gumps {
+
         boolean open();
+
         void close(ObjectEntry item);
+
         void say(ObjectEntry item, String text);
     }
 
@@ -49,23 +52,41 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     void cancelSteering() {
-        if (simulation != null && simulation.controls != null) simulation.controls.cancel(avatar);
+        if (simulation != null && simulation.controls != null) {
+            simulation.controls.cancel(avatar);
+        }
     }
 
     void beforeRelocation(ObjectEntry actor, int x, int y, int lift) {
-        if (simulation != null) simulation.beforeRelocation(actor, x, y, lift);
+        if (simulation != null) {
+            simulation.beforeRelocation(actor, x, y, lift);
+        }
     }
 
     private boolean moveObject(Object ref, ObjectEntry object, List<Object> pos) {
-        if (scripts == null || pos.size() < 2) return false;
+        if (scripts == null || pos.size() < 2) {
+            return false;
+        }
         int tx = integer(pos.get(0)), ty = integer(pos.get(1));
         int lift = pos.size() > 2 ? integer(pos.get(2)) : 0;
-        if (integer(ref) == -357) return scripts.relocate(avatar, tx, ty, lift, true);
-        if (object == null) return false;
-        if (object.npc != null) return scripts.relocate(object, tx, ty, lift, false);
-        if (object.shapeIndex == Shapes.BARGE) return barges.move(object, tx - x(object), ty - y(object), lift, true);
-        if (!scripts.place(object, tx, ty, lift)) return false;
-        if (objects.stream().noneMatch(existing -> existing == object)) objects.add(object);
+        if (integer(ref) == -357) {
+            return scripts.relocate(avatar, tx, ty, lift, true);
+        }
+        if (object == null) {
+            return false;
+        }
+        if (object.npc != null) {
+            return scripts.relocate(object, tx, ty, lift, false);
+        }
+        if (object.shapeIndex == Shapes.BARGE) {
+            return barges.move(object, tx - x(object), ty - y(object), lift, true);
+        }
+        if (!scripts.place(object, tx, ty, lift)) {
+            return false;
+        }
+        if (objects.stream().noneMatch(existing -> existing == object)) {
+            objects.add(object);
+        }
         return true;
     }
     private java.util.function.Consumer<String> progress = text -> {
@@ -186,12 +207,20 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     SpellCasting combatBook(ObjectEntry actor) {
-        if (scripts == null || actor != avatar && !onDeck(actor)) return null;
+        return equippedBook(actor, true);
+    }
+
+    SpellCasting equippedBook(ObjectEntry actor, boolean offensive) {
+        if (scripts == null || actor != avatar && !isParty(actor) || combatAlignment(actor) != CombatAI.GOOD) {
+            return null;
+        }
         ObjectEntry selected = null;
         for (ObjectEntry item : actor.contents) {
-            if (item.owner == actor && Inventory.inHand(item) && item.spellbook != null && item.spellbook.combatSpell() >= 0) {
+            if (item.owner == actor && Inventory.inHand(item) && item.spellbook != null && (!offensive || item.spellbook.combatSpell() >= 0)) {
                 selected = item;
-                if (item.inventorySlot == Equipment.Slot.HAND.id) break;
+                if (item.inventorySlot == Equipment.Slot.HAND.id) {
+                    break;
+                }
             }
         }
         return selected == null ? null : new SpellCasting(actor == avatar ? inventory : inventoryFor(actor), this, scripts, selected);
@@ -222,7 +251,7 @@ final class UsecodeWorld implements Usecode.World {
             }
 
             if (stats[3] < stats[0]) {
-                int gain = actor.npc.spawnEgg == null ? 1 : Math.max(1, stats[0] >> 4);
+                int gain = !actor.npc.generated() ? 1 : Math.max(1, stats[0] >> 4);
                 if (!hungry && simulation != null && simulation.scheduleType(actor) == NpcSimulation.SLEEP) {
                     gain = 1 + random.nextInt(Math.max(1, stats[0] / 3));
                 }
@@ -400,6 +429,47 @@ final class UsecodeWorld implements Usecode.World {
         info.equip(creature, inventory, random);
     }
 
+    ObjectEntry spawnObject(ObjectEntry egg, int tx, int ty) {
+        int shape = egg.egg.data2 & 1023;
+        ObjectEntry item = inventory.create(shape, 0, egg.egg.data2 >>> 10);
+        if (item == null || !scripts.placeSpawn(item, tx, ty, egg.tz)) {
+            return null;
+        }
+        if (inventory.record(item).getShapeClass() == Shapes.quantity) {
+            item.quality = 1;
+        }
+        item.temporary = true;
+        writeFlag(item, 11, true);
+        objects.add(item);
+        return item;
+    }
+
+    void setCreatureSide(ObjectEntry creature, int alignment) {
+        alignments.put(creature, alignment);
+    }
+
+    ObjectEntry spawnNear(ObjectEntry center, int shape, int side, boolean split) {
+        if (scripts == null || center == null || center.currentChunk == null) return null;
+        return scripts.creatures.spawnNear(center, shape, side, split);
+    }
+
+    void temporaryEffect(int shape, int frame, int x, int y, int z, int ticks) {
+        if (scripts == null) return;
+        ObjectEntry effect = inventory.create(shape, 0, frame);
+        if (effect != null && scripts.placeSpawn(effect, x, y, z)) {
+            objects.add(effect);
+            scripts.schedule(effect, List.of(0x2d), ticks);
+        }
+    }
+
+    private void wound(ObjectEntry target, int damage) {
+        if (scripts == null || target.tz != 0 || random.nextInt(10) >= damage) return;
+        for (ObjectEntry item : target.currentChunk.objects) {
+            if (item.shapeIndex == 912 && item.tx == target.tx && item.ty == target.ty) return;
+        }
+        temporaryEffect(912, random.nextInt(4), ActorMotion.x(target), ActorMotion.y(target), 0, 300);
+    }
+
     void registerCreature(ObjectEntry creature) {
         actors.put(creature.npc.id, creature);
         properties.put(creature, creature.npc.properties.clone());
@@ -408,22 +478,27 @@ final class UsecodeWorld implements Usecode.World {
             simulation.registerCreature(creature);
         }
         scripts.registerCreature(creature);
+        if (inventory.record(creature).monster.startsInvisible) setFlag(creature, StatusEffects.INVISIBLE, true);
     }
 
     void destroy(ObjectEntry object) {
         for (ObjectEntry child : new ArrayList<>(object.contents)) {
             Corpses.place(inventory, object, child);
-            if (objects.stream().noneMatch(entry -> entry == child)) objects.add(child);
+            if (objects.stream().noneMatch(entry -> entry == child)) {
+                objects.add(child);
+            }
         }
         remove(object);
     }
 
     void remove(ObjectEntry object) {
-        if (scripts != null) scripts.forgetObject(object);
+        if (scripts != null) {
+            scripts.forgetObject(object);
+        }
         oppressors.remove(object);
         oppressors.values().removeIf(other -> other == object);
         effects.clear(object);
-        if (object.npc != null && object.npc.spawnEgg != null) {
+        if (object.npc != null && object.npc.generated()) {
             if (simulation != null) {
                 simulation.unregisterCreature(object);
             }
@@ -438,6 +513,9 @@ final class UsecodeWorld implements Usecode.World {
             if (lastCreated == object) {
                 lastCreated = null;
             }
+        }
+        if (object.npc == null) {
+            flags.remove(object);
         }
         Inventory.detach(object);
         objects.removeIf(entry -> entry == object);
@@ -541,7 +619,9 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     void playSound(int effect) {
-        if (simulation != null) simulation.combat.playSound(effect);
+        if (simulation != null) {
+            simulation.combat.playSound(effect);
+        }
     }
 
     int combatAlignment(ObjectEntry actor) {
@@ -567,6 +647,10 @@ final class UsecodeWorld implements Usecode.World {
         return actor != null && actor.currentChunk != null && !actor.hidden && properties.containsKey(actor) && !isDead(actor);
     }
 
+    int strength(ObjectEntry actor) {
+        return properties.get(actor)[0];
+    }
+
     int dexterity(ObjectEntry actor) {
         return properties.get(actor)[1];
     }
@@ -582,7 +666,7 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     boolean canTakeCombatDamage(ObjectEntry target) {
-        return hasCombatant(target) && (health(target) > 0 || target.npc.spawnEgg != null && target != avatar && !isParty(target));
+        return hasCombatant(target) && (health(target) > 0 || target.npc.generated() && target != avatar && !isParty(target));
     }
 
     void poisonPulse(ObjectEntry actor, int damage) {
@@ -592,7 +676,7 @@ final class UsecodeWorld implements Usecode.World {
             return;
         }
         boolean notify = actor == avatar || isParty(actor);
-        int lost = applyCombatDamage(actor, (stats.vulnerability & 8) != 0 ? damage * 2 : damage);
+        int lost = applyCombatDamage(null, actor, (stats.vulnerability & 8) != 0 ? damage * 2 : damage, 3);
         if (notify && lost > 0) {
             progress.accept(name(actor) + "  Poison -" + lost);
         }
@@ -603,10 +687,14 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     int applyCombatDamage(ObjectEntry attacker, ObjectEntry target, int damage) {
-        return applyCombatDamage(attacker, target, damage, false);
+        return applyCombatDamage(attacker, target, damage, 0);
     }
 
-    private int applyCombatDamage(ObjectEntry attacker, ObjectEntry target, int damage, boolean kill) {
+    int applyCombatDamage(ObjectEntry attacker, ObjectEntry target, int damage, int type) {
+        return applyCombatDamage(attacker, target, damage, type, false);
+    }
+
+    private int applyCombatDamage(ObjectEntry attacker, ObjectEntry target, int damage, int type, boolean kill) {
         if (damage <= 0 || !(kill ? hasCombatant(target) : canTakeCombatDamage(target))) {
             return 0;
         }
@@ -618,7 +706,14 @@ final class UsecodeWorld implements Usecode.World {
             trigger(target, 7);
             return 0;
         }
+        MonsterData info = inventory.record(target).monster;
+        if (!kill && info != null && info.cannotDie) return 0;
         stats[3] = remaining;
+        if (!kill && type == 0 && info != null && !info.bloodless) wound(target, damage);
+        // BG damage.c splits a survivor only when the hit did not exploit its vulnerability.
+        if (remaining > 0 && info != null && info.splits && (info.vulnerable & (1 << type)) == 0) {
+            spawnNear(target, target.shapeIndex, combatAlignment(target), true);
+        }
         if (remaining <= 0 && (previous > 0 || isDead(target))) {
 
             if (previous > 0 && !asleep(target) && attacker != null && attacker != target) {
@@ -629,8 +724,17 @@ final class UsecodeWorld implements Usecode.World {
                 simulation.knockDown(target);
             }
             if (isDead(target)) {
+                if (scripts != null && target.shapeIndex == 506) {
+                    // BG death.c runs Hook's death script on the Avatar.
+                    scripts.enqueue(avatar, 506, Usecode.INTERNAL);
+                } else if (scripts != null && target.shapeIndex == 504
+                        && inventory.count(List.of(target), 797, 241, 4) > 0) {
+                    // Exult identifies Dracothraxus by the scroll. The script may remove him.
+                    scripts.dragonDeath(target);
+                    if (target.currentChunk == null) return previous - remaining;
+                }
                 leaveBody(target);
-                if (target.npc.spawnEgg != null && target != avatar && !isParty(target)) {
+                if (target.npc.generated() && target != avatar && !isParty(target)) {
                     // Keep world coordinates for the final combat impact after detaching.
                     int tx = ActorMotion.x(target), ty = ActorMotion.y(target);
                     remove(target);
@@ -657,7 +761,7 @@ final class UsecodeWorld implements Usecode.World {
 
     boolean canResurrect(ObjectEntry actor) {
         return actor != null && actor != avatar && actor.defeated && actor.npc != null
-                && actor.npc.spawnEgg == null && !actor.npc.dead && actor.body != null
+                && !actor.npc.generated() && !actor.npc.dead && actor.body != null
                 && actor.body.corpse && actor.body.owner == null && actor.body.currentChunk != null;
     }
 
@@ -709,7 +813,9 @@ final class UsecodeWorld implements Usecode.World {
         effects.clear(actor);
         actor.defeated = true;
         actor.hidden = true;
-        ObjectEntry body = Corpses.forActor(inventory, actor, actor == avatar || isParty(actor));
+        MonsterData info = inventory.record(actor).monster;
+        ObjectEntry body = info != null && info.noBody ? null
+                : Corpses.forActor(inventory, actor, actor == avatar || isParty(actor));
         if (body != null) {
             body.frameIndex |= actor.frameIndex & 32;
             Corpses.place(inventory, actor, body);
@@ -717,6 +823,11 @@ final class UsecodeWorld implements Usecode.World {
             if (body.corpse) {
                 actor.body = body;
             }
+        }
+        // Spells are intrinsic attacks, never physical loot (BG death.c).
+        for (ObjectEntry item : inventory.find(List.of(actor), -1, -1, -1)) {
+            GameData.ShapeRecord shape = inventory.record(item);
+            if (shape != null && shape.readySpell) remove(item);
         }
         for (ObjectEntry item : new ArrayList<>(actor.contents)) {
             if (actor.body == null) {
@@ -831,7 +942,9 @@ final class UsecodeWorld implements Usecode.World {
                 }
                 return 0;
             case 0x8b:
-                if (simulation != null) simulation.pathFailure(integer(args[0]), actor(args[1]), integer(args[2]));
+                if (simulation != null) {
+                    simulation.pathFailure(integer(args[0]), actor(args[1]), integer(args[2]));
+                }
                 return 0;
             case 0x7b: // Object sprite effect
             case 0x53: // Sprite effect
@@ -840,7 +953,7 @@ final class UsecodeWorld implements Usecode.World {
             case 0x70: // Unused Black Gate intrinsic.
                 return 0;
             case 0x0e: {
-                List<Object> candidates = nearby(object, value, integer(args[2]), false);
+                List<Object> candidates = nearby(object, value, integer(args[2]), 32);
                 final ObjectEntry center = object;
                 candidates.sort(java.util.Comparator.comparingInt(v -> Math.max(Math.abs(x((ObjectEntry) v) - x(center)), Math.abs(y((ObjectEntry) v) - y(center)))));
                 return candidates.isEmpty() ? 0 : candidates.get(0);
@@ -868,10 +981,14 @@ final class UsecodeWorld implements Usecode.World {
             case 0x84: // from the current shape, hand slots and clock.
                 return 0;
             case 0x7e:
-                if (gumps != null) gumps.close(null);
+                if (gumps != null) {
+                    gumps.close(null);
+                }
                 return 0;
             case 0x80:
-                if (gumps != null && object != null) gumps.close(object);
+                if (gumps != null && object != null) {
+                    gumps.close(object);
+                }
                 return 0;
             case 0x10: {
                 int min = Math.min(integer(args[0]), integer(args[1])), max = Math.max(integer(args[0]), integer(args[1]));
@@ -912,7 +1029,9 @@ final class UsecodeWorld implements Usecode.World {
             case 0x87:
             case 0x1a: {
                 List<Object> from = coordinates(args[0]), to = coordinates(args[1]);
-                if (from.size() < 2 || to.size() < 2) return 0;
+                if (from.size() < 2 || to.size() < 2) {
+                    return 0;
+                }
                 double angle = Math.atan2(integer(to.get(0)) - integer(from.get(0)),
                         integer(from.get(1)) - integer(to.get(1)));
                 return (int) Math.round(angle * 4 / Math.PI) & 7;
@@ -1035,18 +1154,19 @@ final class UsecodeWorld implements Usecode.World {
             case 0x2f:
                 return bool(object != null && avatar != null && Math.abs(x(object) - x(avatar)) < 40 && Math.abs(y(object) - y(avatar)) < 40);
             case 0x30:
-                return nearby(avatar, integer(args[0]), 192, false);
+                return nearby(avatar, integer(args[0]), 192, 32);
             case 0x31:
                 return bool(object != null && object.npc != null);
             case 0x33: // click_on_item
                 return Usecode.Wait.TARGET;
             case 0x35:
+                int mask = args.length > 3 ? integer(args[3]) : 0;
                 if (args[0] instanceof List && list(args[0]).size() >= 3) {
                     List<Object> pos = list(args[0]);
-                    return nearby(null, integer(pos.get(0)), integer(pos.get(1)), value, integer(args[2]), false,
+                    return nearby(null, integer(pos.get(0)), integer(pos.get(1)), value, integer(args[2]), mask,
                             pos.size() >= 4 ? integer(pos.get(3)) : -359, pos.size() >= 5 ? integer(pos.get(4)) : -359);
                 }
-                return nearby(object, value, integer(args[2]), args.length > 3 && (integer(args[3]) & 12) != 0);
+                return nearby(object, value, integer(args[2]), mask);
             case 0x37:
                 return bool(object != null && object.npc != null && isDead(object));
             case 0x38:
@@ -1058,7 +1178,7 @@ final class UsecodeWorld implements Usecode.World {
             case 0x3b:
                 return gameMinutes() / 180 % 8;
             case 0x3c:
-                return object == null || object.npc == null ? 0 : alignment(object);
+                return object == null || object.npc == null ? 0 : combatAlignment(object);
             case 0x3d:
                 if (object != null) {
                     alignments.put(object, value);
@@ -1067,14 +1187,16 @@ final class UsecodeWorld implements Usecode.World {
             case 0x3e:
                 return bool(moveObject(args[0], object, list(args[1])));
             case 0x46:
-                if (simulation != null) simulation.sitDown(object, actor(args[1]));
+                if (simulation != null) {
+                    simulation.sitDown(object, actor(args[1]));
+                }
                 return 0;
             case 0x7f:
                 if (gumps != null && gumps.open() && object != null) {
                     gumps.say(object, Usecode.cleanText(string(args[1])));
                     return 0;
                 }
-                // Fall back to a world bark when the panel has closed.
+            // Fall back to a world bark when the panel has closed.
             case 0x40:
                 if (scripts != null && object != null) {
                     scripts.say(object, string(args[1]));
@@ -1090,51 +1212,80 @@ final class UsecodeWorld implements Usecode.World {
                     }
                     object.hidden = true;
                     oppressors.remove(object);
-                    if (scripts != null) scripts.forgetObject(object);
+                    if (scripts != null) {
+                        scripts.forgetObject(object);
+                    }
                 }
                 return 0;
             case 0x41:
                 return bool(simulation != null && scriptedCombat().prepare(object, args[1], integer(args[2]), actor(caller)));
+            case 0x47:
+                spawnNear(avatar, integer(args[0]), CombatAI.GOOD, false);
+                return 0;
+            case 0x4d:
+                if (object != null && object.npc != null && hasCombatant(object)) {
+                    spawnNear(object, object.shapeIndex, combatAlignment(object), true);
+                }
+                return 0;
             case 0x49:
-                if (object != null && object.npc != null) applyCombatDamage(null, object, 1, true);
+                if (object != null && object.npc != null) {
+                    applyCombatDamage(null, object, 1, 0, true);
+                }
                 return 0;
             case 0x4a:
                 return bool(CombatResolver.wins(random.nextInt(30), integer(args[0]), value));
             case 0x4b:
                 if (object != null && object.npc != null && value >= 0 && value <= 9) {
                     object.npc.attackMode = value;
-                    if (simulation != null) simulation.interruptCombat(object, false);
+                    if (simulation != null) {
+                        simulation.interruptCombat(object, false);
+                    }
                 }
                 return 0;
             case 0x4c: {
                 ObjectEntry other = actor(args[1]);
                 if (object != null && object.npc != null && object != other) {
-                    if (other == null || other.npc == null) oppressors.remove(object);
-                    else oppressors.put(object, other);
-                    if (simulation != null) simulation.interruptCombat(object, false);
+                    if (other == null || other.npc == null) {
+                        oppressors.remove(object);
+                    } else {
+                        oppressors.put(object, other);
+                    }
+                    if (simulation != null) {
+                        simulation.interruptCombat(object, false);
+                    }
                 }
                 return 0;
             }
             case 0x54:
                 return bool(simulation != null && scriptedCombat().attack(object, actor(args[1]), integer(args[2])));
             case 0x59:
-                if (simulation != null) scriptedCombat().quake = Math.min(5f, Math.max(0, integer(args[0])) * .1f);
+                if (simulation != null) {
+                    scriptedCombat().quake = Math.min(5f, Math.max(0, integer(args[0])) * .1f);
+                }
                 return 0;
             case 0x5d:
-                if (simulation != null) scriptedCombat().flash = .18f;
+                if (simulation != null) {
+                    scriptedCombat().flash = .18f;
+                }
                 return 0;
             case 0x61: {
                 ObjectEntry victim = actor(args[3]);
-                if (victim == null || simulation == null) return 0;
+                if (victim == null || simulation == null) {
+                    return 0;
+                }
                 scriptedCombat().damage(victim, integer(args[0]), value, integer(args[2]), true);
                 return 1;
             }
             case 0x71:
-                if (simulation != null) scriptedCombat().damage(object, 0, value, integer(args[2]), false);
+                if (simulation != null) {
+                    scriptedCombat().damage(object, 0, value, integer(args[2]), false);
+                }
                 return 0;
             case 0x76:
-                if (simulation != null) scriptedCombat().fire(object, value, integer(args[2]), integer(args[3]),
-                        integer(args[4]), integer(args[5]));
+                if (simulation != null) {
+                    scriptedCombat().fire(object, value, integer(args[2]), integer(args[3]),
+                            integer(args[4]), integer(args[5]));
+                }
                 return 0;
             case 0x42:
                 return object == null ? 0 : object.tz;
@@ -1187,10 +1338,14 @@ final class UsecodeWorld implements Usecode.World {
             case 0x6d:
                 return bool(barges != null && barges.aboard());
             case 0xaf:
-                if (barges != null && object != null && object.shapeIndex == Shapes.BARGE) barges.face(object, value);
+                if (barges != null && object != null && object.shapeIndex == Shapes.BARGE) {
+                    barges.face(object, value);
+                }
                 return 0;
             case 0x92:
-                if (object == avatar) return 0;
+                if (object == avatar) {
+                    return 0;
+                }
                 throw new UnsupportedOperationException("Remote camera view is unavailable");
             case 0x79:
                 return bool(scripts != null && scripts.scheduled(object));
@@ -1208,23 +1363,42 @@ final class UsecodeWorld implements Usecode.World {
                 }
                 return bool(object != null);
             case 0x88:
+                if (value == 6 && object != null && object == avatar) return 1;
+                if (object != null && object.npc != null && (value == 13 || value == 14)) {
+                    MonsterData info = inventory.record(object).monster;
+                    if (info != null) return bool(value == 13 ? info.powerSafe : info.deathSafe);
+                }
                 if (barges != null) {
-                    if (value == 10 || value == 26) return bool(barges.moving(object));
-                    if (value == 20) return barges.sailor == null ? 0 : barges.sailor;
-                    if (value == 21) return bool(barges.canLand(object));
-                    if (value == 24) return bool(object != null && inventory.record(object).isSolid());
+                    if (value == 10 || value == 26) {
+                        return bool(barges.moving(object));
+                    }
+                    if (value == 20) {
+                        return barges.sailor == null ? 0 : barges.sailor;
+                    }
+                    if (value == 21) {
+                        return bool(barges.canLand(object));
+                    }
+                    if (value == 24) {
+                        return bool(object != null && inventory.record(object).isSolid());
+                    }
                 }
                 if (value == 11 && object != null && object.owner != null) {
                     ObjectEntry holder = Inventory.outermost(object);
-                    if (holder == avatar || isParty(holder)) return 1;
+                    if (holder == avatar || isParty(holder)) {
+                        return 1;
+                    }
                 }
                 return object == null ? 0 : bool((objectFlags(object) & 1L << value) != 0);
             case 0x89:
             case 0x8a:
                 if (object != null) {
-                    if (barges != null && (value == 10 || value == 26)) barges.activate(object, id == 0x89);
-                    else if (barges != null && value == 20) barges.sailor = id == 0x89 ? object : null;
-                    else setFlag(object, value, id == 0x89);
+                    if (barges != null && (value == 10 || value == 26)) {
+                        barges.activate(object, id == 0x89);
+                    } else if (barges != null && value == 20) {
+                        barges.sailor = id == 0x89 ? object : null;
+                    } else {
+                        setFlag(object, value, id == 0x89);
+                    }
                 }
                 return 0;
             case 0x93: {
@@ -1270,6 +1444,9 @@ final class UsecodeWorld implements Usecode.World {
         if (bit < 0 || bit > 63) {
             throw new IllegalArgumentException("Invalid item flag");
         }
+        if (bit == 18 && !on) {
+            object.temporary = false;
+        }
         if (bit == 16 && object == avatar) {
             object.hidden = on;
         }
@@ -1306,6 +1483,16 @@ final class UsecodeWorld implements Usecode.World {
         return new Inventory(inventory.records, member);
     }
 
+    void partyMode(ObjectEntry member, int mode) {
+        if (member.npc.attackMode == mode || mode < 0 || mode >= CombatAI.MODES.length) return;
+        member.npc.attackMode = mode;
+        if (simulation != null) simulation.interruptCombat(member, false);
+    }
+
+    void guardMember(ObjectEntry member) {
+        for (ObjectEntry actor : actors.values()) actor.npc.guarded = actor == member;
+    }
+
     List<ObjectEntry> partyMembers() {
         List<ObjectEntry> result = new ArrayList<>();
         if (avatar != null) {
@@ -1319,19 +1506,25 @@ final class UsecodeWorld implements Usecode.World {
         return result;
     }
 
-    private List<Object> nearby(ObjectEntry center, int shape, int distance, boolean actorsOnly) {
-        return center == null ? new ArrayList<>() : nearby(center, x(center), y(center), shape, distance, actorsOnly, -359, -359);
+    private List<Object> nearby(ObjectEntry center, int shape, int distance, int mask) {
+        return center == null ? new ArrayList<>() : nearby(center, x(center), y(center), shape, distance, mask, -359, -359);
     }
 
-    private List<Object> nearby(ObjectEntry center, int tx, int ty, int shape, int distance, boolean actorsOnly,
+    private List<Object> nearby(ObjectEntry center, int tx, int ty, int shape, int distance, int mask,
             int quality, int frame) {
+        // BG find_nearby masks. Reveal requests invisible objects explicitly.
+        boolean actorsOnly = (mask & 12) != 0 && !(shape > 0 && mask == 4);
         List<Object> result = new ArrayList<>();
         for (ObjectEntry candidate : actorsOnly ? actors.values() : objects) {
-            if (candidate.hidden && candidate.npc != null || actorsOnly && isDead(candidate)) continue;
+            if (candidate.hidden && candidate.npc != null || (mask & 8) != 0 && isDead(candidate)) {
+                continue;
+            }
             if (candidate.owner == null && candidate.currentChunk != null && (shape < 0 || candidate.shapeIndex == shape)
                     && candidate != center && (quality == -359 || candidate.quality == quality)
                     && (frame == -359 || candidate.frameIndex == frame)
                     && Math.abs(x(candidate) - tx) <= distance && Math.abs(y(candidate) - ty) <= distance) {
+                if ((mask & 32) == 0 && (objectFlags(candidate) & 1L) != 0
+                        && ((mask & 64) == 0 || candidate != avatar && !isParty(candidate))) continue;
                 result.add(candidate);
             }
         }
@@ -1341,8 +1534,12 @@ final class UsecodeWorld implements Usecode.World {
     private List<Object> coordinates(Object ref) {
         if (ref instanceof List) {
             List<Object> values = list(ref);
-            if (values.size() == 4) return values.subList(1, 4);
-            if (values.size() >= 2) return values;
+            if (values.size() == 4) {
+                return values.subList(1, 4);
+            }
+            if (values.size() >= 2) {
+                return values;
+            }
         }
         ObjectEntry item = actor(ref);
         return item == null ? List.of() : position(Inventory.outermost(item));
@@ -1382,6 +1579,9 @@ final class UsecodeWorld implements Usecode.World {
 
     long objectFlags(ObjectEntry object) {
         long value = rawFlags(object);
+        if (object.temporary) {
+            value |= 1L << 18;
+        }
         if (object.npc != null) {
             for (ObjectEntry item : object.contents) {
                 if (item.owner == object && item.frameIndex == 0 && (item.inventorySlot == Equipment.Slot.FINGER.id
@@ -1404,7 +1604,9 @@ final class UsecodeWorld implements Usecode.World {
 
     void capture(SaveGame.World world, java.util.BitSet visited) {
         weather.capture(world);
-        if (barges != null) world.sailor = SaveGame.id(barges.sailor, visited);
+        if (barges != null) {
+            world.sailor = SaveGame.id(barges.sailor, visited);
+        }
         if (lastCreated != null && visited.get(lastCreated.objectId)) {
             world.lastCreated = lastCreated.objectId;
         }
@@ -1420,9 +1622,15 @@ final class UsecodeWorld implements Usecode.World {
             saved.effects = effects.snapshot(actor);
             saved.alignment = alignments.get(actor);
             saved.attackMode = actor.npc.attackMode;
+            saved.autoAid = actor.npc.autoAid;
+            saved.guarded = actor.npc.guarded;
             ObjectEntry other = oppressors.get(actor);
-            if (other != null && other.currentChunk != null) saved.oppressor = SaveGame.id(other, visited);
-            if (simulation != null) scriptedCombat().capture(actor, saved, visited);
+            if (other != null && other.currentChunk != null) {
+                saved.oppressor = SaveGame.id(other, visited);
+            }
+            if (simulation != null) {
+                scriptedCombat().capture(actor, saved, visited);
+            }
             saved.schedule = schedules.get(actor);
             if (simulation != null) {
                 saved.wakeAt = simulation.wakeAt(actor);
@@ -1436,7 +1644,9 @@ final class UsecodeWorld implements Usecode.World {
         flags.putAll(savedFlags);
         weather.restore(save.world);
         lastCreated = save.object(save.world.lastCreated);
-        if (barges != null) barges.sailor = save.object(save.world.sailor);
+        if (barges != null) {
+            barges.sailor = save.object(save.world.sailor);
+        }
         for (long[] timer : save.world.timers) {
             timers.put((int) timer[0], timer[1]);
         }
@@ -1450,8 +1660,14 @@ final class UsecodeWorld implements Usecode.World {
             properties.put(actor, stats);
             effects.restore(actor, saved.effects);
             actor.npc.attackMode = saved.attackMode;
-            if (saved.oppressor != 0) oppressors.put(actor, save.object(saved.oppressor));
-            if (simulation != null) scriptedCombat().restore(actor, saved, save);
+            actor.npc.autoAid = saved.autoAid;
+            actor.npc.guarded = saved.guarded;
+            if (saved.oppressor != 0) {
+                oppressors.put(actor, save.object(saved.oppressor));
+            }
+            if (simulation != null) {
+                scriptedCombat().restore(actor, saved, save);
+            }
             if (saved.alignment != null) {
                 alignments.put(actor, saved.alignment);
             }
@@ -1466,7 +1682,7 @@ final class UsecodeWorld implements Usecode.World {
         SaveGame.require(seen.cardinality() == actors.size(), "Incomplete actor data");
         for (ObjectEntry actor : actors.values()) {
             if (!actor.defeated && !actor.npc.dead && isDead(actor)
-                    && (actor.npc.spawnEgg != null || isParty(actor) || actor == avatar)) {
+                    && (actor.npc.generated() || isParty(actor) || actor == avatar)) {
                 leaveBody(actor);
             }
         }

@@ -42,7 +42,7 @@ final class NpcSimulation extends Action {
         ObjectEntry furniture, station;
         ObjectEntry opponent, unreachable;
         CombatControls.Order order;
-        double retryAt;
+        double retryAt, repositionAt;
         boolean fleeing;
         CombatSystem.Strike incoming;
         int floorX, floorY, floorZ;
@@ -427,7 +427,7 @@ final class NpcSimulation extends Action {
                 || !retreat && (blocker.opponent != null || blocker.type == COMBAT || combat.attacking(other))
                 || blocker.order != null || controls != null && controls.order(other) != null) return false;
         if (!companion) {
-            return mover == avatar && !blocker.walking && other.npc.spawnEgg == null
+            return mover == avatar && !blocker.walking && !other.npc.generated()
                     && !CombatAI.enemies(CombatAI.GOOD, usecode.combatAlignment(other));
         }
         if (mover == avatar) return true;
@@ -482,12 +482,20 @@ final class NpcSimulation extends Action {
         return combatAI.valid(actor, target);
     }
 
+    ObjectEntry avatarFlankPartner(ObjectEntry target) {
+        return combatAI.flankPartner(avatar, target);
+    }
+
+    boolean directed(ObjectEntry actor) {
+        return controls != null && controls.order(actor) != null;
+    }
+
     ObjectEntry opponent(ObjectEntry actor) {
         if (actor == avatar) {
             return controls == null ? null : controls.engagedOpponent();
         }
         State s = byActor.get(actor);
-        return s == null || !s.active || s.fleeing || combatAI.fleeing(actor) ? null : s.opponent;
+        return s == null || !s.active || s.order == null && (s.fleeing || combatAI.fleeing(actor)) ? null : s.opponent;
     }
 
     void interruptCombat(ObjectEntry actor, boolean changedSides) {
@@ -566,6 +574,7 @@ final class NpcSimulation extends Action {
             }
             changeOpponent(s, order == null ? null : order.target);
             s.order = order;
+            if (order != null) combat.prepare(s.actor, order.target);
         }
     }
 
@@ -919,7 +928,7 @@ final class NpcSimulation extends Action {
             s.walking = false;
             s.retries = 0;
         }
-        if (s.actor.npc.spawnEgg != null && s.type != SLEEP) {
+        if (s.actor.npc.generated() && s.type != SLEEP) {
             MonsterData info = world.record(s.actor.shapeIndex).monster;
             if (info != null && info.stationary()) {
                 enqueue(s, 5);
@@ -946,7 +955,7 @@ final class NpcSimulation extends Action {
         }
         switch (s.type) {
             case COMBAT:
-                if (s.actor.npc.spawnEgg != null) {
+                if (s.actor.npc.generated()) {
                     // Idle creatures roam locally between encounters.
                     roam(s, 4);
                     return;
@@ -969,7 +978,7 @@ final class NpcSimulation extends Action {
                 startWalk(s, s.ax + (s.type == 1 ? direction : 0), s.ay + (s.type == 2 ? direction : 0), s.az, 0);
                 return;
             case SLEEP:
-                if (s.actor.npc.spawnEgg != null) {
+                if (s.actor.npc.generated()) {
                     usecode.sleeping(s.actor, true);
                     s.motion.frame((s.actor.frameIndex & 48) + 13);
                     enqueue(s, 5);
@@ -1034,6 +1043,7 @@ final class NpcSimulation extends Action {
                 if (s.active && s.order == null && usecode.onDeck(s.actor)) {
                     ObjectEntry foe = combatAI.chooseFromDeck(s.actor, s.opponent, combat);
                     if (s.opponent != foe) changeOpponent(s, foe);
+                    combat.prepare(s.actor, foe);
                     partyThreatened |= foe != null;
                 }
                 continue;
@@ -1046,6 +1056,7 @@ final class NpcSimulation extends Action {
             if (next != s.opponent) {
                 changeOpponent(s, next);
             }
+            if (usecode.isParty(s.actor) && !combatAI.fleeing(s.actor)) combat.prepare(s.actor, next);
             if (next == avatar) {
                 threatened = true;
             }
@@ -1064,6 +1075,7 @@ final class NpcSimulation extends Action {
         }
         if (controls != null) {
             controls.encounter(threatened || partyThreatened, controls.autoTarget(combatAI));
+            combat.prepare(avatar, controls.engagedOpponent());
         }
         if (threatened || controls != null && controls.engagedOpponent() != null) {
             combat.enter(avatar);
@@ -1106,6 +1118,16 @@ final class NpcSimulation extends Action {
         }
     }
 
+    void resetCombatPath(ObjectEntry actor) {
+        State s = byActor.get(actor);
+        if (s == null) return;
+        s.search = null;
+        s.path = null;
+        s.walking = false;
+        s.retries = 0;
+        enqueue(s, STEP_SECONDS);
+    }
+
     private void updateEncounter(State s) {
         if (combat.attacking(s.actor)) {
             enqueue(s, STEP_SECONDS);
@@ -1119,7 +1141,7 @@ final class NpcSimulation extends Action {
         int tx = ActorMotion.x(target), ty = ActorMotion.y(target);
         MonsterData info = world.record(s.actor.shapeIndex).monster;
         boolean stationary = info != null && info.stationary();
-        boolean retreat = combatAI.fleeing(s.actor);
+        boolean retreat = s.order == null && combatAI.fleeing(s.actor);
         // Movement runs before impact resolution, so allow the impact tick to finish.
         if (retreat && s.incoming != null && combat.pending(s.incoming)) {
             enqueue(s, STEP_SECONDS / 2);
@@ -1131,6 +1153,12 @@ final class NpcSimulation extends Action {
             s.retries = 0;
         }
         s.fleeing = retreat;
+        if (retreat && combat.monsterAction(s.actor, target, world, true)) {
+            resetCombatPath(s.actor);
+            return;
+        }
+        if (usecode.isParty(s.actor) && s.order == null && !usecode.onDeck(s.actor)
+                && partyPosition(s, target, retreat)) return;
         if (stationary || !retreat && combat.inReach(world, s.actor, target)) {
             s.walking = false;
             s.path = null;
@@ -1157,10 +1185,49 @@ final class NpcSimulation extends Action {
             startWalk(s, x + dx * (8 + s.random.nextInt(8)), y + dy * (8 + s.random.nextInt(8)), s.actor.tz, 2);
         } else {
             // A swimmer may have a clear shot from the water but no path onto land.
-            int reach = info != null && info.swimOnly() ? usecode.combatStats(s.actor, CombatAI.distance(s.actor, target)).reach : 1;
+            int reach = usecode.isParty(s.actor) || info != null && info.swimOnly()
+                    ? combat.approachRange(s.actor, target) : 1;
             startWalk(s, tx, ty, target.tz, reach);
             s.search.opponent = target;
+            s.search.flankPartner = combatAI.flankPartner(s.actor, target);
         }
+    }
+
+    // Take a single legal step away, retaining sight and staying near the party.
+    private boolean partyPosition(State s, ObjectEntry target, boolean retreat) {
+        int d = CombatAI.distance(s.actor, target);
+        if (!retreat && (d > 2 || seconds < s.repositionAt || combat.ready(s.actor)
+                || combat.approachRange(s.actor, target) < 4)) return false;
+        int x = ActorMotion.x(s.actor), y = ActorMotion.y(s.actor);
+        int best = Integer.MIN_VALUE, bx = x, by = y, bz = s.actor.tz;
+        if (d < (retreat ? 6 : 3)) {
+            for (Direction dir : Direction.values()) {
+                int tx = x + dir.dx, ty = y + dir.dy;
+                int away = distance(target, tx, ty), home = distance(avatar, tx, ty);
+                // If the direct route is blocked, sidestep around the ally or wall.
+                int separation = Math.abs(tx - ActorMotion.x(target)) + Math.abs(ty - ActorMotion.y(target));
+                int oldSeparation = Math.abs(x - ActorMotion.x(target)) + Math.abs(y - ActorMotion.y(target));
+                if (home > 8 || away < d || away == d && separation <= oldSeparation) continue;
+                int z = s.motion.walkingLift(x, y, s.actor.tz, tx, ty, null);
+                if (z < 0 || !retreat && !world.canSeeActorFrom(s.actor, target, away, tx, ty, z)) continue;
+                int score = away * 16 - home * 2 - Math.abs(dir.dx) - Math.abs(dir.dy);
+                if (score > best) {
+                    best = score;
+                    bx = tx;
+                    by = ty;
+                    bz = z;
+                }
+            }
+        }
+        if (best != Integer.MIN_VALUE && s.motion.step(bx, by, bz)) {
+            s.repositionAt = seconds + 1.5;
+            resetCombatPath(s.actor);
+            return true;
+        }
+        if (!retreat) return false;
+        s.motion.stand();
+        resetCombatPath(s.actor);
+        return true;
     }
 
     private void startWalk(State s, int x, int y, int z, int tolerance) {

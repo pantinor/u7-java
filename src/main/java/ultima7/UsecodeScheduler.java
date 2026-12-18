@@ -18,13 +18,14 @@ final class UsecodeScheduler {
     private static final int MAX_EVENTS = 64, MAX_COMMANDS = 256;
     private final Usecode code;
     private final byte[] flags;
-    private final UsecodeWorld world;
+    final UsecodeWorld world;
     final PartyTorch partyTorch;
     private final WorldCollision map;
     private final EggActivation eggs;
     private boolean arriving;
-    private Runnable onArrival = () -> {};
-    private final MonsterSpawner creatures;
+    private Runnable onArrival = () -> {
+    };
+    final MonsterSpawner creatures;
     private final ObjectEntry avatar;
     private final List<ObjectEntry> actors;
     private final ArrayDeque<Event> events = new ArrayDeque<>();
@@ -142,7 +143,7 @@ final class UsecodeScheduler {
                     case 0x2c:
                         continue; // Finish-on-removal marker.
                     case 0x2d:
-                        if (target.npc == null || target.npc.spawnEgg != null) {
+                        if (target.npc == null || target.npc.generated()) {
                             world.remove(target);
                         }
                         cancelled = true;
@@ -152,11 +153,15 @@ final class UsecodeScheduler {
                         int height = target.tz + (op == 0x38 ? -1 : 1);
                         if (target.shapeIndex == Shapes.BARGE) {
                             world.barges.move(target, 0, 0, Math.max(0, Math.min(10, height)), false);
-                        } else motion.move(x(target), y(target), Math.max(0, Math.min(15, height)));
+                        } else {
+                            motion.move(x(target), y(target), Math.max(0, Math.min(15, height)));
+                        }
                         break;
                     case 0x46:
                         int frame = next();
-                        if (!casting || !world.onDeck(target)) motion.frame(frame);
+                        if (!casting || !world.onDeck(target)) {
+                            motion.frame(frame);
+                        }
                         break;
                     case 0x48:
                         if (target.egg != null) {
@@ -199,11 +204,15 @@ final class UsecodeScheduler {
                         break;
                     case 0x78: {
                         int amount = next(), type = next();
-                        if (world.scriptedCombat() != null) world.scriptedCombat().damage(target, 0, amount, type, false);
+                        if (world.scriptedCombat() != null) {
+                            world.scriptedCombat().damage(target, 0, amount, type, false);
+                        }
                         break;
                     }
                     case 0x7a:
-                        if (world.scriptedCombat() != null) world.scriptedCombat().release(target);
+                        if (world.scriptedCombat() != null) {
+                            world.scriptedCombat().release(target);
+                        }
                         break;
                     case 0x5a:
                         int weather = next() & 255;
@@ -216,7 +225,9 @@ final class UsecodeScheduler {
                         break;
                     case 0x59:
                         int facing = PlayerMovement.standingFrame(direction(next()));
-                        if (!casting || !world.onDeck(target)) motion.frame(facing);
+                        if (!casting || !world.onDeck(target)) {
+                            motion.frame(facing);
+                        }
                         break;
                     case 0x80:
                         enqueue(target, next(), next());
@@ -228,7 +239,9 @@ final class UsecodeScheduler {
                         if (op >= 0x30 && op <= 0x37) {
                             step(motion, op, 0);
                         } else if (op >= 0x61 && op <= 0x70) {
-                            if (!casting || !world.onDeck(target)) motion.frame((target.frameIndex & 48) + op - 0x61);
+                            if (!casting || !world.onDeck(target)) {
+                                motion.frame((target.frameIndex & 48) + op - 0x61);
+                            }
                         } else {
                             throw new IllegalArgumentException(String.format("Unsupported script command %02X", op));
                         }
@@ -252,6 +265,7 @@ final class UsecodeScheduler {
         actors = world.actors();
         creatures = world.encounters(map);
         eggs = new EggActivation(map, this, creatures);
+        map.bindEggs(eggs);
         partyTorch = new PartyTorch(world, this);
         world.bindScripts(this, map);
         // Black Gate starts with the Avatar hidden until the arrival sequence reveals them.
@@ -279,7 +293,9 @@ final class UsecodeScheduler {
         if (target.shapeIndex == Shapes.BARGE) {
             // One scripted ferry step spans four tiles.
             for (int i = 0; i < 4; i++) {
-                if (!world.barges.move(target, dir < 0 ? 0 : d.dx, dir < 0 ? 0 : d.dy, z, true)) break;
+                if (!world.barges.move(target, dir < 0 ? 0 : d.dx, dir < 0 ? 0 : d.dy, z, true)) {
+                    break;
+                }
             }
         } else if (dir < 0) {
             motion.move(x(target), y(target), z);
@@ -313,6 +329,15 @@ final class UsecodeScheduler {
     }
 
     boolean place(ObjectEntry item, int tx, int ty, int lift) {
+        if (!placeSpawn(item, tx, ty, lift)) {
+            return false;
+        }
+        map.itemPlaced(item);
+        return true;
+    }
+
+    // Egg creation itself must not set off another placement trigger.
+    boolean placeSpawn(ObjectEntry item, int tx, int ty, int lift) {
         if (item.npc != null || lift < 0 || lift > 15 || tx < 0 || ty < 0 || map.chunkAt(tx / 16, ty / 16) == null) {
             return false;
         }
@@ -334,6 +359,10 @@ final class UsecodeScheduler {
     }
 
     void say(ObjectEntry target, String text) {
+        if (target.npc != null && target.npc.generated()) {
+            ShapeRecord shape = map.record(target.shapeIndex);
+            if (shape != null && shape.monster != null && shape.monster.silent) return;
+        }
         String speech = Usecode.cleanText(text);
         if (!speech.isEmpty()) {
             if (speechListener != null) {
@@ -378,12 +407,13 @@ final class UsecodeScheduler {
     }
 
     String castSpell(int spell, ObjectEntry caster, ObjectEntry target, boolean automatic) {
-        // Poison and Sleep only accept double-click. Death Bolt treats a non-Avatar
-        // weapon event as a hit on the caller, so companions also use double-click.
-        int event = automatic && caster == avatar && spell != SpellCatalog.POISON && spell != SpellCatalog.SLEEP
+        // Death Bolt treats a non-Avatar weapon event as a hit on the caller.
+        int event = automatic && caster == avatar && SpellCatalog.weaponEvent(spell)
                 ? Usecode.WEAPON : Usecode.DOUBLE_CLICK;
         Usecode.Session session = code.start(SpellCatalog.BASE + spell, caster, event, flags, (id, args, caller) -> {
-            if (id == 0x33 && target != null) return List.of(target, x(target), y(target), target.tz);
+            if (id == 0x33 && target != null) {
+                return List.of(target, x(target), y(target), target.tz);
+            }
             if (id == 1 && world.actor(args[0]) == caster) {
                 // The casting sequence ends in a gesture. Restore the standing pose
                 // and hold movement until the callback has run.
@@ -396,27 +426,41 @@ final class UsecodeScheduler {
             }
             return world.intrinsic(id, args, caller);
         });
-        if (session.waiting() == Usecode.Wait.ERROR) return session.error();
+        if (session.waiting() == Usecode.Wait.ERROR) {
+            return session.error();
+        }
         return session.waiting() == Usecode.Wait.DONE ? null : "Unexpected spell prompt.";
     }
 
     String useTorch(Inventory source, ObjectEntry torch) {
-        if (!Inventory.isTorch(torch)) return "That is not a torch.";
+        if (!Inventory.isTorch(torch)) {
+            return "That is not a torch.";
+        }
         if (torch.owner == null) {
-            if (!map.canReach(avatar, torch)) return "Move closer to the torch.";
+            if (!map.canReach(avatar, torch)) {
+                return "Move closer to the torch.";
+            }
         } else if (!source.carried(torch)) {
             return "That torch is inaccessible.";
         }
         if (torch.shapeIndex == Inventory.TORCH) {
-            if (torch.quality == 255) return "That torch is spent.";
+            if (torch.quality == 255) {
+                return "That torch is spent.";
+            }
             if (torch.owner != null) {
                 String error = source.readyTorch(torch);
-                if (error != null) return error;
+                if (error != null) {
+                    return error;
+                }
             }
         }
         Usecode.Session session = interact(torch);
-        if (session == null) return "Torch script unavailable.";
-        if (session.waiting() == Usecode.Wait.ERROR) return session.error();
+        if (session == null) {
+            return "Torch script unavailable.";
+        }
+        if (session.waiting() == Usecode.Wait.ERROR) {
+            return session.error();
+        }
         return torch.shapeIndex == Inventory.LIT_TORCH ? "Torch lit." : "Torch extinguished.";
     }
 
@@ -427,6 +471,14 @@ final class UsecodeScheduler {
     Usecode.Session interact(ObjectEntry caller, Usecode.World context) {
         int function = functionFor(caller);
         return code.hasFunction(function) ? code.start(function, caller, flags, context) : null;
+    }
+
+    // This callback needs the dragon's location and inventory before the body is created.
+    void dragonDeath(ObjectEntry actor) {
+        if (!code.hasFunction(504)) return;
+        Usecode.Session session = code.start(504, actor, Usecode.INTERNAL, flags, world);
+        if (session.waiting() == Usecode.Wait.ERROR) output.accept(session.error());
+        else if (session.waiting() != Usecode.Wait.DONE) present.accept(actor, session);
     }
 
     void enqueue(ObjectEntry caller, int function, int event) {
@@ -458,7 +510,9 @@ final class UsecodeScheduler {
     }
 
     void forgetObject(ObjectEntry object) {
-        if (world.scriptedCombat() != null) world.scriptedCombat().cancel(object);
+        if (world.scriptedCombat() != null) {
+            world.scriptedCombat().cancel(object);
+        }
         events.removeIf(event -> event.caller == object);
         scripts.removeIf(script -> script.motion.actor == object);
         if (running != null && running.motion.actor == object) {
@@ -480,7 +534,9 @@ final class UsecodeScheduler {
 
     boolean casting(ObjectEntry actor) {
         for (Script script : scripts) {
-            if (script.motion.actor == actor && script.casting) return true;
+            if (script.motion.actor == actor && script.casting) {
+                return true;
+            }
         }
         return false;
     }
@@ -490,13 +546,17 @@ final class UsecodeScheduler {
     }
 
     boolean inside() {
-        if (avatar == null || avatar.currentChunk == null) return false;
+        if (avatar == null || avatar.currentChunk == null) {
+            return false;
+        }
         int roof = map.lowestBlockedLift(x(avatar), y(avatar), avatar.tz + 4);
         return roof >= 0 && roof < 31;
     }
 
     boolean water(List<Object> pos) {
-        if (pos.size() < 2 || pos.size() > 4) return false;
+        if (pos.size() < 2 || pos.size() > 4) {
+            return false;
+        }
         int offset = pos.size() == 4 ? 1 : 0;
         ObjectEntry item = offset == 1 ? world.actor(pos.get(0)) : null;
         if (item != null) {
@@ -504,9 +564,13 @@ final class UsecodeScheduler {
             return shape != null && shape.isWater();
         }
         int tx = integer(pos.get(offset)), ty = integer(pos.get(offset + 1));
-        if (tx < 0 || ty < 0) return false;
+        if (tx < 0 || ty < 0) {
+            return false;
+        }
         var chunk = map.chunkAt(tx / 16, ty / 16);
-        if (chunk == null || chunk.shapes == null) return false;
+        if (chunk == null || chunk.shapes == null) {
+            return false;
+        }
         var tile = chunk.shapes[ty % 16][tx % 16];
         ShapeRecord shape = tile == null ? null : map.record(tile.shapeIndex);
         return shape != null && shape.isWater();
@@ -540,15 +604,23 @@ final class UsecodeScheduler {
 
     boolean relocate(ObjectEntry actor, int tx, int ty, int lift, boolean party) {
         if (actor == null || actor.npc == null || world.isDead(actor) || lift < 0 || lift > 15
-                || tx < 0 || ty < 0 || map.chunkAt(tx / 16, ty / 16) == null) return false;
+                || tx < 0 || ty < 0 || map.chunkAt(tx / 16, ty / 16) == null) {
+            return false;
+        }
         world.beforeRelocation(actor, tx, ty, lift);
         ActorMotion motion = new ActorMotion(map, actor);
-        if (!motion.move(tx, ty, lift)) return false;
-        if (actor != avatar) actor.hidden = false; // Reintroduce a living NPC after remove_npc.
+        if (!motion.move(tx, ty, lift)) {
+            return false;
+        }
+        if (actor != avatar) {
+            actor.hidden = false; // Reintroduce a living NPC after remove_npc.
+        }
         motion.stand();
         if (actor == avatar) {
             arriving = true;
-            if (party) world.partyArrived();
+            if (party) {
+                world.partyArrived();
+            }
             onArrival.run();
         }
         return true;
@@ -575,7 +647,10 @@ final class UsecodeScheduler {
             return;
         }
         world.barges.update();
-        if (!arriving) checkEggs(hour, false);
+        eggs.tick(seconds, hour, avatar);
+        if (!arriving) {
+            checkEggs(hour, false);
+        }
         if (arriving) {
             // Exult checks destination eggs without recursively firing another teleport.
             checkEggs(hour, true);
@@ -603,7 +678,9 @@ final class UsecodeScheduler {
                 Usecode.Session session = code.start(e.function, e.caller, e.event, flags, context);
                 if (burning && e.caller.shapeIndex == Inventory.TORCH && e.caller.quality == 255) {
                     String message = partyTorch.burnedOut(e.caller, map);
-                    if (message != null) output.accept(message);
+                    if (message != null) {
+                        output.accept(message);
+                    }
                 }
                 if (session.waiting() == Usecode.Wait.ERROR) {
                     output.accept(session.error());

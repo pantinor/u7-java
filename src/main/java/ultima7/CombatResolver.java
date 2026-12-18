@@ -64,7 +64,7 @@ final class CombatResolver {
             }
             armor = protection;
             immunity = immune;
-            boolean spawned = actor.npc.spawnEgg != null;
+            boolean spawned = actor.npc.generated();
             if (attack == null && spawned && body != null && body.damage >= 0) {
                 attack = body;
             }
@@ -246,7 +246,7 @@ final class CombatResolver {
         int mask = 1 << type;
         if ((d.immunity & mask) != 0) {
             damage = 0;
-        } else if ((d.vulnerability & mask) != 0) {
+        } else if (damage < 127 && (d.vulnerability & mask) != 0) {
             damage *= 2;
         }
         return damage;

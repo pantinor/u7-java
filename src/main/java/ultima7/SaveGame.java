@@ -40,6 +40,7 @@ final class SaveGame {
     static final class ActorState {
 
         int object, spawnEgg, body, attackMode, oppressor;
+        boolean autoAid, guarded;
         int[] aim;
         Integer alignment, schedule;
         double wakeAt;
@@ -114,6 +115,7 @@ final class SaveGame {
         double nextProximity;
         int cursor, loopingEgg, torch, displaced;
         ArrayList<Task> tasks = new ArrayList<>();
+        ArrayList<int[]> encounters = new ArrayList<>();
         ArrayList<int[]> events = new ArrayList<>(), positions = new ArrayList<>();
     }
 
@@ -328,14 +330,14 @@ final class SaveGame {
                 deceased.body = object(state.body);
                 require(deceased.defeated && deceased.body.corpse, "Invalid body reference");
             }
-            if (state.spawnEgg == 0) {
+            if (state.spawnEgg == 0 && !creatures.containsKey(state.object)) {
                 continue;
             }
             Integer id = creatures.remove(state.object);
             ObjectEntry actor = object(state.object), egg = object(state.spawnEgg);
-            require(id != null && egg != null && egg.egg != null && egg.egg.type() == 1
-                    && egg.currentChunk != null, "Invalid creature source");
-            ShapeRecord source = game.records.get(egg.egg.data2 & 1023);
+            require(id != null && (state.spawnEgg == 0 || egg != null && egg.egg != null && egg.egg.type() == 1
+                    && egg.currentChunk != null), "Invalid creature source");
+            ShapeRecord source = game.records.get(actor.shapeIndex);
             require(source.isNpc() && source.monster != null, "Invalid creature shape");
             actor.npc = MonsterSpawner.actor(id, actor.shapeIndex, actor.frameIndex,
                     ActorMotion.x(actor), ActorMotion.y(actor), actor.tz, egg, source.monster);

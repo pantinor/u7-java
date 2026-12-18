@@ -37,7 +37,7 @@ final class RangedAttack {
             if (item.inventorySlot == Equipment.Slot.QUIVER.id && matches(inventory, item, family, cost)) return item;
         }
         for (ObjectEntry item : inventory.find(List.of(actor), -1, -1, -1)) {
-            if (matches(inventory, item, family, cost)) return item;
+            if (!inventory.insideLocked(item.owner) && matches(inventory, item, family, cost)) return item;
         }
         return null;
     }
@@ -81,6 +81,12 @@ final class RangedAttack {
         returning = false;
         explosive = weapon.explodes || ammo != null && ammo.explodes;
         unblockable = weapon.noBlocking || ammo != null && ammo.noBlocking;
+    }
+
+    void readyAmmo() {
+        if (inventory != null && weapon.ammo >= 0 && source != null && source.inventorySlot != Equipment.Slot.QUIVER.id) {
+            inventory.ready(source, Equipment.Slot.QUIVER);
+        }
     }
 
     ObjectEntry release() {

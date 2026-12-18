@@ -30,6 +30,22 @@ public class IndexedSurfaceTest {
     }
 
     @Test
+    public void invisiblePartyUsesBackgroundTransformInsideSilhouette() {
+        List<Xform> tables = transforms();
+        tables.get(0).outputIndices[5] = 9;
+        IndexedSurface surface = new IndexedSurface(3, 1, tables);
+        surface.reset(0, 0);
+        surface.draw(frame(3, 1, 5, 5, 5), 0, 0, false);
+        surface.draw(frame(3, 1, 7, 255, 8), 0, 0, false, false, 0, true);
+        int[] colors = new int[256];
+        colors[5] = 5;
+        colors[9] = 9;
+        var output = java.nio.IntBuffer.allocate(3);
+        surface.writeColors(colors, output);
+        assertEquals(output.array(), new int[]{9, 5, 9});
+    }
+
+    @Test
     public void selectionOutlinePreservesInteriorAndOcclusion() {
         IndexedSurface surface = new IndexedSurface(3, 3, transforms());
         Frame actor = frame(3, 3, 5, 5, 5, 5, 5, 5, 5, 5, 5);

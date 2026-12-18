@@ -42,6 +42,10 @@ final class IndexedSurface {
     }
 
     void draw(Frame frame, int worldX, int worldY, boolean translucent, boolean highlight, int outline) {
+        draw(frame, worldX, worldY, translucent, highlight, outline, false);
+    }
+
+    void draw(Frame frame, int worldX, int worldY, boolean translucent, boolean highlight, int outline, boolean invisible) {
         if ((highlight || outline != 0) && !hasHighlights) {
             if (highlighted == null) highlighted = new int[pixels.length];
             else Arrays.fill(highlighted, 0);
@@ -59,8 +63,9 @@ final class IndexedSurface {
                 if (color == GameData.Palette.TRANSPARENT_INDEX) {
                     continue;
                 }
-                if (translucent && color >= FIRST_TRANSLUCENT) {
-                    int table = 254 - color;
+                // Exult paints invisible party silhouettes with XFORM.TBL entry zero.
+                if (invisible || translucent && color >= FIRST_TRANSLUCENT) {
+                    int table = invisible ? 0 : 254 - color;
                     Xform transform = table < transforms.size() ? transforms.get(table) : null;
                     if (transform != null) {
                         pixels[dest] = transform.outputIndices[pixels[dest] & 255];

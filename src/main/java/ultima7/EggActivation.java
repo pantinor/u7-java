@@ -1,6 +1,8 @@
 package ultima7;
 
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import ultima7.GameData.Chunk;
@@ -15,7 +17,17 @@ final class EggActivation {
     static final int ONCE = 0x100, HATCHED = 0x200;
     private static final int TELEPORT = 7, PATH_SHAPE = 275, PATH_FRAME = 6, LINK_RANGE = 256;
     private static final int MONSTER = 1, MUSIC = 2, USECODE = 5, WEATHER = 8, NIGHT = 0x80, RESET = 0x8000;
+    private static final int MISSILE = 6, BUTTON = 10, PLACED = 6, EXTERNAL = 7;
     private final MonsterSpawner creatures;
+    private final Map<ObjectEntry, Encounter> active = new IdentityHashMap<>();
+    private double now;
+    private int hour;
+
+    private static final class Encounter {
+
+        final List<ObjectEntry> items = new ArrayList<>();
+        double nextShot;
+    }
     private final WorldCollision map;
     private final UsecodeScheduler scripts;
     private final Map<ObjectEntry, Position> previous = new IdentityHashMap<>();
@@ -39,20 +51,202 @@ final class EggActivation {
     }
 
     void activate(ObjectEntry egg) {
+        trigger(egg, true);
+    }
+
+    private boolean trigger(ObjectEntry egg, boolean forced) {
         EggData data = egg.egg;
-        if (isPathMarker(egg)) {
+        int word = data.typeWord;
+        if (isPathMarker(egg) || !available(word) || (word & NIGHT) != 0 && hour >= 5 && hour < 21) {
+            return false;
+        }
+        boolean success = forced || random.nextInt(100) < data.probability;
+        if (data.type() == MONSTER && creatures.creature(data)) {
+            hatchCreature(egg, success);
+            return false;
+        }
+        if (data.type() == TELEPORT && success) {
+            return teleport(egg);
+        }
+
+        boolean local = data.type() == MONSTER || data.type() == BUTTON || data.type() == MISSILE
+                || data.criteria() == EXTERNAL || data.criteria() == PLACED;
+        if (local) {
+            active.computeIfAbsent(egg, ignored -> new Encounter());
+        }
+        if (!success) {
+            if (!local || (word & ONCE) == 0) {
+                markHatched(egg);
+            }
+            return false;
+        }
+        switch (data.type()) {
+            case MONSTER:
+                if (!spawn(egg, active.get(egg))) {
+                    return false;
+                }
+                break;
+            case BUTTON:
+                // Mark first to break cycles of linked buttons.
+                markHatched(egg);
+                int radius = data.data1 & 255;
+                nearby(egg, radius == 0 ? 10 : radius, EXTERNAL);
+                return false;
+            case MISSILE:
+                launch(egg, active.get(egg));
+                break;
+            case WEATHER:
+                scripts.weatherEgg(egg);
+                break;
+            case MUSIC:
+                scripts.playMusic(data.data1);
+                loopingEgg = (data.data1 & 256) != 0 ? egg : null;
+                break;
+            case USECODE:
+                scripts.enqueue(egg, data.data2, Usecode.EGG_PROXIMITY);
+                break;
+            default:
+                return false;
+        }
+        markHatched(egg);
+        return false;
+    }
+
+    void placed(ObjectEntry item) {
+        if (item.egg == null && item.npc == null) {
+            nearby(item, 16, PLACED);
+        }
+    }
+
+    private void nearby(ObjectEntry source, int radius, int criterion) {
+        int sx = x(source), sy = y(source);
+        List<ObjectEntry> targets = new ArrayList<>();
+        for (int cy = Math.max(0, sy - radius) / 16; cy <= (sy + radius) / 16; cy++) {
+            for (int cx = Math.max(0, sx - radius) / 16; cx <= (sx + radius) / 16; cx++) {
+                Chunk chunk = map.chunkAt(cx, cy);
+                if (chunk == null) {
+                    continue;
+                }
+                for (ObjectEntry target : chunk.objects) {
+                    EggData data = target.egg;
+                    if (target == source || data == null || data.criteria() != criterion
+                            || target.shapeIndex == 776 || target.shapeIndex == 777 || data.probability == 0) {
+                        continue;
+                    }
+                    int distance = Math.max(Math.abs(x(target) - sx), Math.abs(y(target) - sy));
+                    if (distance > radius || criterion == PLACED && (distance > ((data.typeWord >>> 10) & 31)
+                            || Math.abs(target.tz - source.tz) >= 4)) {
+                        continue;
+                    }
+                    if (criterion == EXTERNAL && (data.typeWord & HATCHED) != 0) {
+                        continue;
+                    }
+                    targets.add(target);
+                }
+            }
+        }
+        for (ObjectEntry target : targets) {
+            if (target.currentChunk != null && trigger(target, false)) {
+                break;
+            }
+        }
+    }
+
+    private boolean spawn(ObjectEntry egg, Encounter group) {
+        group.items.removeIf(item -> !item.temporary);
+        if (!group.items.isEmpty()) {
+            return true;
+        }
+        EggData data = egg.egg;
+        int id = data.data2 & 1023;
+        ShapeRecord shape = map.record(id);
+        if (shape == null || shape.isNpc() || shape.frames == null || shape.frames.length == 0) {
+            return false;
+        }
+        int count = (data.data1 & 255) >>> 2;
+        count = count > 1 ? 1 + random.nextInt(count) : 1;
+        // Black Gate eggspawn.c scatters groups, but forces a single item at the exact tile.
+        int tx = x(egg), ty = y(egg);
+        for (int attempts = 0; attempts < 100 && group.items.size() < count; attempts++) {
+            if (count > 1) {
+                tx += random.nextInt(8) + random.nextInt(8) - 7;
+                ty += random.nextInt(8) + random.nextInt(8) - 7;
+                if (shape.isSolid() && (!scripts.hasRoom(null, id, data.data2 >>> 10, tx, ty, egg.tz)
+                        || !map.clearFlight(egg, null, x(egg), y(egg), egg.tz, tx, ty, egg.tz + shape.get3dHeight(), false))) {
+                    continue;
+                }
+            }
+            ObjectEntry item = scripts.world.spawnObject(egg, tx, ty);
+            if (item != null) {
+                group.items.add(item);
+            }
+            if (count == 1) {
+                break;
+            }
+        }
+        if (!group.items.isEmpty() && (id == 895 || id == 900 || id == 768)) {
+            scripts.world.playSound(7);
+        }
+        return !group.items.isEmpty();
+    }
+
+    private void launch(ObjectEntry egg, Encounter group) {
+        ScriptedCombat combat = scripts.world.scriptedCombat();
+        if (combat == null || now < group.nextShot) {
             return;
         }
-        if (data.type() == TELEPORT) {
-            if (available(data.typeWord)) {
-                teleport(egg);
+        if (combat.fireTrap(egg, scripts.world.actor(-356))) {
+            scripts.world.playSound(7);
+        }
+        int delay = egg.egg.data2 >>> 8;
+        group.nextShot = delay > 0 && (egg.egg.typeWord & ONCE) == 0 ? now + delay * .1 : 0;
+    }
+
+    void tick(double seconds, int hour, ObjectEntry avatar) {
+        now = seconds;
+        this.hour = hour;
+        for (var entry : active.entrySet()) {
+            ObjectEntry egg = entry.getKey();
+            Encounter group = entry.getValue();
+            if (group.nextShot == 0 || group.nextShot > now || egg.currentChunk == null) {
+                continue;
             }
-        } else if (data.type() == MONSTER) {
-            if (creatures.creature(data) && (data.typeWord & (ONCE | HATCHED)) != (ONCE | HATCHED)) {
-                hatchCreature(egg, true);
+            int criterion = egg.egg.criteria();
+            if (criterion == 1 || criterion == 2) {
+                ShapeRecord weapon = map.record(egg.egg.data1 & 1023);
+                if (weapon != null && CombatAI.distance(egg, avatar) <= weapon.weaponRange) {
+                    launch(egg, group);
+                    continue;
+                }
             }
-        } else {
-            scripts.enqueue(egg, data.data2, Usecode.EGG_PROXIMITY);
+            group.nextShot = 0;
+            clearHatched(egg);
+        }
+    }
+
+    private static void clearHatched(ObjectEntry egg) {
+        EggData d = egg.egg;
+        if ((d.typeWord & ONCE) == 0) {
+            egg.egg = new EggData(d.typeWord & ~HATCHED, d.probability, d.data1, d.data2);
+        }
+    }
+
+    private void unload(ObjectEntry avatar) {
+        var entries = active.entrySet().iterator();
+        while (entries.hasNext()) {
+            var entry = entries.next();
+            ObjectEntry egg = entry.getKey();
+            if (egg.currentChunk != null && Math.abs(x(egg) / 16 - x(avatar) / 16) <= 2
+                    && Math.abs(y(egg) / 16 - y(avatar) / 16) <= 2) {
+                continue;
+            }
+            for (ObjectEntry item : entry.getValue().items) {
+                if (item.temporary && item.currentChunk != null) {
+                    scripts.world.remove(item);
+                }
+            }
+            clearHatched(egg);
+            entries.remove();
         }
     }
 
@@ -121,6 +315,7 @@ final class EggActivation {
     }
 
     void update(ObjectEntry actor, boolean avatar, int hour, boolean arriving) {
+        this.hour = hour;
         Position old = previous.computeIfAbsent(actor, ignored -> new Position());
         int tx = x(actor), ty = y(actor);
         if (old.x == tx && old.y == ty && old.lift == actor.tz) {
@@ -128,6 +323,7 @@ final class EggActivation {
         }
         if (avatar) {
             creatures.unloadDistant(actor);
+            unload(actor);
         }
         if (avatar && loopingEgg != null && Math.max(Math.abs(tx - x(loopingEgg)), Math.abs(ty - y(loopingEgg)))
                 > ((loopingEgg.egg.typeWord >>> 10) & 31) + 1) {
@@ -149,47 +345,16 @@ final class EggActivation {
                             || egg.shapeIndex == 776 || egg.shapeIndex == 777) {
                         continue; // Moongates owns these.
                     }
-                    boolean creature = data.type() == MONSTER && creatures.creature(data);
-                    boolean portal = data.type() == TELEPORT && !isPathMarker(egg);
-                    if (!creature && !portal && data.type() != USECODE && data.type() != MUSIC && data.type() != WEATHER) {
+                    int type = data.type();
+                    if (type != MONSTER && type != BUTTON && type != MISSILE && type != TELEPORT
+                            && type != USECODE && type != MUSIC && type != WEATHER) {
                         continue;
                     }
-                    if (arriving && (portal || data.type() == MUSIC)) {
+                    if (arriving && (type == TELEPORT || type == MUSIC)) {
                         continue;
                     }
-                    int word = data.typeWord;
-                    if (!available(word)) {
-                        continue;
-                    }
-                    if ((word & NIGHT) != 0 && hour >= 5 && hour < 21) {
-                        continue;
-                    }
-                    if (crossed(egg, actor, avatar, old)) {
-                        boolean success = random.nextInt(100) < data.probability;
-                        if (portal) {
-                            if (success && teleport(egg)) {
-                                return;
-                            }
-                            if (!success) {
-                                markHatched(egg);
-                            }
-                            continue;
-                        }
-                        if (creature) {
-                            hatchCreature(egg, success);
-                            continue;
-                        }
-                        markHatched(egg);
-                        if (success) {
-                            if (data.type() == WEATHER) {
-                                scripts.weatherEgg(egg);
-                            } else if (data.type() == MUSIC) {
-                                scripts.playMusic(data.data1);
-                                loopingEgg = (data.data1 & 256) != 0 ? egg : null;
-                            } else {
-                                scripts.enqueue(egg, data.data2, Usecode.EGG_PROXIMITY);
-                            }
-                        }
+                    if (crossed(egg, actor, avatar, old) && trigger(egg, false)) {
+                        return;
                     }
                 }
             }
@@ -210,7 +375,7 @@ final class EggActivation {
             case 0:
                 // A cached monster egg can first become eligible inside the area (e.g. at dusk).
                 if (egg.egg.type() == MONSTER && (egg.egg.typeWord & HATCHED) == 0) {
-                    return avatar && cached(dx, dy) && !creatures.attempted(egg);
+                    return avatar && cached(dx, dy) && !creatures.attempted(egg) && !active.containsKey(egg);
                 }
                 return avatar && cached(dx, dy) && !cached(ox, oy);
             case 1:
@@ -247,10 +412,43 @@ final class EggActivation {
 
     void capture(SaveGame.Scripts scripts, java.util.BitSet visited) {
         scripts.loopingEgg = SaveGame.id(loopingEgg, visited);
+        for (var entry : active.entrySet()) {
+            if (entry.getKey().currentChunk == null) {
+                continue;
+            }
+            Encounter group = entry.getValue();
+            group.items.removeIf(item -> !item.temporary || item.currentChunk == null);
+            int[] row = new int[2 + group.items.size()];
+            row[0] = SaveGame.id(entry.getKey(), visited);
+            row[1] = group.nextShot == 0 ? 0 : Math.max(1, (int) Math.round((group.nextShot - now) * 1000));
+            for (int i = 0; i < group.items.size(); i++) {
+                row[i + 2] = SaveGame.id(group.items.get(i), visited);
+            }
+            scripts.encounters.add(row);
+        }
         previous.forEach((actor, pos) -> scripts.positions.add(new int[]{SaveGame.id(actor, visited), pos.x, pos.y, pos.lift}));
     }
 
     void restore(SaveGame save) {
+        now = save.world.seconds;
+        for (int[] row : save.scripts.encounters) {
+            SaveGame.require(row.length >= 2 && row[1] >= 0, "Invalid egg state");
+            ObjectEntry egg = save.object(row[0]);
+            SaveGame.require(egg != null && egg.egg != null && !active.containsKey(egg)
+                    && (row[1] == 0 || egg.egg.type() == MISSILE), "Invalid egg source");
+            Encounter group = new Encounter();
+            if (row[1] > 0) {
+                group.nextShot = now + row[1] / 1000.0;
+            }
+            for (int i = 2; i < row.length; i++) {
+                ObjectEntry item = save.object(row[i]);
+                SaveGame.require(item != null && item.currentChunk != null && item.npc == null
+                        && item.egg == null && !item.fixed && !item.temporary, "Invalid temporary item");
+                item.temporary = true;
+                group.items.add(item);
+            }
+            active.put(egg, group);
+        }
         loopingEgg = save.object(save.scripts.loopingEgg);
         SaveGame.require(loopingEgg == null || loopingEgg.egg != null, "Invalid music egg");
         for (int[] row : save.scripts.positions) {

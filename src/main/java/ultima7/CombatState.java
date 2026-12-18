@@ -6,6 +6,7 @@ final class CombatState {
     private int points;
     private double elapsed;
     CombatSystem.Strike strike;
+    boolean consideredAbility;
 
     void advance(double delta, int dexterity) {
         if (strike != null || ready()) {
@@ -30,6 +31,7 @@ final class CombatState {
         if (!ready()) {
             throw new IllegalStateException("Action not ready");
         }
+        consideredAbility = false;
         points -= COST;
     }
 }

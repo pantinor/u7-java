@@ -266,6 +266,7 @@ final class CombatControls {
 
     ObjectEntry engagedOpponent() {
         Order current = order(avatar);
+        if (current == null && (avatar.npc.attackMode == CombatAI.FLEE || avatar.npc.attackMode == CombatAI.MANUAL)) return null;
         return current == null || current.target == null ? automatic : current.magic == null ? current.target : null;
     }
 
@@ -308,7 +309,16 @@ final class CombatControls {
         if (world.barges != null && world.barges.driving()) {
             return steer(o);
         }
-        if (o == null && automatic != null) {
+        if (o == null && automatic != null && avatar.npc.attackMode == CombatAI.FLEE && !movement.hasInput()) {
+            int d = CombatAI.distance(avatar, automatic);
+            if (d >= RETREAT_DISTANCE || !enemy(avatar, automatic)) return false;
+            for (Direction dir : Direction.values()) {
+                int dx = x(avatar) + dir.dx - x(automatic), dy = y(avatar) + dir.dy - y(automatic);
+                if (Math.max(Math.abs(dx), Math.abs(dy)) > d && movement.tryMove(dir)) return true;
+            }
+            return false;
+        }
+        if (o == null && automatic != null && avatar.npc.attackMode != CombatAI.MANUAL) {
             o = new Order(automatic, 0, 0, 0, null, -1);
         }
         if (o == null) {
@@ -333,8 +343,10 @@ final class CombatControls {
             goalX = tx;
             goalY = ty;
             pathIndex = 0;
-            path = new NpcPathfinder(map, new ActorMotion(map, avatar), tx, ty, tz, foe == null ? 0 : 1);
+            path = new NpcPathfinder(map, new ActorMotion(map, avatar), tx, ty, tz,
+                    foe == null ? 0 : simulation.combat.approachRange(avatar, foe));
             path.opponent = foe;
+            if (foe != null) path.flankPartner = simulation.avatarFlankPartner(foe);
         }
         path.advance(NpcSimulation.PATH_SLICE);
         if (!path.done) {

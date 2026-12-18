@@ -223,6 +223,8 @@ public class GameScreen extends InputAdapter implements Screen {
         mapViewPort = new ScreenViewport(camera);
 
         renderer = new U7MapRenderer(game, unitScale);
+        renderer.setInvisible(actor -> (usecodeWorld.objectFlags(actor) & 1) != 0,
+                actor -> actor == avatar || usecodeWorld.isParty(actor));
 
         SequenceAction seq2 = Actions.action(SequenceAction.class);
         seq2.addAction(Actions.delay(PlayerMovement.STEP_SECONDS));

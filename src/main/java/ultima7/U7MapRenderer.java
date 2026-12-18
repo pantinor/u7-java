@@ -30,6 +30,14 @@ public class U7MapRenderer implements MapRenderer, Disposable {
 
     private float stateTime = 0;
     private final GameData game;
+    private java.util.function.Predicate<ObjectEntry> invisible = actor -> false;
+
+    private java.util.function.Predicate<ObjectEntry> partyMember = actor -> false;
+
+    void setInvisible(java.util.function.Predicate<ObjectEntry> invisible, java.util.function.Predicate<ObjectEntry> partyMember) {
+        this.invisible = invisible;
+        this.partyMember = partyMember;
+    }
     private final ObjectRendering objects;
     private final float unitScale;
     private final float dim;
@@ -253,6 +261,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
             if (peek) {
                 candidates.removeIf(object -> Shapes.isRoofOrMountain(object.shapeIndex));
             }
+            candidates.removeIf(o -> o.npc != null && invisible.test(o) && !partyMember.test(o));
             drawnObjects = objects.orderObjects(candidates, stateTime, worldView,
                     peek ? WorldVisibility.NO_CUTOFF : visibility.getCutoffLift());
             drawnObjects.removeIf(object -> object == draggedObject || object.owner != null);
@@ -343,12 +352,13 @@ public class U7MapRenderer implements MapRenderer, Disposable {
 
         int worldX = hotspotX - frame.xleft;
         int worldY = hotspotY - frame.yabove;
+        boolean veiled = e.npc != null && invisible.test(e);
         indexedSurface.draw(frame, worldX, worldY, rec.isTranslucent(),
-                highlightItems && Inventory.movable(e, rec), e == focused ? 0xff4030ff : e == selected ? 0x37acffff : 0);
+                highlightItems && Inventory.movable(e, rec), e == focused ? 0xff4030ff : e == selected ? 0x37acffff : 0, veiled);
         if (weather != null) {
             return;
         }
-        if (rec.isTranslucent() && frame.hasTranslucentPixels()) {
+        if (veiled || rec.isTranslucent() && frame.hasTranslucentPixels()) {
             ResolvedSprite resolved = resolvedSprites.computeIfAbsent(frame, ResolvedSprite::new);
             batch.flush();
             indexedSurface.copySpriteColors(frame, worldX, worldY, game.dayPalette(),

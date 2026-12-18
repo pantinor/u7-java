@@ -15,6 +15,17 @@ public final class WorldCollision {
     private final Region[][] regions;
     private final List<ShapeRecord> records;
     private NpcSimulation simulation;
+    private EggActivation eggs;
+
+    void bindEggs(EggActivation eggs) {
+        this.eggs = eggs;
+    }
+
+    void itemPlaced(ObjectEntry item) {
+        if (eggs != null) {
+            eggs.placed(item);
+        }
+    }
 
     void bindSimulation(NpcSimulation simulation) {
         this.simulation = simulation;
@@ -23,12 +34,18 @@ public final class WorldCollision {
     // Path searches only probe. Actual steps repeat the checks against current positions.
     boolean passActor(ObjectEntry mover, int fromX, int fromY, int lift, int x, int y, boolean commit) {
         if (simulation == null || mover == null || mover.npc == null || x < 0 || y < 0
-                || Math.max(Math.abs(fromX - x), Math.abs(fromY - y)) != 1) return false;
+                || Math.max(Math.abs(fromX - x), Math.abs(fromY - y)) != 1) {
+            return false;
+        }
         Chunk chunk = chunkAt(x / 16, y / 16);
-        if (chunk == null) return false;
+        if (chunk == null) {
+            return false;
+        }
         for (ObjectEntry other : chunk.objects) {
             if (other == mover || other.npc == null || other.tz != lift || other.tx != x % 16 || other.ty != y % 16
-                    || other.hidden || other.defeated || !record(other.shapeIndex).isSolid()) continue;
+                    || other.hidden || other.defeated || !record(other.shapeIndex).isSolid()) {
+                continue;
+            }
             return simulation.makeRoom(mover, other, fromX, fromY, lift, commit);
         }
         return false;
@@ -82,10 +99,12 @@ public final class WorldCollision {
                 return -1;
             }
         }
-        MonsterData monster = actor != null && actor.npc != null && actor.npc.spawnEgg != null
+        MonsterData monster = actor != null && actor.npc != null && actor.npc.generated()
                 ? record(actor.shapeIndex).monster : null;
         // A deck or a low quay is solid support for walkers, not water for swimmers.
-        if (lift > 0 && monster != null && monster.swimOnly()) return -1;
+        if (lift > 0 && monster != null && monster.swimOnly()) {
+            return -1;
+        }
         if (lift == 0) {
             int modes = monster == null || monster.stationary() ? MonsterData.WALK : monster.movement;
             int required = terrain.isWater() ? MonsterData.SWIM : MonsterData.WALK;
@@ -209,19 +228,29 @@ public final class WorldCollision {
 
     // Untargeted script missiles can strike the first solid footprint along the ray.
     ObjectEntry missileContact(ObjectEntry source, int x, int y, int lift) {
-        if (x < 0 || y < 0) return null;
+        if (x < 0 || y < 0) {
+            return null;
+        }
         for (int cy = y / 16; cy <= y / 16 + 1; cy++) {
             for (int cx = x / 16; cx <= x / 16 + 1; cx++) {
                 Chunk chunk = chunkAt(cx, cy);
-                if (chunk == null) continue;
+                if (chunk == null) {
+                    continue;
+                }
                 for (ObjectEntry o : chunk.objects) {
-                    if (o == source || o.hidden || o.defeated || o.corpse || o.egg != null) continue;
+                    if (o == source || o.hidden || o.defeated || o.corpse || o.egg != null) {
+                        continue;
+                    }
                     ShapeRecord shape = record(o.shapeIndex);
-                    if (shape == null || !shape.isSolid() && o.npc == null && o.shapeIndex != 704) continue;
+                    if (shape == null || !shape.isSolid() && o.npc == null && o.shapeIndex != 704) {
+                        continue;
+                    }
                     int dx = ActorMotion.x(o) - x, dy = ActorMotion.y(o) - y;
                     if (dx >= 0 && dx < shape.get3dXtiles(o.frameIndex)
                             && dy >= 0 && dy < shape.get3dYtiles(o.frameIndex)
-                            && lift >= o.tz && lift < o.tz + shape.get3dHeight()) return o;
+                            && lift >= o.tz && lift < o.tz + shape.get3dHeight()) {
+                        return o;
+                    }
                 }
             }
         }

@@ -31,21 +31,30 @@ final class SpellCatalog {
         0xff, 0x8e, 0x3e, 0x0f, 0xf0, 0x1a, 0x0d, 0x1a
     };
 
-    static final int MASS_CURE = 20, HEAL = 25, GREAT_HEAL = 44, RESTORATION = 63, RESURRECT = 68;
+    static final int CURE = 9, MASS_CURE = 20, PROTECTION = 21, HEAL = 25, GREAT_HEAL = 44, RESTORATION = 63, RESURRECT = 68;
 
     static final int FIRE_BLAST = 18, PARALYZE = 28, POISON = 30, SLEEP = 31, LIGHTNING = 33, DEATH_BOLT = 57;
+    static final int CURSE = 24, PROTECT_ALL = 27, MASS_CURSE = 35, REVEAL = 37, CHARM = 40,
+            INVISIBILITY = 45, MASS_SLEEP = 47, CAUSE_FEAR = 48, MASS_CHARM = 61, MASS_MIGHT = 62, INVISIBILITY_ALL = 67;
     static final int COMBAT_RANGE = 9;
 
     static boolean offensive(int id) {
-        return id == FIRE_BLAST || id == PARALYZE || id == POISON || id == SLEEP || id == LIGHTNING || id == DEATH_BOLT;
+        return weaponEvent(id) || id == POISON || id == SLEEP || id == CURSE || id == CHARM;
+    }
+
+    // Only these BG scripts accept a weapon event to initiate a cast.
+    static boolean weaponEvent(int id) {
+        return id == FIRE_BLAST || id == PARALYZE || id == LIGHTNING || id == DEATH_BOLT;
     }
 
     static boolean targeted(int id) {
-        return offensive(id) || id == 0 || id == 9 || id == HEAL || id == GREAT_HEAL || id == RESURRECT;
+        return offensive(id) || id == INVISIBILITY || id == 0 || id == CURE || id == PROTECTION || id == HEAL || id == GREAT_HEAL || id == RESURRECT;
     }
 
     static boolean supported(int id) {
-        return targeted(id) || id == 4 || id == 8 || id == 13 || id == 14 || id == 15 || id == 19 || id == MASS_CURE || id == RESTORATION;
+        return targeted(id) || id == 4 || id == 8 || id == 13 || id == 14 || id == 15 || id == 19 || id == MASS_CURE || id == RESTORATION
+                || id == PROTECT_ALL || id == MASS_CURSE || id == REVEAL || id == MASS_SLEEP
+                || id == CAUSE_FEAR || id == MASS_CHARM || id == MASS_MIGHT || id == INVISIBILITY_ALL;
     }
 
     static final String[] DESCRIPTIONS = {
@@ -77,7 +86,7 @@ final class SpellCatalog {
         "Use an object from afar. A distant lever or switch can be operated without walking up to it.",
         "Send your sight ahead to scout beyond walls and other obstacles while the party stays behind.",
         // Circle 24
-        "Weaken one enemy's defenses for a short time, making it easier for the party to land a blow.",
+        "Hurl a curse at one foe. A successful curse lowers strength, dexterity, intelligence and combat skill by three for a time.",
         "Restore half the health a wounded person has lost. Great Heal can mend the remaining injuries.",
         "Call a cloud of biting insects to harry nearby enemies from every direction.",
         "Extend the ward of Protection to the entire party, making each companion harder to hit.",
@@ -89,22 +98,22 @@ final class SpellCatalog {
         "Call a wild animal to your side. The creature fights against the party's enemies.",
         "Call a bolt of lightning down upon a chosen foe, striking it with electrical force.",
         "Bind a virtue stone to your current location. Marking it again replaces its previous destination.",
-        "Weaken the defenses of a group of enemies, making them easier to strike for a short time.",
+        "Attempt to curse each visible creature outside the party nearby. Each curse temporarily weakens all four combat attributes.",
         "Travel with the party to the place stored in a virtue stone. First use Mark at the destination.",
         "Strip away nearby invisibility, bringing hidden creatures and objects back into view.",
         "Speak with spirits of the recently departed. The power to hear them fades at sunrise.",
         "Break the enchantment sealing a magically locked door or chest so it can be opened.",
         // Circle 40
-        "Turn an enemy into a temporary ally, or free someone already under a charm.",
+        "Send a magical bolt at one enemy. If the target fails to resist, it fights for your side for a time.",
         "Compel nearby creatures and people to dance. The caster and companions remain free to act.",
         "Remove a magical barrier at the chosen spot, clearing a path through a field of fire, poison, sleep or energy.",
         "Launch a fiery orb that bursts at its destination. Anyone close to the impact may be caught in the blast.",
         "Mend all of one person's wounds, restoring the health that Heal would recover only in part.",
-        "Hide the caster from ordinary senses for a time, allowing passage past watchful foes.",
+        "Hide one party member for a time. Creatures that see through invisibility can still attack.",
         "Raise a wall of flames across a passage. Anyone attempting to cross it risks being burned.",
-        "Send a group of foes into magical sleep, leaving them helpless until they awaken.",
+        "Put nearby visible creatures outside the party to sleep. Bystanders can also be affected.",
         // Circle 48
-        "Fill nearby creatures outside the party with terror, driving them to flee from the caster.",
+        "Drive intelligent creatures outside the party to flee. Nearby bystanders can also be affected.",
         "Make a copy of a mortal creature. The copy shares the original's allegiance, so choose an ally carefully.",
         "Encircle a target with flames. Anyone entering or leaving the ring risks being burned.",
         "Set the ground ablaze beneath each enemy the caster can see, striking several foes at once.",
@@ -118,8 +127,8 @@ final class SpellCatalog {
         "Place an explosive enchantment on a target. The delay gives you time to move the party clear of the blast.",
         "Raise a barrier of crackling energy that shocks creatures attempting to cross it.",
         "Release an electrified fog that spreads out from the caster and shocks enemies caught in its path.",
-        "Bring a group of foes under a charm, turning them against their former allies for a time.",
-        "Temporarily double the strength and combat skill of every member of the party.",
+        "Attempt to charm nearby visible creatures outside the party. Those affected temporarily fight on your side.",
+        "Temporarily increase each companion's strength, dexterity, intelligence and combat skill by up to 15 points each.",
         "Restore the entire party to health, healing wounds and lifting poison, paralysis and harmful enchantments.",
         // Circle 64
         "Destroy nearly all life in Britannia, including friends and companions. The devastation is permanent.",

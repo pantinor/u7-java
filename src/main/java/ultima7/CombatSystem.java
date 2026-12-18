@@ -13,6 +13,7 @@ final class CombatSystem {
     private final Map<ObjectEntry, CombatState> states = new IdentityHashMap<>();
     private final UsecodeWorld world;
     private final CombatResolver resolver;
+    private final Random random;
     private final Consumer<String> trace;
     private java.util.function.IntConsumer sound = id -> {
     };
@@ -74,6 +75,7 @@ final class CombatSystem {
 
     CombatSystem(UsecodeWorld world, Random random, Consumer<String> trace) {
         this.world = world;
+        this.random = random;
         resolver = new CombatResolver(random);
         this.trace = trace;
     }
@@ -142,6 +144,31 @@ final class CombatSystem {
                 && world.health(actor) > 0 && !world.cannotAct(actor, false);
     }
 
+    void prepare(ObjectEntry actor, ObjectEntry target) {
+        if (target == null || attacking(actor) || world.scripted(actor) || world.cannotAct(actor, false)
+                || actor != world.actor(-356) && !world.isParty(actor) || world.combatAlignment(actor) != CombatAI.GOOD
+                || world.combatBook(actor) != null) return;
+        world.inventoryFor(actor).prepareCombat(CombatAI.distance(actor, target), world.onDeck(actor));
+    }
+
+    int approachRange(ObjectEntry actor, ObjectEntry target) {
+        SpellCasting magic = world.combatBook(actor);
+        if (magic != null && magic.readyForCombat() && magic.usefulAgainst(target)) return SpellCatalog.COMBAT_RANGE;
+        return world.combatStats(actor, CombatAI.distance(actor, target)).reach;
+    }
+
+    boolean monsterAction(ObjectEntry actor, ObjectEntry target, WorldCollision map, boolean fleeing) {
+        CombatState state = states.get(actor);
+        if (state == null || state.consideredAbility || state.strike != null || !ready(actor)) return false;
+        // Roll once per affordable attack, never once per rendered frame.
+        state.consideredAbility = true;
+        if (MonsterAbilities.act(world, map, actor, target, fleeing, random)) {
+            state.spend();
+            return true;
+        }
+        return false;
+    }
+
     void animate(double delta, NpcSimulation simulation, WorldCollision map) {
         if (advanceShots(delta, simulation, map)) return;
         if (states.isEmpty()) {
@@ -164,6 +191,17 @@ final class CombatSystem {
             }
             if (strike == null) {
                 if (!state.ready() || waitingForReturn(actor)) continue;
+                if (monsterAction(actor, target, map, false)) {
+                    simulation.resetCombatPath(actor);
+                    continue;
+                }
+                if (actor.npc.autoAid && !simulation.directed(actor)) {
+                    SpellCasting aid = world.equippedBook(actor, false);
+                    if (aid != null && aid.aid()) {
+                        state.spend();
+                        continue;
+                    }
+                }
                 SpellCasting magic = world.combatBook(actor);
                 if (magic != null) {
                     if (!magic.readyForCombat()) {
@@ -201,6 +239,9 @@ final class CombatSystem {
                 }
                 if (attack.shot != null) {
                     projectiles.add(new Projectile(map, actor, target, attack));
+                    if (actor.npc.generated() && attack.shot.weapon.readySpell && !world.isParty(actor)) {
+                        MonsterAbilities.readySpell(actor, world.inventoryFor(actor), random);
+                    }
                     break;
                 }
                 impact(actor, target, attack);
@@ -230,7 +271,7 @@ final class CombatSystem {
         CombatResolver.Stats defense = world.combatStats(target);
         CombatResolver.Result result = roll(actor, target, attack, defense);
         boolean conscious = world.health(target) > 0;
-        int damage = world.applyCombatDamage(actor.npc == null ? null : actor, target, result.damage);
+        int damage = world.applyCombatDamage(actor.npc == null ? null : actor, target, result.damage, attack.type);
         String powers = result.hit ? resolver.applyPowers(world, actor, target, attack, defense, damage) : "";
         if (result.hit) {
             world.weaponHit(target, attack.usecode);

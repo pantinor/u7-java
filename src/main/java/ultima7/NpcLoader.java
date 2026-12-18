@@ -207,10 +207,15 @@ public final class NpcLoader {
         public final String name;
         public final boolean used, dead;
         ObjectEntry spawnEgg;
+
+        boolean generated() {
+            return spawnEgg != null || id >= MonsterSpawner.FIRST_ID;
+        }
         int usecode = -1;
         boolean met;
         final int[] properties = new int[12];
         int attackMode;
+        boolean autoAid, guarded;
         final List<ObjectEntry> inventory = new ArrayList<>();
 
         Npc(int id, String name, int x, int y, int lift, int shape, int frame,

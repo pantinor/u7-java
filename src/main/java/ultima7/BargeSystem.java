@@ -209,7 +209,7 @@ final class BargeSystem {
                         continue;
                     }
                     ShapeRecord shape = map.record(o.shapeIndex);
-                    if (shape == null || o.tz < b.tz || o.npc != null && o.npc.spawnEgg != null
+                    if (shape == null || o.tz < b.tz || o.npc != null && o.npc.generated()
                             && shape.monster != null && shape.monster.swimOnly()) {
                         continue;
                     }

@@ -328,6 +328,12 @@ public class GameDataTest {
             assertEquals(stats.<Label>findActor("stats-Level-1").getText().toString(), "2");
             assertEquals(stats.<Label>findActor("stats-Training Points-1").getText().toString(), "3");
             assertTrue(stats.<Label>findActor("stats-Conditions-1").getText().toString().contains("Poisoned"));
+            com.badlogic.gdx.scenes.scene2d.ui.SelectBox<String> mode = stats.findActor("stats-mode-1");
+            mode.setSelectedIndex(CombatAI.PROTECT);
+            assertEquals(f.npc.npc.attackMode, CombatAI.PROTECT);
+            click(stats.findActor("stats-aid-1"));
+            assertTrue(f.npc.npc.autoAid);
+            verify(close, never()).run();
             click(otherHp);
             verify(close).run();
             stats.hide(null);
@@ -653,6 +659,7 @@ public class GameDataTest {
                 ObjectEntry drake = next.actors().stream().filter(o -> o.npc.spawnEgg == source).findFirst().orElseThrow();
                 assertEquals(drake.shapeIndex, 505);
                 assertTrue(drake.contents.stream().anyMatch(i -> i.shapeIndex == 857));
+                assertEquals(next.combatStats(drake, 6).shot.sprite, 857);
                 var inventory = new Inventory(copy.records, next.actor(-356));
                 ObjectEntry bag = inventory.create(802, 0, 0);
                 assertTrue(inventory.transfer(bag, drake));
@@ -665,6 +672,7 @@ public class GameDataTest {
                 ObjectEntry body = drake.body;
                 assertEquals(body.shapeIndex, 778);
                 assertEquals(body.frameIndex & 31, 8);
+                assertFalse(body.contents.stream().anyMatch(i -> i.shapeIndex == 857));
                 assertTrue(inventory.container(body));
                 assertSame(bag.owner, body);
                 assertEquals(bag.inventorySlot, -1);
@@ -1649,6 +1657,9 @@ public class GameDataTest {
             world.intrinsic(0x4c, new Object[]{mayor, avatar}, avatar);
             assertEquals(world.intrinsic(0x41, new Object[]{avatar,
                     ItemInteraction.tile(ActorMotion.x(avatar) + 2, ActorMotion.y(avatar), 0), 630}, wand), 1);
+            world.partyMode(world.actor(-1), CombatAI.PROTECT);
+            world.actor(-1).npc.autoAid = true;
+            world.guardMember(avatar);
             SaveGame snapshot = SaveGame.capture(game, world, sim, scripts, "Trinsic", null);
             sim.scriptedCombat.cancel(avatar);
             Inventory.detach(wand);
@@ -1680,6 +1691,9 @@ public class GameDataTest {
                 assertEquals(loaded.object(door.objectId).frameIndex, 9);
                 assertSame(loaded.object(key.objectId).owner, loaded.object(bag.objectId));
                 assertEquals(clock.gameMinutes(), sim.gameMinutes());
+                assertEquals(next.actor(-1).npc.attackMode, CombatAI.PROTECT);
+                assertTrue(next.actor(-1).npc.autoAid);
+                assertTrue(next.actor(-356).npc.guarded);
                 assertEquals(next.weather.type(), WorldWeather.FOG);
                 next.weather.update(clock.gameMinutes() + 15, next.actor(-356));
                 assertEquals(next.weather.type(), WorldWeather.CLEAR);

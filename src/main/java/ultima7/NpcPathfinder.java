@@ -39,7 +39,7 @@ final class NpcPathfinder {
     boolean done;
     List<Node> path;
     int expanded;
-    ObjectEntry opponent;
+    ObjectEntry opponent, flankPartner;
 
     static boolean adjacent(WorldCollision world, ObjectEntry actor, ObjectEntry other, int x, int y, int z) {
         if (Math.abs(z - other.tz) > 1) {
@@ -140,6 +140,11 @@ final class NpcPathfinder {
     }
 
     private int estimate(int x, int y, int z) {
+        // Prefer a different side from our ally, but still accept the front in a doorway.
+        if (flankPartner != null && opponent != null && tolerance == 1 && adjacent(world, motion.actor, opponent, x, y, z)) {
+            int dot = (x - gx) * (ActorMotion.x(flankPartner) - gx) + (y - gy) * (ActorMotion.y(flankPartner) - gy);
+            return dot > 0 ? 32 : dot == 0 ? 8 : 0;
+        }
         int dx = Math.max(0, Math.abs(x - gx) - tolerance), dy = Math.max(0, Math.abs(y - gy) - tolerance);
         return 10 * Math.max(dx, dy) + 4 * Math.min(dx, dy);
     }

@@ -19,6 +19,8 @@ final class MonsterSpawner {
     private final WorldCollision map;
     private final UsecodeWorld world;
     private final Map<ObjectEntry, List<ObjectEntry>> encounters = new IdentityHashMap<>();
+    // Summons and split creatures have no source egg and cannot keep one hatched.
+    private final List<ObjectEntry> independent = new ArrayList<>();
     private final Random random = new Random();
 
     MonsterSpawner(WorldCollision map, UsecodeWorld world, List<ObjectEntry> objects) {
@@ -27,6 +29,8 @@ final class MonsterSpawner {
         for (ObjectEntry o : objects) {
             if (o.npc != null && o.npc.spawnEgg != null) {
                 encounters.computeIfAbsent(o.npc.spawnEgg, k -> new ArrayList<>()).add(o);
+            } else if (o.npc != null && o.npc.generated()) {
+                independent.add(o);
             } else if (o.egg != null && o.egg.type() == 1 && (o.egg.typeWord & EggActivation.HATCHED) != 0
                     && creature(o.egg)) {
                 encounters.computeIfAbsent(o, k -> new ArrayList<>());
@@ -46,10 +50,10 @@ final class MonsterSpawner {
 
     static NpcLoader.Npc actor(int id, int shape, int frame, int tx, int ty, int lift,
             ObjectEntry egg, MonsterData info) {
-        int alignment = alignment(egg.egg, info);
+        int alignment = egg == null ? info.alignment : alignment(egg.egg, info);
         String name = Shapes.SHAPE_NAMES.getOrDefault(shape, "Creature").replace('_', ' ').toLowerCase(Locale.ROOT);
         NpcLoader.Npc npc = new NpcLoader.Npc(id, name, tx, ty, lift, shape, frame, true, false,
-                alignment << 3, egg.egg.data1 >>> 8);
+                alignment << 3, egg == null ? NpcSimulation.COMBAT : egg.egg.data1 >>> 8);
         npc.spawnEgg = egg;
         return npc;
     }
@@ -78,7 +82,7 @@ final class MonsterSpawner {
             if (!motion.frame(frame) && !motion.frame(0)) {
                 break;
             }
-            if (!place(egg, entry, motion)) {
+            if (!place(egg, entry, motion, 5)) {
                 break;
             }
             info.initialize(entry.npc, random);
@@ -89,8 +93,41 @@ final class MonsterSpawner {
         return !group.isEmpty();
     }
 
-    private boolean place(ObjectEntry egg, ObjectEntry entry, ActorMotion motion) {
-        for (int radius = 0; radius <= 5; radius++) {
+    ObjectEntry spawnNear(ObjectEntry center, int shape, int side, boolean split) {
+        ShapeRecord record = map.record(shape);
+        if (record == null || !record.isNpc() || record.monster == null || record.frames == null) return null;
+        MonsterData info = record.monster;
+        ObjectEntry entry = new ObjectEntry();
+        entry.shapeIndex = shape;
+        entry.npc = actor(world.nextCreatureId(), shape, 0, x(center), y(center), center.tz, null, info);
+        ActorMotion motion = new ActorMotion(map, entry);
+        int size = Math.max(record.get3dXtiles(0), record.get3dYtiles(0));
+        if (!motion.frame(0) || !place(center, entry, motion, split ? size : 5)) return null;
+        if (split) {
+            int[] stats = world.actorProperties(center);
+            System.arraycopy(stats, 0, entry.npc.properties, 0, stats.length);
+            entry.npc.attackMode = center.npc.attackMode;
+            // Copy intrinsic weapons without duplicating the original's physical loot.
+            Inventory inventory = world.inventoryFor(entry);
+            for (ObjectEntry item : center.contents) {
+                ShapeRecord weapon = map.record(item.shapeIndex);
+                if (weapon != null && weapon.readySpell) {
+                    inventory.addLoot(entry, 1, item.shapeIndex, item.quality, item.frameIndex);
+                }
+            }
+            MonsterAbilities.readySpell(entry, inventory, null);
+        } else {
+            info.initialize(entry.npc, random);
+            world.equipCreature(entry, info, random);
+        }
+        independent.add(entry);
+        world.registerCreature(entry);
+        world.setCreatureSide(entry, side);
+        return entry;
+    }
+
+    private boolean place(ObjectEntry egg, ObjectEntry entry, ActorMotion motion, int limit) {
+        for (int radius = 0; radius <= limit; radius++) {
             for (int dy = -radius; dy <= radius; dy++) {
                 for (int dx = -radius; dx <= radius; dx++) {
                     if (Math.max(Math.abs(dx), Math.abs(dy)) != radius) {
@@ -110,6 +147,7 @@ final class MonsterSpawner {
                             break;
                         }
                     }
+                    if (entry.npc.spawnEgg == null && !map.canSeeActorFrom(entry, egg, limit, tx, ty, lift)) continue;
                     if (!occupied && motion.move(tx, ty, lift)) {
                         return true;
                     }
@@ -120,6 +158,7 @@ final class MonsterSpawner {
     }
 
     void forget(ObjectEntry creature) {
+        independent.removeIf(other -> other == creature);
         List<ObjectEntry> group = encounters.get(creature.npc.spawnEgg);
         if (group != null) {
             group.removeIf(o -> o == creature);
@@ -127,6 +166,10 @@ final class MonsterSpawner {
     }
 
     void unloadDistant(ObjectEntry avatar) {
+        for (int i = independent.size() - 1; i >= 0; i--) {
+            ObjectEntry creature = independent.get(i);
+            if (!world.isParty(creature) && !near(avatar, creature)) world.remove(creature);
+        }
         Iterator<Map.Entry<ObjectEntry, List<ObjectEntry>>> it = encounters.entrySet().iterator();
         while (it.hasNext()) {
             var encounter = it.next();

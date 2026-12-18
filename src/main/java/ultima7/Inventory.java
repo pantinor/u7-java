@@ -62,7 +62,9 @@ final class Inventory {
 
     int poolReagents(List<ObjectEntry> party) {
         int moved = 0;
-        for (int frame = 0; frame < 8; frame++) moved += pool(party, SpellCatalog.REAGENT, frame);
+        for (int frame = 0; frame < 8; frame++) {
+            moved += pool(party, SpellCatalog.REAGENT, frame);
+        }
         return moved;
     }
 
@@ -72,7 +74,9 @@ final class Inventory {
         int available = 0, held = 0;
         long room = (long) capacity(holder) - weight(holder);
         for (ObjectEntry stack : find(party, shape, -1, frame)) {
-            if (!stackable(stack)) continue;
+            if (!stackable(stack)) {
+                continue;
+            }
             available += quantity(stack);
             if (outermost(stack) == holder) {
                 own.add(stack);
@@ -87,17 +91,27 @@ final class Inventory {
         int target = 0;
         while (target < available) {
             int amount = Math.min(MAX_STACK, available - target);
-            while (amount > 0 && weight(create(shape, amount, frame)) > room) amount--;
-            if (amount == 0) break;
+            while (amount > 0 && weight(create(shape, amount, frame)) > room) {
+                amount--;
+            }
+            if (amount == 0) {
+                break;
+            }
             room -= weight(create(shape, amount, frame));
             target += amount;
-            if (amount < MAX_STACK) break;
+            if (amount < MAX_STACK) {
+                break;
+            }
         }
-        if (target < held) return 0;
+        if (target < held) {
+            return 0;
+        }
 
         int needed = target - held;
         for (ObjectEntry stack : donors) {
-            if (needed == 0) break;
+            if (needed == 0) {
+                break;
+            }
             int amount = quantity(stack);
             if (amount <= needed) {
                 own.add(stack);
@@ -115,12 +129,16 @@ final class Inventory {
     String combineItems() {
         Map<Integer, List<ObjectEntry>> groups = new LinkedHashMap<>();
         for (ObjectEntry item : find(Collections.singletonList(holder), -1, -1, -1)) {
-            if (item.shapeIndex == GOLD || !stackable(item)) continue;
+            if (item.shapeIndex == GOLD || !stackable(item)) {
+                continue;
+            }
             int key = item.shapeIndex == SpellCatalog.REAGENT ? 1024 + item.frameIndex : item.shapeIndex;
             groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(item);
         }
         groups.values().removeIf(group -> group.size() < 2);
-        if (groups.isEmpty()) return "No matching items to combine.";
+        if (groups.isEmpty()) {
+            return "No matching items to combine.";
+        }
 
         long projected = weight(holder);
         for (List<ObjectEntry> stacks : groups.values()) {
@@ -133,7 +151,9 @@ final class Inventory {
                 projected += weight(create(stacks.get(0).shapeIndex, Math.min(total, MAX_STACK), 0));
             }
         }
-        if (projected > capacity(holder)) return "Too heavy to combine.";
+        if (projected > capacity(holder)) {
+            return "Too heavy to combine.";
+        }
         for (List<ObjectEntry> stacks : groups.values()) {
             repack(stacks, stacks.stream().mapToInt(this::quantity).sum());
         }
@@ -143,7 +163,9 @@ final class Inventory {
     private void repack(List<ObjectEntry> stacks, int remaining) {
         for (ObjectEntry stack : stacks) {
             detach(stack);
-            if (remaining == 0) continue;
+            if (remaining == 0) {
+                continue;
+            }
             int amount = Math.min(remaining, MAX_STACK);
             setQuantity(stack, amount);
             stack.owner = holder;
@@ -215,7 +237,9 @@ final class Inventory {
 
     String store(ObjectEntry item, ObjectEntry destination) {
         String error = storageError(item, destination);
-        if (error != null) return error;
+        if (error != null) {
+            return error;
+        }
         return transfer(item, destination) ? null : "Too heavy to carry.";
     }
 
@@ -256,23 +280,33 @@ final class Inventory {
     // Only merge stacks of the incoming item. Looting must not reorganize other possessions.
     String take(ObjectEntry item) {
         String error = store(item, holder);
-        if (error != null || !stackable(item)) return error;
+        if (error != null || !stackable(item)) {
+            return error;
+        }
         int remaining = quantity(item);
         for (ObjectEntry stack : find(List.of(holder), item.shapeIndex, -1, -1)) {
             if (stack == item || !stackable(stack)
-                    || item.shapeIndex == SpellCatalog.REAGENT && stack.frameIndex != item.frameIndex) continue;
+                    || item.shapeIndex == SpellCatalog.REAGENT && stack.frameIndex != item.frameIndex) {
+                continue;
+            }
             int add = Math.min(remaining, MAX_STACK - quantity(stack));
-            if (add <= 0) continue;
+            if (add <= 0) {
+                continue;
+            }
             setQuantity(stack, quantity(stack) + add);
             remaining -= add;
             setQuantity(item, remaining);
-            if (remaining == 0) break;
+            if (remaining == 0) {
+                break;
+            }
         }
         return null;
     }
 
     int takeAll(ObjectEntry container, List<ObjectEntry> recipients) {
-        if (locked(container) || insideLocked(container.owner)) return 0;
+        if (locked(container) || insideLocked(container.owner)) {
+            return 0;
+        }
         int moved = 0;
         List<ObjectEntry> loot = new ArrayList<>(container.contents);
         loot.sort(java.util.Comparator.comparingInt(this::weight).reversed());
@@ -287,7 +321,9 @@ final class Inventory {
                     space = free;
                 }
             }
-            if (best != null && best.take(item) == null) moved++;
+            if (best != null && best.take(item) == null) {
+                moved++;
+            }
         }
         return moved;
     }
@@ -358,6 +394,7 @@ final class Inventory {
         item.owner = null;
         item.currentChunk = null;
         item.inventorySlot = -1;
+        item.temporary = false; // Picked-up items no longer expire with the encounter.
     }
 
     boolean setQuantity(ObjectEntry item, int quantity) {
@@ -435,7 +472,9 @@ final class Inventory {
         }
         ObjectEntry item = new ObjectEntry();
         item.shapeIndex = shape;
-        if (shape == Spellbook.SHAPE) item.spellbook = new Spellbook();
+        if (shape == Spellbook.SHAPE) {
+            item.spellbook = new Spellbook();
+        }
         item.quality = Math.max(0, quality);
         item.frameIndex = Math.max(0, frame);
         return item;
@@ -525,35 +564,100 @@ final class Inventory {
     }
 
     // Keep the book readied when a one-handed weapon and a spare hand allow it.
+    // Keep a usable readied weapon. Choose a replacement when range or ammunition demands it.
+    private ObjectEntry combatWeapon(int distance, boolean rangedOnly) {
+        ObjectEntry best = null;
+        int score = Integer.MIN_VALUE;
+        boolean offhandBusy = false;
+        for (ObjectEntry item : holder.contents) {
+            if (item.inventorySlot == Equipment.Slot.OTHER_HAND.id) offhandBusy = true;
+            if (item.inventorySlot == Equipment.Slot.HAND.id && (item.spellbook != null || isTorch(item))) return null;
+        }
+        for (ObjectEntry item : visible(holder)) {
+            ShapeRecord w = record(item);
+            boolean held = readied(item) && item.inventorySlot == Equipment.Slot.HAND.id;
+            if (w == null || w.damage < 0 || item.fixed || w.readySpell || item.shapeIndex == 702
+                    || item.shapeIndex == 704 || !held && (w.explodes || w.readyType == 18 && offhandBusy
+                    || !Equipment.slots(item, w).contains(Equipment.Slot.HAND))) continue;
+            // Don't throw a carried melee weapon away or use up a wand without a player choice.
+            if (!held && (w.ammo == -2 || w.weaponUse != 3 && w.weaponUse != 0 && !w.returns)) continue;
+            RangedAttack shot = RangedAttack.select(this, holder, item, w, holder.npc.properties[0],
+                    holder.npc.properties[4], distance);
+            if (w.weaponUse == 3 && shot == null || rangedOnly && (shot == null || shot.range < distance)) continue;
+            if (held && (shot != null && distance > 1 || shot == null && distance <= Math.max(2, w.weaponRange))) return item;
+            int value = w.damage + w.weaponBonus + (held ? 4 : 0);
+            if (distance > 2 && shot != null && shot.range >= distance) value += 256;
+            if (distance == 1 && shot == null) value += 256;
+            if (value > score) {
+                score = value;
+                best = item;
+            }
+        }
+        return best;
+    }
+
+    boolean hasRangedOption(int distance) {
+        return combatWeapon(distance, true) != null;
+    }
+
+    void prepareCombat(int distance, boolean deck) {
+        ObjectEntry weapon = combatWeapon(distance, deck && distance > 1);
+        if (weapon == null) return;
+        if (!readied(weapon) || weapon.inventorySlot != Equipment.Slot.HAND.id) {
+            if (ready(weapon, Equipment.Slot.HAND) != null) return;
+        }
+        RangedAttack shot = RangedAttack.select(this, holder, weapon, record(weapon),
+                holder.npc.properties[0], holder.npc.properties[4], distance);
+        if (shot != null) shot.readyAmmo();
+    }
+
     void readyFallback(ObjectEntry book) {
         ObjectEntry weapon = null, offhand = null;
         int score = -1;
         for (ObjectEntry item : visible(holder)) {
             ShapeRecord info = record(item);
-            if (item.owner == holder && item.inventorySlot == Equipment.Slot.OTHER_HAND.id) offhand = item;
-            if (info == null || info.damage < 0 || item.fixed || !Equipment.slots(item, info).contains(Equipment.Slot.HAND)) continue;
-            if (info.weaponUse == 3 && RangedAttack.select(this, holder, item, info, 0, 0, 1) == null) continue;
-            if (item.owner == holder && item.inventorySlot == Equipment.Slot.HAND.id) return;
+            if (item.owner == holder && item.inventorySlot == Equipment.Slot.OTHER_HAND.id) {
+                offhand = item;
+            }
+            if (info == null || info.damage < 0 || item.fixed || !Equipment.slots(item, info).contains(Equipment.Slot.HAND)) {
+                continue;
+            }
+            if (info.weaponUse == 3 && RangedAttack.select(this, holder, item, info, 0, 0, 1) == null) {
+                continue;
+            }
+            if (item.owner == holder && item.inventorySlot == Equipment.Slot.HAND.id) {
+                return;
+            }
             int value = info.damage + info.weaponBonus;
             if (value > score) {
                 score = value;
                 weapon = item;
             }
         }
-        if (weapon == null) return;
+        if (weapon == null) {
+            return;
+        }
         boolean keep = record(weapon).readyType != 18 && (offhand == null || offhand == weapon);
-        if (ready(weapon, Equipment.Slot.HAND) == null && keep) ready(book, Equipment.Slot.OTHER_HAND);
+        if (ready(weapon, Equipment.Slot.HAND) == null && keep) {
+            ready(book, Equipment.Slot.OTHER_HAND);
+        }
     }
 
     String readyTorch(ObjectEntry item) {
-        if (!carried(item) || insideLocked(item.owner)) return "That torch is inaccessible.";
-        if (readied(item) && inHand(item)) return null;
+        if (!carried(item) || insideLocked(item.owner)) {
+            return "That torch is inaccessible.";
+        }
+        if (readied(item) && inHand(item)) {
+            return null;
+        }
         int occupied = 0;
         for (ObjectEntry other : holder.contents) {
             occupied |= Equipment.occupied(other, record(other));
         }
         for (Equipment.Slot slot : new Equipment.Slot[]{Equipment.Slot.OTHER_HAND, Equipment.Slot.HAND}) {
-            if ((occupied & (1 << slot.id)) == 0) return ready(item, slot);
+            if ((occupied & (1 << slot.id)) == 0) {
+                return ready(item, slot);
+            }
         }
         return "Free a hand to light the torch.";
     }
@@ -594,7 +698,9 @@ final class Inventory {
     }
 
     String dropNear(ObjectEntry item, WorldCollision collision, ObjectEntry center) {
-        if (center == null || center.currentChunk == null) return "No nearby ground.";
+        if (center == null || center.currentChunk == null) {
+            return "No nearby ground.";
+        }
         int x = ActorMotion.x(center), y = ActorMotion.y(center), lift = center.tz;
         for (int pass = 0; pass < 2; pass++) {
             for (int radius = 1; radius <= 2; radius++) {
@@ -635,7 +741,9 @@ final class Inventory {
             for (int dx = -radius; dx <= radius; dx++) {
                 for (int dy = -radius; dy <= radius; dy++) {
                     if (x + dx >= 0 && y + dy >= 0
-                            && place(item, collision, x + dx, y + dy, lift, false) == null) return;
+                            && place(item, collision, x + dx, y + dy, lift, false) == null) {
+                        return;
+                    }
                 }
             }
         }
@@ -658,6 +766,7 @@ final class Inventory {
         item.frame = record(item).frames == null ? null : record(item).frame(item.frameIndex);
         item.flat = record(item).get3dHeight() == 0;
         chunk.objects.add(item);
+        collision.itemPlaced(item);
         return null;
     }
 

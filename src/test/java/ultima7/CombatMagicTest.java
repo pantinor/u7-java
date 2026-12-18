@@ -22,7 +22,7 @@ public class CombatMagicTest {
         Scene(int spell, int mana) throws Exception {
             f.data.shape(761, false, false, 1, 1, 1).tfa[1] = Shapes.spellbook;
             f.data.shape(842, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
-            for (int id : new int[]{72, 408, 424, 527, 540, 807, 856}) {
+            for (int id : new int[]{72, 80, 281, 408, 424, 527, 540, 807, 856}) {
                 f.data.shape(id, false, false, 1, 1, 1).frames = f.data.records.get(100).frames;
             }
             f.data.records.get(761).weight = 20;
@@ -56,7 +56,7 @@ public class CombatMagicTest {
     }
 
     @DataProvider public Object[][] missiles() {
-        return new Object[][]{{18, 856}, {28, 408}, {30, 424}, {31, 72}, {33, 807}, {57, 527}};
+        return new Object[][]{{18, 856}, {24, 281}, {40, 80}, {28, 408}, {30, 424}, {31, 72}, {33, 807}, {57, 527}};
     }
 
     @Test(dataProvider = "missiles")
@@ -91,6 +91,104 @@ public class CombatMagicTest {
             assertEquals(f.sim.combat.projectiles.get(0).shot.weapon.num, weapon);
             assertEquals(s.mana(), 15 - spell / 8);
             assertFalse(f.sim.combat.ready(f.avatar));
+        }
+    }
+
+    @Test public void autoCastSkipsProtectedAndAlreadyAffectedFoes() throws Exception {
+        for (int spell : new int[]{24, 40}) {
+            try (Scene s = new Scene(spell, 20)) {
+                var f = s.f;
+                f.world.intrinsic(0x4c, new Object[]{f.npc, f.avatar}, f.avatar);
+                assertTrue(s.magic.usefulAgainst(f.npc));
+                f.world.setFlag(f.npc, StatusEffects.PROTECTION, true);
+                assertFalse(s.magic.usefulAgainst(f.npc));
+                f.world.setFlag(f.npc, StatusEffects.PROTECTION, false);
+                f.world.setFlag(f.npc, spell == 24 ? StatusEffects.CURSE : StatusEffects.CHARM, true);
+                assertFalse(s.magic.usefulAgainst(f.npc));
+                if (spell == 40) assertFalse(f.sim.validOpponent(f.npc, f.avatar));
+                f.world.effects.update(130);
+                assertTrue(f.sim.validOpponent(f.npc, f.avatar));
+                assertTrue(s.magic.usefulAgainst(f.npc));
+            }
+        }
+    }
+
+    @DataProvider public Object[][] wards() {
+        return new Object[][]{{21, 9}, {27, 9}, {45, 0}, {62, 12}, {67, 0}};
+    }
+
+    @Test(dataProvider = "wards")
+    public void partyWardsExpire(int spell, int flag) throws Exception {
+        try (Scene s = new Scene(spell, 20)) {
+            var f = s.f;
+            f.world.setFlag(f.npc, 6, true);
+            boolean single = spell == 21 || spell == 45;
+            assertNull(s.magic.cast(spell, single ? f.npc : null));
+            for (int i = 1; i <= 30; i++) s.scripts.update(i * .12, 12);
+            long mask = 1L << flag;
+            assertEquals(f.world.objectFlags(f.npc) & mask, mask, s.messages.toString());
+            assertEquals(f.world.objectFlags(f.avatar) & mask, single ? 0L : mask);
+            f.world.effects.update(130);
+            assertEquals(f.world.objectFlags(f.npc) & mask, 0L);
+            assertEquals(f.world.objectFlags(f.avatar) & mask, 0L);
+        }
+    }
+
+    @DataProvider public Object[][] massEffects() {
+        return new Object[][]{{35, 3}, {61, 2}};
+    }
+
+    @Test(dataProvider = "massEffects")
+    public void massSpellsRollPerVisibleNonPartyTarget(int spell, int flag) throws Exception {
+        try (Scene s = new Scene(spell, 20)) {
+            var f = s.f;
+            Usecode code = new Usecode(Path.of(TestGameData.directory(), "USECODE"));
+            byte[] flags = new byte[2048];
+            flags[0x3b] = 1;
+            // Drive the original random branch deterministically, including the failed roll.
+            for (int step = 0; step < 4; step++) {
+                f.world.setFlag(f.npc, 6, step == 0);
+                f.world.setFlag(f.npc, 0, step == 1);
+                int roll = step == 2 ? 1 : 2;
+                var session = code.start(SpellCatalog.BASE + spell, f.avatar, Usecode.DOUBLE_CLICK, flags,
+                        (id, args, caller) -> id == 0x10 ? roll : f.world.intrinsic(id, args, caller));
+                assertEquals(session.waiting(), Usecode.Wait.DONE, session.error());
+                for (int i = 1; i <= 30; i++) s.scripts.update((step * 30 + i) * .12, 12);
+                assertEquals((f.world.objectFlags(f.npc) & 1L << flag) != 0, step == 3, "step " + step);
+                assertEquals(f.world.objectFlags(f.avatar) & 1L << flag, 0L);
+            }
+            if (spell == 61) assertEquals(f.world.combatAlignment(f.npc), CombatAI.GOOD);
+            f.world.effects.update(130);
+            assertEquals(f.world.combatAlignment(f.npc), CombatAI.EVIL);
+            assertEquals(f.world.objectFlags(f.npc) & 1L << flag, 0L);
+        }
+    }
+
+    @Test public void revealRemovesInvisibility() throws Exception {
+        try (Scene s = new Scene(37, 20)) {
+            var f = s.f;
+            f.world.setFlag(f.npc, 0, true);
+            assertNull(s.magic.cast(37, null));
+            for (int i = 1; i <= 30; i++) s.scripts.update(i * .12, 12);
+            assertEquals(f.world.objectFlags(f.npc) & 1L, 0L, s.messages.toString());
+        }
+    }
+
+    @Test public void massSleepAndFearExcludeCaster() throws Exception {
+        for (int spell : new int[]{47, 48}) {
+            try (Scene s = new Scene(spell, 20)) {
+                var f = s.f;
+                f.world.intrinsic(0x21, new Object[]{f.npc, 2, 12}, f.avatar);
+                assertNull(s.magic.cast(spell, null));
+                for (int i = 1; i <= 30; i++) s.scripts.update(i * .12, 12);
+                if (spell == 47) {
+                    assertTrue(f.world.asleep(f.npc), s.messages.toString());
+                    assertFalse(f.world.asleep(f.avatar));
+                } else {
+                    assertEquals(f.npc.npc.attackMode, 7, s.messages.toString());
+                    assertNotEquals(f.avatar.npc.attackMode, 7);
+                }
+            }
         }
     }
 

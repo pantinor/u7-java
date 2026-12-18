@@ -78,13 +78,20 @@ final class SpellCasting {
     }
 
     boolean usefulAgainst(ObjectEntry target) {
-        long flags = world.objectFlags(target);
+        CombatResolver.Effect effect;
         switch (book.spellbook.combatSpell()) {
-            case SpellCatalog.PARALYZE: return (flags & (1L << StatusEffects.PARALYSIS)) == 0;
-            case SpellCatalog.POISON: return (flags & (1L << StatusEffects.POISON)) == 0;
-            case SpellCatalog.SLEEP: return !world.asleep(target);
+            case SpellCatalog.CURSE: effect = CombatResolver.Effect.CURSE; break;
+            case SpellCatalog.CHARM: effect = CombatResolver.Effect.CHARM; break;
+            case SpellCatalog.PARALYZE: effect = CombatResolver.Effect.PARALYSIS; break;
+            case SpellCatalog.POISON: effect = CombatResolver.Effect.POISON; break;
+            case SpellCatalog.SLEEP: effect = CombatResolver.Effect.SLEEP; break;
             default: return true;
         }
+        long flags = world.objectFlags(target);
+        MonsterData monster = inventory.record(target).monster;
+        return (flags & (1L << StatusEffects.PROTECTION | 1L << effect.flag)) == 0
+                && (effect != CombatResolver.Effect.SLEEP || !world.asleep(target))
+                && (monster == null || (monster.powerImmunity & effect.mask) == 0);
     }
 
     String offensiveTarget(ObjectEntry target) {
@@ -104,6 +111,42 @@ final class SpellCasting {
     String cast(int spell, ObjectEntry target) {
         return cast(spell, target, false);
     }
+
+    // Aid is explicitly enabled per caster. Original scripts schedule a delayed effect
+    // on the recipient, so skip anyone already waiting for a script to finish.
+    boolean aid() {
+        ObjectEntry caster = inventory.holder;
+        if (!caster.npc.autoAid || world.weather.type() == 3) return false;
+        int[] amounts = counts(caster);
+        ObjectEntry selected = null;
+        int chosen = -1, best = -1;
+        for (ObjectEntry ally : world.partyMembers()) {
+            if (!world.hasCombatant(ally) || world.combatAlignment(ally) != CombatAI.GOOD
+                    || scripts.scheduled(ally) || CombatAI.distance(caster, ally) > SpellCatalog.COMBAT_RANGE
+                    || !scripts.spellSight(caster, ally)) continue;
+            int hp = world.health(ally), max = Math.max(1, world.strength(ally));
+            int pct = Math.max(0, hp) * 100 / max;
+            long flags = world.objectFlags(ally);
+            boolean sick = (flags & ((1L << StatusEffects.POISON) | (1L << StatusEffects.PARALYSIS))) != 0;
+            for (int spell : AID) {
+                int priority;
+                if (spell == SpellCatalog.CURE && sick) priority = 200;
+                else if (spell == SpellCatalog.HEAL && pct <= 50) priority = 250 - pct;
+                else if (spell == SpellCatalog.GREAT_HEAL && pct <= 50) priority = (pct <= 25 ? 260 : 240) - pct;
+                else if (spell == SpellCatalog.PROTECTION && hp > 0 && (flags & (1L << StatusEffects.PROTECTION)) == 0)
+                    priority = (ally.npc.guarded ? 120 : 100) - pct;
+                else continue;
+                if (priority > best && blocked(spell, amounts) == null) {
+                    best = priority;
+                    selected = ally;
+                    chosen = spell;
+                }
+            }
+        }
+        return selected != null && cast(chosen, selected) == null;
+    }
+
+    private static final int[] AID = {SpellCatalog.CURE, SpellCatalog.HEAL, SpellCatalog.GREAT_HEAL, SpellCatalog.PROTECTION};
 
     String autoCast(ObjectEntry target) {
         return cast(book.spellbook.combatSpell(), target, true);
