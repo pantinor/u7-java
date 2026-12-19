@@ -27,6 +27,7 @@ final class AreaPeek implements Disposable {
     private FrameBuffer buffer;
     private TextureRegion image;
     private boolean visible;
+    private float spellSeconds;
     private boolean refresh;
     private float elapsed;
     private int lastX, lastY, lastLift;
@@ -60,12 +61,18 @@ final class AreaPeek implements Disposable {
         return visible;
     }
 
+    void showFor(float seconds) {
+        spellSeconds = seconds;
+        keyDown(KEY);
+    }
+
     void dismiss() {
+        spellSeconds = 0;
         visible = false;
     }
 
     void checkHeld(boolean keyPressed) {
-        if (!keyPressed) {
+        if (!keyPressed && spellSeconds <= 0) {
             dismiss();
         }
     }
@@ -93,6 +100,7 @@ final class AreaPeek implements Disposable {
             image.flip(false, true);
             renderer = new U7MapRenderer(game, normalScale / ZOOM_OUT);
         }
+        spellSeconds = Math.max(0, spellSeconds - delta);
         elapsed += delta;
         if (refresh || elapsed >= REFRESH_SECONDS || lastX != x || lastY != y || lastLift != lift) {
             capture(x, y, lift);

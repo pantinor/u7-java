@@ -1,5 +1,6 @@
 package ultima7;
 
+import com.badlogic.gdx.Input.Keys;
 import java.util.Random;
 import org.testng.annotations.Test;
 import static org.testng.Assert.*;
@@ -9,6 +10,79 @@ import ultima7.NpcSimulationTest.Fixture;
 public class StatusEffectsTest {
     private Fixture fixture() {
         return new Fixture(9, 8, NpcSimulation.COMBAT, NpcSimulationTest.timetable(new int[0][]));
+    }
+
+    @Test public void recoveryShortcutsAllowInspectionAndLoadOnly() {
+        for (int key : new int[]{Keys.I, Keys.Z, Keys.F3, Keys.F9}) assertTrue(GameScreen.recoveryShortcut(key));
+        for (int key : new int[]{Keys.F2, Keys.F5, Keys.G, Keys.B, Keys.S, Keys.T, Keys.UP})
+            assertFalse(GameScreen.recoveryShortcut(key));
+    }
+
+    @Test public void avatarCountdownPausesAndRecoveryIsAnnouncedOnce() {
+        try (Fixture f = fixture()) {
+            var notices = new java.util.ArrayList<String>();
+            var status = new AvatarStatus(f.avatar, f.world, f.sim, notices::add);
+            f.world.setFlag(f.avatar, StatusEffects.PARALYSIS, true);
+            var timer = f.world.effects.snapshot(f.avatar);
+            timer.remaining[StatusEffects.PARALYSIS] = 2.25;
+            f.world.effects.restore(f.avatar, timer);
+            assertEquals(status.update(), "Paralyzed  3s");
+            f.sim.pauseWhen(() -> true);
+            f.run(3);
+            assertEquals(status.update(), "Paralyzed  3s");
+            assertTrue(f.world.cannotAct(f.avatar, false));
+            f.sim.pauseWhen(() -> false);
+            f.run(1);
+            assertEquals(status.update(), "Paralyzed  2s");
+            f.run(1.5);
+            assertEquals(status.update(), "");
+            assertFalse(f.world.cannotAct(f.avatar, false));
+            assertEquals(status.update(), "");
+            assertEquals(notices, java.util.List.of("The Avatar is no longer paralyzed."));
+        }
+    }
+
+    @Test public void timedSleepAndCuresReportIndependentRecoveries() {
+        try (Fixture f = fixture()) {
+            var notices = new java.util.ArrayList<String>();
+            var status = new AvatarStatus(f.avatar, f.world, f.sim, notices::add);
+            f.world.setFlag(f.avatar, 1, true);
+            f.world.setFlag(f.avatar, StatusEffects.PARALYSIS, true);
+            f.sim.restoreWake(f.avatar, f.sim.elapsedSeconds() + 1.5);
+            assertTrue(status.update().contains("Asleep  2s"));
+            f.run(2);
+            assertTrue(status.update().startsWith("Paralyzed"));
+            assertEquals(notices, java.util.List.of("The Avatar woke up."));
+            assertTrue(f.world.cannotAct(f.avatar, false));
+            f.world.setFlag(f.avatar, StatusEffects.PARALYSIS, false);
+            f.world.setFlag(f.avatar, StatusEffects.POISON, true);
+            f.world.setFlag(f.avatar, StatusEffects.CHARM, true);
+            f.world.setFlag(f.avatar, StatusEffects.CURSE, true);
+            String effects = status.update();
+            assertTrue(effects.contains("Poisoned") && effects.contains("Charmed") && effects.contains("Cursed"));
+            for (int bit : new int[]{StatusEffects.POISON, StatusEffects.CHARM, StatusEffects.CURSE})
+                f.world.setFlag(f.avatar, bit, false);
+            assertEquals(status.update(), "");
+            assertEquals(notices.size(), 5);
+        }
+    }
+
+    @Test public void unconsciousnessHasNoFakeDeadlineOrRecoveryOnDeath() {
+        try (Fixture f = fixture()) {
+            var notices = new java.util.ArrayList<String>();
+            var status = new AvatarStatus(f.avatar, f.world, f.sim, notices::add);
+            f.world.applyCombatDamage(f.avatar, f.world.health(f.avatar));
+            assertEquals(status.update(), "Unconscious");
+            f.world.recoverConsciousness(f.avatar);
+            f.sim.act(.05f);
+            status.update();
+            assertEquals(notices, java.util.List.of("The Avatar regained consciousness."));
+            f.world.setFlag(f.avatar, StatusEffects.PARALYSIS, true);
+            status.update();
+            f.world.applyCombatDamage(f.avatar, 100);
+            assertEquals(status.update(), "");
+            assertEquals(notices.size(), 1);
+        }
     }
 
     private void weapon(Fixture f, ObjectEntry actor, int points, int powers) {

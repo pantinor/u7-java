@@ -10,11 +10,12 @@ import ultima7.GameData.ObjectEntry;
 import ultima7.NpcSimulationTest.Fixture;
 
 public class CombatMagicTest {
-    private static final class Scene implements AutoCloseable {
+    static final class Scene implements AutoCloseable {
         final Fixture f = new Fixture(15, 8, NpcSimulation.WAIT, NpcSimulationTest.timetable(new int[0][]));
         final List<String> messages = new ArrayList<>();
         final Inventory inventory = f.world.inventoryFor(f.avatar);
         final UsecodeScheduler scripts;
+        final byte[] flags = new byte[2048];
         final SpellCasting magic;
         final ObjectEntry book;
         final CombatControls controls;
@@ -22,12 +23,11 @@ public class CombatMagicTest {
         Scene(int spell, int mana) throws Exception {
             f.data.shape(761, false, false, 1, 1, 1).tfa[1] = Shapes.spellbook;
             f.data.shape(842, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
-            for (int id : new int[]{72, 80, 281, 408, 424, 527, 540, 807, 856}) {
+            for (int id : new int[]{72, 80, 280, 281, 408, 424, 443, 527, 540, 639, 807, 856}) {
                 f.data.shape(id, false, false, 1, 1, 1).frames = f.data.records.get(100).frames;
             }
             f.data.records.get(761).weight = 20;
             Equipment.load(GameDataLoader.STATIC_DIR, f.data.records);
-            byte[] flags = new byte[2048];
             flags[0x3b] = 1;
             scripts = new UsecodeScheduler(new Usecode(Path.of(TestGameData.directory(), "USECODE")),
                     flags, f.world, f.data.collision, (a, s) -> fail(s.error()), messages::add);
@@ -53,6 +53,123 @@ public class CombatMagicTest {
         int mana() { return f.world.actorProperties(f.avatar)[5]; }
 
         @Override public void close() { f.close(); }
+    }
+
+    private SpellCasting companionBook(Scene s, int spell) {
+        var f = s.f;
+        f.world.setFlag(f.npc, 6, true);
+        var book = s.inventory.create(761, 0, 0);
+        assertTrue(s.inventory.transfer(book, f.npc));
+        book.spellbook.learn(spell);
+        return new SpellCasting(s.inventory, f.world, s.scripts, book);
+    }
+
+    private void trainCompanion(Scene s) {
+        for (int[] prop : new int[][]{{8, 12800}, {6, 20}, {5, 15}, {2, 25}}) {
+            s.f.world.intrinsic(0x21, new Object[]{s.f.npc, prop[0], prop[1]}, s.f.avatar);
+        }
+        for (int i = 0; i < 8; i++) assertTrue(s.inventory.add(s.f.npc, 2, 842, 0, i));
+    }
+
+    @Test public void manualCastUsesCarrierAndNeverBorrowsFromAvatar() throws Exception {
+        try (Scene s = new Scene(9, 12)) {
+            var f = s.f;
+            SpellCasting companion = companionBook(s, 9);
+            assertSame(companion.inventory.holder, f.npc);
+            assertEquals(companion.cast(9, f.avatar), "Not enough mana.");
+            f.world.intrinsic(0x21, new Object[]{f.npc, 6, 2}, f.avatar);
+            f.world.intrinsic(0x21, new Object[]{f.npc, 5, 2}, f.avatar);
+            assertEquals(companion.cast(9, f.avatar), "Missing reagents.");
+            assertTrue(s.inventory.add(f.npc, 1, 842, 0, 4));
+            assertTrue(s.inventory.add(f.npc, 1, 842, 0, 5));
+            f.world.setFlag(f.avatar, StatusEffects.POISON, true);
+            assertNull(companion.cast(9, f.avatar));
+            assertTrue(s.scripts.casting(f.npc));
+            assertFalse(s.scripts.casting(f.avatar));
+            for (int i = 1; i <= 20; i++) s.scripts.update(i * .12, 12);
+            assertEquals(f.world.rawFlags(f.avatar) & 256L, 0L);
+            assertEquals(f.world.actorProperties(f.npc)[5], 1);
+            assertEquals(companion.counts(f.npc)[4], 0);
+            assertEquals(companion.counts(f.avatar)[4], 2);
+            assertEquals(s.mana(), 12);
+        }
+    }
+
+    @Test public void queuedTileAndLocateUseTheCompanionsPosition() throws Exception {
+        try (Scene s = new Scene(14, 12)) {
+            var f = s.f;
+            SpellCasting companion = companionBook(s, 14);
+            trainCompanion(s);
+            assertNull(companion.cast(14, null));
+            for (int i = 1; i <= 24; i++) s.scripts.update(i * .12, 12);
+            // The companion at x=15 and Avatar at x=8 are on opposite sides of a longitude line.
+            assertTrue(s.messages.stream().anyMatch(line -> line.contains("91 West")), s.messages.toString());
+            companion.book.spellbook.learn(65);
+            s.controls.togglePause();
+            s.controls.queueTile(companion, 65, 17, 8, 0);
+            assertNull(s.controls.order(f.avatar));
+            assertSame(s.controls.order(f.npc).magic, companion);
+            s.controls.togglePause();
+            s.controls.update();
+            for (int i = 25; i <= 48; i++) s.scripts.update(i * .12, 12);
+            assertSame(f.sim.combat.projectiles.get(0).actor, f.npc);
+            assertEquals(s.mana(), 12);
+        }
+    }
+
+    @Test public void pausedCastsAreIndependentAndRecheckBookOwnership() throws Exception {
+        try (Scene s = new Scene(13, 12)) {
+            var f = s.f;
+            SpellCasting companion = companionBook(s, 13);
+            trainCompanion(s);
+            s.controls.togglePause();
+            s.controls.queueSpell(s.magic, 13, null);
+            s.controls.queueSpell(companion, 13, null);
+            assertSame(s.controls.order(f.npc).magic, companion);
+            assertSame(s.controls.order(f.avatar).magic, s.magic);
+            s.controls.update();
+            assertEquals(f.world.actorProperties(f.npc)[5], 15);
+            s.controls.togglePause();
+            s.controls.update();
+            assertEquals(f.world.actorProperties(f.npc)[5], 14);
+            assertEquals(s.mana(), 11);
+            assertNull(s.controls.order(f.npc));
+            assertNull(s.controls.order(f.avatar));
+            for (int i = 1; i <= 20; i++) s.scripts.update(i * .12, 12);
+            s.controls.togglePause();
+            s.controls.queueSpell(companion, 13, null);
+            assertTrue(s.inventory.transfer(companion.book, f.avatar));
+            s.controls.togglePause();
+            s.controls.update();
+            assertEquals(f.world.actorProperties(f.npc)[5], 14);
+            assertEquals(s.mana(), 11);
+            assertTrue(s.messages.contains("Spellbook is no longer accessible."));
+        }
+    }
+
+    @Test public void companionProjectileUsesCarriersPositionAndIntelligence() throws Exception {
+        try (Scene s = new Scene(57, 12)) {
+            var f = s.f;
+            SpellCasting companion = companionBook(s, 57);
+            trainCompanion(s);
+            byte[] monsters = new byte[26];
+            monsters[0] = 1;
+            monsters[1] = 100;
+            MonsterData.decode(monsters, f.data.records);
+            var enemy = f.person(2, 19, 8, NpcSimulation.WAIT);
+            f.world.registerCreature(enemy);
+            f.world.setCreatureSide(enemy, CombatAI.EVIL);
+            assertNotNull(s.magic.offensiveTarget(enemy));
+            assertNull(companion.offensiveTarget(enemy));
+            assertNull(companion.cast(57, enemy));
+            for (int i = 1; i <= 20; i++) s.scripts.update(i * .12, 12);
+            assertSame(f.sim.combat.projectiles.get(0).actor, f.npc);
+            assertEquals(s.mana(), 12);
+            assertEquals(f.world.actorProperties(f.npc)[5], 8);
+            f.world.weaponHit(f.npc, enemy, SpellCatalog.BASE + SpellCatalog.DEATH_BOLT);
+            s.scripts.update(3, 12);
+            assertTrue(f.world.isDead(enemy), s.messages.toString());
+        }
     }
 
     @DataProvider public Object[][] missiles() {

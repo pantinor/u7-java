@@ -839,6 +839,52 @@ public class GameDataTest {
         motion.frame(original);
     }
 
+    private void checkBookPurchase(GameData game, Skin skin, Stage stage, UsecodeWorld world,
+            Inventory inventory, UsecodeScheduler scripts, ObjectEntry companion) throws Exception {
+        // Call the two original merchant helpers with a fixed price and spell.
+        byte[] archive = java.nio.file.Files.readAllBytes(game.staticDir.resolve("USECODE"));
+        var party = world.partyMembers();
+        ObjectEntry first = inventory.create(Spellbook.SHAPE, 0, 0);
+        ObjectEntry second = inventory.create(Spellbook.SHAPE, 0, 0);
+        assertTrue(inventory.transfer(first, inventory.holder));
+        assertTrue(inventory.add(inventory.holder, 10, 644, 0, 0));
+        int gold = inventory.count(party, 644, -1, -1);
+        var panel = new ConversationPanel(game.dayPalette(), skin, stage, game.staticDir, scripts, world);
+        stage.addActor(panel);
+        try {
+            for (int pass = 0; pass < 3; pass++) {
+                if (pass == 1) assertTrue(inventory.transfer(second, companion));
+                byte[] caller = UsecodeTest.function(0x7ffe, 0, 1, "", new int[]{pass == 1 ? 0x924 : 0x923},
+                        0x1f, 5, 0, 0x1f, 24, 0, 0x24, 0, 0, 0x12, 0, 0, 0x25);
+                var sale = new Usecode(UsecodeTest.join(archive, caller)).start(0x7ffe, companion, game.flags, world);
+                panel.present(companion, sale, true);
+                assertEquals(sale.waiting(), Usecode.Wait.CHOICE, sale.error());
+                panel.keyDown(com.badlogic.gdx.Input.Keys.NUM_1);
+                if (pass > 0) {
+                    assertEquals(sale.waiting(), Usecode.Wait.SPELLBOOK, sale.error());
+                    assertEquals(sale.purchaseSpell(), 24);
+                    assertEquals(inventory.count(party, 644, -1, -1), gold - 5);
+                    var picker = stage.getRoot().<com.badlogic.gdx.scenes.scene2d.ui.Dialog>findActor("merchant-books");
+                    picker.validate();
+                    assertTrue(picker.<TextButton>findActor("merchant-book-0").isDisabled());
+                    assertFalse(sale.selectSpellbook(0));
+                    assertFalse(second.spellbook.knows(24));
+                    if (pass == 1) panel.keyDown(com.badlogic.gdx.Input.Keys.ESCAPE);
+                    else click(picker.findActor("merchant-book-1"));
+                }
+                assertEquals(sale.waiting(), Usecode.Wait.DONE, sale.error());
+                assertFalse(panel.choosingBook());
+                assertTrue(first.spellbook.knows(24));
+                assertEquals(second.spellbook.knows(24), pass == 2);
+                assertEquals(inventory.count(party, 644, -1, -1), gold - (pass == 2 ? 10 : 5));
+            }
+        } finally {
+            panel.dispose();
+            Inventory.detach(first);
+            Inventory.detach(second);
+        }
+    }
+
     private void checkMagic(GameData game, Skin skin, Stage stage, UsecodeWorld world,
             Inventory inventory, UsecodeScheduler scripts, ObjectEntry companion) throws Exception {
         ObjectEntry avatar = inventory.holder;
@@ -866,11 +912,15 @@ public class GameDataTest {
         assertTrue(inventory.add(avatar, 3, 842, 0, 5));
         assertTrue(inventory.add(companion, 4, 842, 0, 7));
         other.spellbook.bookmark = 3;
-        SpellbookDialog dialog = new SpellbookDialog(game, skin, inventory, world, scripts, books, () -> {});
+        var faces = new ConversationPanel(game.dayPalette(), skin, stage, game.staticDir, scripts, world);
+        SpellbookDialog dialog = new SpellbookDialog(game, skin, inventory, world, scripts, books,
+                id -> faces.portraitTexture(id, 0), () -> {});
         try {
             dialog.open(stage, 1);
             dialog.validate();
             assertNull(dialog.findActor("spell-bookmark"));
+            assertTrue(dialog.<Label>findActor("spell-caster").getText().toString().startsWith(UsecodeWorld.name(companion)));
+            assertNotNull(dialog.findActor("spell-caster-portrait"));
             com.badlogic.gdx.scenes.scene2d.ui.Label description = dialog.findActor("spell-description");
             assertEquals(description.getText().toString(), SpellCatalog.DESCRIPTIONS[14]);
             dialog.keyDown(com.badlogic.gdx.Input.Keys.NUM_1);
@@ -887,6 +937,7 @@ public class GameDataTest {
             unknown.getChildren().first().draw(batch, 1f);
             verify(batch).setPackedColor(anyFloat());
             click(dialog.findActor("spell-tab-0"));
+            assertTrue(dialog.<Label>findActor("spell-caster").getText().toString().startsWith("Avatar"));
             dialog.validate();
             click(dialog.findActor("circle-2"));
             dialog.keyDown(com.badlogic.gdx.Input.Keys.NUM_3);
@@ -902,13 +953,17 @@ public class GameDataTest {
             dialog.validate();
             description = dialog.findActor("spell-description");
             assertEquals(description.getText().toString(), SpellCatalog.DESCRIPTIONS[64]);
+            dialog.keyDown(com.badlogic.gdx.Input.Keys.NUM_8);
+            dialog.validate();
+            description = dialog.findActor("spell-description");
+            assertEquals(description.getText().toString(), SpellCatalog.DESCRIPTIONS[71]);
             availability = dialog.findActor("spell-availability");
             assertEquals(availability.getText().toString(), "Learned, casting not yet supported");
-            com.badlogic.gdx.scenes.scene2d.ui.Table unsupported = dialog.findActor("spell-65");
+            com.badlogic.gdx.scenes.scene2d.ui.Table unsupported = dialog.findActor("spell-71");
             assertNotNull(unsupported.getBackground());
             assertEquals(unsupported.getChildren().first().getColor(), com.badlogic.gdx.graphics.Color.WHITE);
             assertTrue(description.getHeight() >= description.getPrefHeight());
-            assertEquals(magic.blocked(64, magic.counts(avatar)), "Casting not yet supported.");
+            assertEquals(magic.blocked(71, magic.counts(avatar)), "Casting not yet supported.");
             dialog.validate();
             assertTrue(dialog.getWidth() <= stage.getWidth());
             assertTrue(dialog.getHeight() <= stage.getHeight());
@@ -961,6 +1016,7 @@ public class GameDataTest {
             assertEquals(avatar.frameIndex & 15, 0);
         } finally {
             dialog.dismiss();
+            faces.dispose();
             Inventory.detach(book);
             Inventory.detach(other);
         }
@@ -1215,6 +1271,7 @@ public class GameDataTest {
                     view.dismiss();
                 }
                 checkEncounterOverlay(game, skin, stage);
+                checkBookPurchase(game, skin, stage, world, inventory, scripts, companion);
                 checkMagic(game, skin, stage, world, inventory, scripts, companion);
             } finally {
                 stage.dispose();

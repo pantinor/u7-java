@@ -26,7 +26,7 @@ final class Usecode {
     }
 
     enum Wait {
-        TEXT, BOOK, SIGN, CHOICE, NUMBER, TARGET, DONE, ERROR
+        TEXT, BOOK, SIGN, CHOICE, NUMBER, TARGET, SPELLBOOK, DONE, ERROR
     }
 
     private final Map<Integer, Function> functions = new LinkedHashMap<>();
@@ -115,6 +115,8 @@ final class Usecode {
         private final List<String> transcript = new ArrayList<>();
         private final List<Object> speakers = new ArrayList<>();
         private Wait wait = Wait.DONE;
+        private List<GameData.ObjectEntry> purchaseBooks = List.of();
+        private int purchaseSpell;
         private String choice;
         private String error;
         private boolean foundAnswer;
@@ -233,6 +235,29 @@ final class Usecode {
             }
             transcript.add("> " + number);
             speakers.add(-356);
+            resume();
+            return true;
+        }
+
+        List<GameData.ObjectEntry> purchaseBooks() {
+            return purchaseBooks;
+        }
+
+        int purchaseSpell() {
+            return purchaseSpell;
+        }
+
+        boolean selectSpellbook(int index) {
+            if (wait != Wait.SPELLBOOK || index < -1 || index >= purchaseBooks.size()) return false;
+            if (index == -1) {
+                // Both BG sale helpers return zero when the player declines.
+                ret(0, true);
+            } else {
+                GameData.ObjectEntry book = purchaseBooks.get(index);
+                if (book.spellbook.knows(purchaseSpell) || !((UsecodeWorld) world).merchantBooks().contains(book)) return false;
+                push(book);
+            }
+            purchaseBooks = List.of();
             resume();
             return true;
         }
@@ -524,6 +549,21 @@ final class Usecode {
                         Object[] args = new Object[count];
                         for (int n = 0; n < count; n++) {
                             args[n] = pop();
+                        }
+                        // BG spell vendors look up the first party book after confirmation
+                        // and the price check. Leave teaching and payment to the original script.
+                        if (id == 0x29 && op == 0x38 && (f.fun.id == 0x923 || f.fun.id == 0x924)
+                                && count == 4 && integer(args[0]) == -357 && integer(args[1]) == Spellbook.SHAPE
+                                && world instanceof UsecodeWorld) {
+                            var books = ((UsecodeWorld) world).merchantBooks();
+                            if (books.size() > 1) {
+                                purchaseSpell = integer(f.locals[1]);
+                                purchaseBooks = List.copyOf(books);
+                                wait = Wait.SPELLBOOK;
+                            } else {
+                                push(books.isEmpty() ? 0 : books.get(0));
+                            }
+                            break;
                         }
                         Object result = intrinsic(id, args, op == 0x38);
                         if (result == Wait.TARGET) {

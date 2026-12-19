@@ -207,7 +207,8 @@ final class SaveGame {
         out.writeInt(o.tz);
         out.writeInt(o.shapeIndex);
         out.writeInt(o.npc == null ? o.frameIndex : state.persistentFrame(o));
-        out.writeInt(o.quality);
+        // Virtue stones use their entire quality slot for a packed map location.
+        out.writeInt(o.shapeIndex == 330 ? o.stoneDestination : o.quality);
         if (o.shapeIndex == Shapes.BARGE && o.bargeWidth > 0 && o.bargeHeight > 0) {
             world.barges.add(new int[]{o.objectId, o.bargeWidth, o.bargeHeight});
         }
@@ -259,6 +260,10 @@ final class SaveGame {
             o.shapeIndex = input.readInt();
             o.frameIndex = input.readInt();
             o.quality = input.readInt();
+            if (o.shapeIndex == 330) {
+                o.stoneDestination = (o.quality & (1 << 28)) != 0 ? o.quality : 0;
+                o.quality = 0;
+            }
             o.inventorySlot = input.readInt();
             if (o.shapeIndex == Spellbook.SHAPE) {
                 o.spellbook = new Spellbook();

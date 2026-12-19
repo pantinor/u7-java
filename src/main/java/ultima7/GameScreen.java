@@ -60,6 +60,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private final UsecodeWorld usecodeWorld;
     private final NpcSimulation npcSimulation;
     private final CombatControls tactics;
+    private final AvatarStatus avatarStatus;
     private final Table combatPanel = new Table();
     private final Label combatMode = new Label("", Ultima7.SKIN, "section");
     private final Vector3 marker = new Vector3();
@@ -79,6 +80,32 @@ public class GameScreen extends InputAdapter implements Screen {
     private Usecode.Session readingSession;
     private PartyChoiceDialog partyChoice;
     private SpellbookDialog spellbook;
+    private SpellCasting aiming;
+    private int aimedSpell;
+
+    private boolean targeting() {
+        return aiming != null || conversation.targeting();
+    }
+
+    private void selectTarget(Object selection) {
+        if (aiming == null) {
+            conversation.selectTarget(selection);
+            return;
+        }
+        SpellCasting magic = aiming;
+        aiming = null;
+        if (!(selection instanceof java.util.List)) return;
+        var click = Usecode.list(selection);
+        ObjectEntry item = click.get(0) instanceof ObjectEntry ? (ObjectEntry) click.get(0) : null;
+        int x = Usecode.integer(click.get(1)), y = Usecode.integer(click.get(2)), z = Usecode.integer(click.get(3));
+        if (tactics.paused()) {
+            if (item == null) tactics.queueTile(magic, aimedSpell, x, y, z);
+            else tactics.queueSpell(magic, aimedSpell, item);
+        } else {
+            String error = item == null ? magic.castAt(aimedSpell, x, y, z) : magic.cast(aimedSpell, item);
+            if (error != null) log(error);
+        }
+    }
     private final ObjectEntry avatar;
     private final Inventory inventory;
     private final ItemNames itemNames;
@@ -113,6 +140,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private final Moongates moongates;
     private final GameData game;
     private final AreaPeek peek;
+    private final SpellSprites spellSprites;
     private final Vector2 mouseUi = new Vector2();
     private final Vector2 mouseWorld = new Vector2();
     private boolean mouseInMap;
@@ -142,14 +170,19 @@ public class GameScreen extends InputAdapter implements Screen {
             scripts = new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")), game.flags,
                     usecodeWorld, collision, this::presentScript, this::log);
             scripts.setMusic(music);
+            scripts.displayMap = this::openClothMap;
             if (saved != null) {
                 saved.restore(usecodeWorld, npcSimulation, scripts);
             }
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load Usecode", exception);
         }
+        avatarStatus = new AvatarStatus(avatar, usecodeWorld, npcSimulation, progressNotices::addLast);
         frame = new GameFrame(game.whitePixel());
         peek = new AreaPeek(game, MAP_VIEWPORT_DIM, unitScale);
+        scripts.wizardEye = ticks -> peek.showFor(ticks * .15f);
+        spellSprites = new SpellSprites(game);
+        usecodeWorld.spriteEffect = (anchor, args) -> spellSprites.start(anchor, args, npcSimulation.elapsedSeconds());
         int avatarHeight = game.records.get(avatar.shapeIndex).get3dHeight();
         movement = new PlayerMovement(collision, Math.max(1, avatarHeight), avatar);
         tactics = new CombatControls(usecodeWorld, npcSimulation, movement, collision, this::log);
@@ -178,7 +211,7 @@ public class GameScreen extends InputAdapter implements Screen {
         shipButton.setName("ship-control");
         shipButton.setBounds(MAP_SCREEN_X + MAP_VIEWPORT_DIM - 222, MAP_SCREEN_Y + 12, 210, 38);
         shipButton.setVisible(false);
-        addMapButton(shipButton, this::useShip);
+        addMapButton(shipButton, Keys.S, this::useShip);
 
         for (int i = 0; i < impacts.length; i++) {
             Label label = new Label("", Ultima7.SKIN, "section");
@@ -196,14 +229,16 @@ public class GameScreen extends InputAdapter implements Screen {
         npcSimulation.combat.onImpact(this::showImpact);
         combatPanel.setTouchable(Touchable.disabled);
         combatPanel.setBackground(Ultima7.SKIN.newDrawable("white", new Color(0x151614ec)));
+        combatMode.setAlignment(com.badlogic.gdx.utils.Align.center);
         combatPanel.add(combatMode).pad(4, 12, 4, 12);
         stage.addActor(combatPanel);
 
-        addMapButton("open-save", new Image(new DiskIcon()), MAP_SCREEN_X, () -> requestSave(Keys.F2));
-        addMapButton("open-inventory", new Image(game.records.get(801).frame(0).texture), MAP_SCREEN_X + BUTTON_SPACING, this::openInventory);
-        addMapButton("open-goto", new Image(game.records.get(178).frame(0).texture), MAP_SCREEN_X + 2 * BUTTON_SPACING, this::openGoTo);
-        addMapButton("open-stats", new Image(game.records.get(675).frame(11).texture), MAP_SCREEN_X + 3 * BUTTON_SPACING, this::openStats);
-        addMapButton("open-spellbook", new Image(game.records.get(Spellbook.SHAPE).frame(0).texture), MAP_SCREEN_X + 4 * BUTTON_SPACING, this::openSpellbook);
+        addMapButton("open-save", new Image(new DiskIcon()), MAP_SCREEN_X, Keys.F3,
+                () -> requestSave(usecodeWorld.cannotAct(avatar, false) ? Keys.F3 : Keys.F2));
+        addMapButton("open-inventory", new Image(game.records.get(801).frame(0).texture), MAP_SCREEN_X + BUTTON_SPACING, Keys.I, this::openInventory);
+        addMapButton("open-goto", new Image(game.records.get(178).frame(0).texture), MAP_SCREEN_X + 2 * BUTTON_SPACING, Keys.G, this::openGoTo);
+        addMapButton("open-stats", new Image(game.records.get(675).frame(11).texture), MAP_SCREEN_X + 3 * BUTTON_SPACING, Keys.Z, this::openStats);
+        addMapButton("open-spellbook", new Image(game.records.get(Spellbook.SHAPE).frame(0).texture), MAP_SCREEN_X + 4 * BUTTON_SPACING, Keys.B, this::openSpellbook);
 
         stage.addActor(bottomControls(Ultima7.SKIN, music, () -> combatSounds.play(CombatSounds.SWING, music.effectsVolume())));
 
@@ -250,8 +285,12 @@ public class GameScreen extends InputAdapter implements Screen {
     }
 
     private boolean scriptControlsAvatar() {
+        return scriptedActivity() || usecodeWorld.cannotAct(avatar, false);
+    }
+
+    private boolean scriptedActivity() {
         return avatar.hidden || scripts.controls(avatar) && !(scripts.casting(avatar) && usecodeWorld.onDeck(avatar))
-                || npcSimulation.resting() || usecodeWorld.cannotAct(avatar, false)
+                || npcSimulation.resting()
                 || scripts.controls(usecodeWorld.barges.under(avatar));
     }
 
@@ -281,15 +320,24 @@ public class GameScreen extends InputAdapter implements Screen {
         else if (part.shapeIndex == 251 && boats.boardingShip()) log("Taking seats. Steer with the arrow keys or right-click.");
     }
 
-    private void addMapButton(String name, Image icon, int left, Runnable action) {
-        addMapButton(mapButton(Ultima7.SKIN, name, icon, left), action);
+    static boolean recoveryShortcut(int key) {
+        return key == Keys.I || key == Keys.Z || key == Keys.F3 || key == Keys.F9;
     }
 
-    private void addMapButton(Button button, Runnable action) {
+    private boolean canUseShortcut(int key) {
+        return !scriptedActivity() && !usecodeWorld.isDead(avatar)
+                && (recoveryShortcut(key) || !usecodeWorld.cannotAct(avatar, false));
+    }
+
+    private void addMapButton(String name, Image icon, int left, int key, Runnable action) {
+        addMapButton(mapButton(Ultima7.SKIN, name, icon, left), key, action);
+    }
+
+    private void addMapButton(Button button, int key, Runnable action) {
         button.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
-                if (!interfacePaused() && !scriptControlsAvatar()) {
+                if (!interfacePaused() && canUseShortcut(key)) {
                     action.run();
                 }
             }
@@ -539,6 +587,8 @@ public class GameScreen extends InputAdapter implements Screen {
         batch.begin();
 
         frame.draw(batch, viewport.getWorldWidth(), viewport.getWorldHeight(), MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM);
+        spellSprites.draw(batch, npcSimulation.elapsedSeconds(), POINTER_X - mapPixelCoords.x, POINTER_Y - mapPixelCoords.y,
+                unitScale, MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM);
         drawCombat();
 
         if (npcSimulation.darkness() > 0) {
@@ -561,7 +611,7 @@ public class GameScreen extends InputAdapter implements Screen {
             torchStatus.pack();
         }
         stage.draw();
-        if (conversation.targeting() && (mouseInMap || inventoryDialog != null)) {
+        if (targeting() && (mouseInMap || inventoryDialog != null)) {
             batch.begin();
             batch.setColor(Color.CYAN);
             batch.draw(game.whitePixel(), mouseUi.x - 8, mouseUi.y - 1, 16, 2);
@@ -578,17 +628,18 @@ public class GameScreen extends InputAdapter implements Screen {
 
     @Override
     public boolean keyDown(int keycode) {
+        if (conversation.choosingBook()) return conversation.keyDown(keycode);
         if (inventoryDialog != null && inventoryDialog.searching() && partyChoice == null
                 && reading == null && sign == null && clothMap == null) {
             return inventoryDialog.searchKey(keycode);
         }
-        if (conversation.targeting()) {
+        if (targeting()) {
             if (inventoryDialog != null && keycode != Keys.ESCAPE && keycode != Keys.I) {
                 return inventoryDialog.shortcut(keycode);
             }
             if (keycode == Keys.ESCAPE) {
                 dismissInventory();
-                conversation.selectTarget(0);
+                selectTarget(0);
             } else if (keycode == Keys.I && !inventoryKeyHeld) {
                 inventoryKeyHeld = true;
                 if (inventoryDialog == null) openInventory();
@@ -678,7 +729,7 @@ public class GameScreen extends InputAdapter implements Screen {
                 return true;
             }
         }
-        if (scriptControlsAvatar() && !conversation.isOpen()) {
+        if (!conversation.isOpen() && !canUseShortcut(keycode)) {
             return true;
         }
         if (keycode == Keys.S && !interfacePaused() && shipButton.isVisible()) {
@@ -728,6 +779,10 @@ public class GameScreen extends InputAdapter implements Screen {
                 statsKeyHeld = true;
                 openStats();
             }
+            return true;
+        }
+        if (peek.isVisible() && keycode == Keys.ESCAPE) {
+            peek.dismiss();
             return true;
         }
         if (peek.keyDown(keycode)) {
@@ -871,11 +926,17 @@ public class GameScreen extends InputAdapter implements Screen {
         clicks.reset();
         useKeyHeld = false;
         try {
-            spellbook = new SpellbookDialog(game, Ultima7.SKIN, inventory, usecodeWorld, scripts, books, () -> spellbook = null);
+            spellbook = new SpellbookDialog(game, Ultima7.SKIN, inventory, usecodeWorld, scripts, books,
+                    id -> conversation.portraitTexture(id, 0), () -> spellbook = null);
             if (tactics.paused()) {
                 spellbook.queueWith(tactics);
             }
             dismissInventory();
+            spellbook.chooseWorldTarget = (magic, spell) -> {
+                aiming = magic;
+                aimedSpell = spell;
+                log(SpellCatalog.NAMES[spell] + " — choose a target, I for inventory, Esc to cancel.");
+            };
             spellbook.open(stage, initial);
         } catch (IOException ex) {
             log("Unable to load spellbook artwork.");
@@ -911,7 +972,7 @@ public class GameScreen extends InputAdapter implements Screen {
 
                 @Override
                 public boolean targeting() {
-                    return conversation.targeting();
+                    return GameScreen.this.targeting();
                 }
 
                 @Override
@@ -922,7 +983,7 @@ public class GameScreen extends InputAdapter implements Screen {
                 @Override
                 public void target(ObjectEntry item) {
                     dismissInventory();
-                    conversation.selectTarget(ItemInteraction.target(item));
+                    selectTarget(ItemInteraction.target(item));
                 }
 
                 @Override
@@ -1164,7 +1225,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private void updateMousePosition(int screenX, int screenY) {
         mouseUi.set(screenX, screenY);
         viewport.unproject(mouseUi);
-        mouseInMap = spellbook == null && partyChoice == null && stats == null && (conversation.targeting() || !scriptControlsAvatar()) && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
+        mouseInMap = !conversation.choosingBook() && spellbook == null && partyChoice == null && stats == null && (targeting() || !scriptControlsAvatar()) && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
                 && mouseUi.y >= MAP_SCREEN_Y && mouseUi.y < MAP_SCREEN_Y + MAP_VIEWPORT_DIM
                 && !(shipButton.isVisible() && shipButton.hit(mouseUi.x - shipButton.getX(), mouseUi.y - shipButton.getY(), true) != null);
     }
@@ -1190,14 +1251,14 @@ public class GameScreen extends InputAdapter implements Screen {
         boolean showCursor = mouseInMap && !conversation.isOpen() && dragCandidate == null && saveRequest == 0;
         boolean canGrab = showCursor && !tactics.active && canStartDrag(hovered);
         movementCursor.show(showCursor, canGrab);
-        boolean targeting = conversation.targeting() && mouseInMap;
+        boolean targeting = targeting() && mouseInMap;
         characterName.setVisible(targeting || hovered != null && !dragging);
         if (!characterName.isVisible()) {
             return;
         }
         if (targeting) {
             ObjectEntry source = conversation.targetSource();
-            String prompt = source == null || source.npc != null ? "Target" : "Use " + itemNames.name(source) + " on";
+            String prompt = aiming != null ? SpellCatalog.NAMES[aimedSpell] : source == null || source.npc != null ? "Target" : "Use " + itemNames.name(source) + " on";
             characterName.setText(prompt + " " + (hovered == null ? "..." : itemNames.name(hovered)));
         } else {
             characterName.setText(itemNames.name(hovered));
@@ -1209,12 +1270,14 @@ public class GameScreen extends InputAdapter implements Screen {
 
     @Override
     public boolean mouseMoved(int screenX, int screenY) {
+        if (conversation.choosingBook()) return false;
         updateMousePosition(screenX, screenY);
         return mouseInMap;
     }
 
     @Override
     public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+        if (conversation.choosingBook()) return false;
         if (reading != null || sign != null) {
             return false;
         }
@@ -1222,24 +1285,24 @@ public class GameScreen extends InputAdapter implements Screen {
             dismissClothMap();
             return true;
         }
-        if (conversation.targeting()) {
+        if (targeting()) {
             if (button == Buttons.RIGHT) {
                 dismissInventory();
-                conversation.selectTarget(0);
+                selectTarget(0);
                 return true;
             }
             if (inventoryDialog != null) return false;
             ObjectEntry target = objectAt(screenX, screenY);
             if (!mouseInMap || button != Buttons.LEFT) return false;
             if (target != null) {
-                conversation.selectTarget(ItemInteraction.target(target));
+                selectTarget(ItemInteraction.target(target));
             } else {
                 float tile = TILE_DIM * unitScale;
                 // Exult projects a click on empty space onto the ground plane.
                 int x = (int) Math.floor(mouseWorld.x / tile);
                 int y = (int) Math.floor(MAP_TILE_HEIGHT - mouseWorld.y / tile);
                 if (x >= 0 && x < GameData.MAP_TILE_WIDTH && y >= 0 && y < GameData.MAP_TILE_HEIGHT) {
-                    conversation.selectTarget(ItemInteraction.tile(x, y, 0));
+                    selectTarget(ItemInteraction.tile(x, y, 0));
                 }
             }
             return true;
@@ -1411,6 +1474,7 @@ public class GameScreen extends InputAdapter implements Screen {
         }
         suspendWorld();
         conversation.dispose();
+        spellSprites.dispose();
         peek.dispose();
         movementCursor.dispose();
         combatSounds.close();
@@ -1560,11 +1624,13 @@ public class GameScreen extends InputAdapter implements Screen {
         drawImpacts();
         batch.setPackedColor(saved);
         boolean dead = usecodeWorld.isDead(avatar);
-        combatPanel.setVisible(dead ? saves == null : !interfacePaused() && (tactics.active || tactics.paused()));
+        String status = avatarStatus.update();
+        combatPanel.setVisible(dead ? saves == null : !interfacePaused() && (tactics.active || tactics.paused() || !status.isEmpty()));
         if (combatPanel.isVisible()) {
-            combatMode.setText(dead ? "The Avatar has fallen    F3 Load game    F9 Quickload"
-                    : tactics.paused() ? "PAUSED   ·   Space to resume" : "COMBAT");
-            combatMode.setColor(dead ? Color.SALMON : tactics.paused() ? Color.GOLD : Color.WHITE);
+            String mode = dead ? "The Avatar has fallen    F3 Load game    F9 Quickload"
+                    : tactics.paused() ? "PAUSED   ·   Space to resume" : tactics.active ? "COMBAT" : "";
+            combatMode.setText(mode.isEmpty() ? status : status.isEmpty() ? mode : mode + "\n" + status);
+            combatMode.setColor(dead || !status.isEmpty() ? Color.SALMON : tactics.paused() ? Color.GOLD : Color.WHITE);
             combatPanel.pack();
             combatPanel.setPosition(MAP_SCREEN_X + (MAP_VIEWPORT_DIM - combatPanel.getWidth()) / 2,
                     MAP_SCREEN_Y + MAP_VIEWPORT_DIM - combatPanel.getHeight() - 6);
@@ -1628,7 +1694,7 @@ public class GameScreen extends InputAdapter implements Screen {
     }
 
     private boolean interfacePaused() {
-        return spellbook != null || stats != null || partyChoice != null || saves != null || saveRequest != 0 || worldSuspended || goTo != null || inventoryDialog != null || clothMap != null || reading != null || sign != null || dragCandidate != null
+        return aiming != null || spellbook != null || stats != null || partyChoice != null || saves != null || saveRequest != 0 || worldSuspended || goTo != null || inventoryDialog != null || clothMap != null || reading != null || sign != null || dragCandidate != null
                 || peek.isVisible() || conversation.isOpen();
     }
 
@@ -1643,8 +1709,13 @@ public class GameScreen extends InputAdapter implements Screen {
         }
     }
 
+    private boolean recoveryLoad(int key) {
+        return (key == Keys.F3 || key == Keys.F9) && (usecodeWorld.health(avatar) <= 0
+                || canUseShortcut(key) && usecodeWorld.cannotAct(avatar, false));
+    }
+
     private void requestSave(int key) {
-        boolean recovery = (key == Keys.F3 || key == Keys.F9) && usecodeWorld.health(avatar) <= 0;
+        boolean recovery = recoveryLoad(key);
         if (interfacePaused() || !recovery && (worldPaused() || scriptControlsAvatar() || game.flags[0x3b] == 0 || portcullises.moving())) {
             log("Save and load are available during normal play.");
             return;
@@ -1657,12 +1728,16 @@ public class GameScreen extends InputAdapter implements Screen {
     private void handleSaveRequest() {
         int key = saveRequest;
         saveRequest = 0;
-        if (interfacePaused() || worldPaused() && usecodeWorld.health(avatar) > 0) {
+        if (interfacePaused() || worldPaused() && !recoveryLoad(key)) {
             return;
         }
         try {
             if (key == Keys.F9) {
                 loader.open(SaveGame.slot(0));
+                return;
+            }
+            if (recoveryLoad(key)) {
+                saves = new SaveGameDialog(stage, Ultima7.SKIN, loader, null, false, () -> saves = null);
                 return;
             }
             byte[] picture = SaveGameDialog.screenshot(renderer);

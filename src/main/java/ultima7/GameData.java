@@ -661,6 +661,20 @@ public final class GameData implements Disposable {
         public int shapeIndex;
         public int frameIndex;
         public int quality;
+        int stoneDestination;
+
+        void markStone(int x, int y, int lift) {
+            stoneDestination = 1 << 28 | lift << 24 | y << 12 | x;
+        }
+
+        // IREG stores the destination relative to a 256-tile superchunk.
+        void readStone(int xy, int region, int lift) {
+            quality = 0;
+            if (region < 144 && lift < 16 && (xy != 0 || region != 0)) {
+                markStone((region % 12) * 256 + (xy & 255), (region / 12) * 256 + (xy >>> 8), lift);
+            }
+        }
+
         public EggData egg;
         Spellbook spellbook;
         public NpcLoader.Npc npc;

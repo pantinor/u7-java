@@ -337,6 +337,7 @@ final class GameDataLoader {
                 int probability = bb.get() & 0xff;
                 int data1 = read2(bb);
                 e.quality = data1 & 0xff;
+                if (e.shapeIndex == 330) e.readStone(type, probability, e.quality);
                 e.tz = (bb.get() >> 4) & 0xf;
                 int data2 = read2(bb);
                 if (rec.getShapeClass() == Shapes.barge) {

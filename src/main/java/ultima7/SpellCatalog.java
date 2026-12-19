@@ -31,6 +31,7 @@ final class SpellCatalog {
         0xff, 0x8e, 0x3e, 0x0f, 0xf0, 0x1a, 0x0d, 0x1a
     };
 
+    static final int DETECT_TRAP = 10, LOCATE = 14, CONJURE = 32;
     static final int CURE = 9, MASS_CURE = 20, PROTECTION = 21, HEAL = 25, GREAT_HEAL = 44, RESTORATION = 63, RESURRECT = 68;
 
     static final int FIRE_BLAST = 18, PARALYZE = 28, POISON = 30, SLEEP = 31, LIGHTNING = 33, DEATH_BOLT = 57;
@@ -42,7 +43,6 @@ final class SpellCatalog {
         return weaponEvent(id) || id == POISON || id == SLEEP || id == CURSE || id == CHARM;
     }
 
-    // Only these BG scripts accept a weapon event to initiate a cast.
     static boolean weaponEvent(int id) {
         return id == FIRE_BLAST || id == PARALYZE || id == LIGHTNING || id == DEATH_BOLT;
     }
@@ -51,8 +51,17 @@ final class SpellCatalog {
         return offensive(id) || id == INVISIBILITY || id == 0 || id == CURE || id == PROTECTION || id == HEAL || id == GREAT_HEAL || id == RESURRECT;
     }
 
+    static final int DOUSE = 2, IGNITE = 6, DESTROY_TRAP = 16, ENCHANT = 17, TELEKINESIS = 22,
+            MARK = 34, RECALL = 36, UNLOCK_MAGIC = 39, CLONE = 49, CREATE_GOLD = 56, DEATH_VORTEX = 65;
+
+    static boolean worldTarget(int id) {
+        return id == DOUSE || id == IGNITE || id == DESTROY_TRAP || id == ENCHANT || id == TELEKINESIS
+                || id == MARK || id == RECALL || id == UNLOCK_MAGIC || id == CLONE || id == CREATE_GOLD || id == DEATH_VORTEX;
+    }
+
     static boolean supported(int id) {
-        return targeted(id) || id == 4 || id == 8 || id == 13 || id == 14 || id == 15 || id == 19 || id == MASS_CURE || id == RESTORATION
+        return id >= 0 && id <= 41 || targeted(id) || worldTarget(id) || id == RESTORATION
+                || id == 64 || id == 66 || id == 69
                 || id == PROTECT_ALL || id == MASS_CURSE || id == REVEAL || id == MASS_SLEEP
                 || id == CAUSE_FEAR || id == MASS_CHARM || id == MASS_MIGHT || id == INVISIBILITY_ALL;
     }

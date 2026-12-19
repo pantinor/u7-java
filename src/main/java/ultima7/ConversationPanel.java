@@ -50,6 +50,7 @@ final class ConversationPanel extends Table implements Disposable {
     private final List<byte[]> faces;
     private final Map<Integer, Texture> portraits = new HashMap<>();
     private Usecode.Session session;
+    private Dialog bookPicker;
     private boolean automatic;
     private boolean open;
     private TextField number;
@@ -173,7 +174,65 @@ final class ConversationPanel extends Table implements Disposable {
         refresh();
     }
 
+    boolean choosingBook() {
+        return bookPicker != null;
+    }
+
+    private void pickBook(int index) {
+        if (choosingBook() && session.selectSpellbook(index)) {
+            hideBookPicker();
+            refresh();
+        }
+    }
+
+    private void hideBookPicker() {
+        if (bookPicker != null) {
+            bookPicker.hide(null);
+            bookPicker = null;
+        }
+    }
+
+    private void showBookPicker() {
+        int spell = session.purchaseSpell();
+        bookPicker = new Dialog("", skin, "dialog");
+        bookPicker.setName("merchant-books");
+        bookPicker.setModal(true);
+        bookPicker.setMovable(false);
+        bookPicker.getTitleTable().setVisible(false);
+        bookPicker.setBackground(skin.newDrawable("white", new Color(0x302e2bff)));
+        bookPicker.pad(22);
+        Table body = bookPicker.getContentTable();
+        body.add(new Label("Learn " + SpellCatalog.NAMES[spell], skin, "default-24")).padBottom(14).row();
+        Table rows = new Table();
+        List<ObjectEntry> books = session.purchaseBooks();
+        for (int i = 0; i < books.size(); i++) {
+            int index = i;
+            ObjectEntry book = books.get(i);
+            boolean known = book.spellbook.knows(spell);
+            String shortcut = i < 9 ? (i + 1) + ".   " : "";
+            String text = shortcut + SpellCasting.bookLabel(book, i) + (known ? "   (already learned)" : "");
+            TextButton option = button(text, () -> pickBook(index));
+            option.setName("merchant-book-" + i);
+            option.setDisabled(known);
+            rows.add(option).growX().height(40).padBottom(5).row();
+        }
+        ScrollPane list = new ScrollPane(rows, skin);
+        list.setScrollingDisabled(true, false);
+        list.setFadeScrollBars(false);
+        body.add(list).width(Math.min(420, stage.getWidth() - 60))
+                .height(Math.min(45 * books.size(), stage.getHeight() * .55f)).row();
+        TextButton cancel = button("Cancel", () -> pickBook(-1));
+        cancel.setName("merchant-cancel");
+        body.add(cancel).width(140).height(36).padTop(10);
+        bookPicker.show(stage, null);
+        stage.setScrollFocus(list);
+    }
+
     void close() {
+        if (choosingBook()) {
+            pickBook(-1);
+            return;
+        }
         if (targeting()) {
             selectTarget(0);
             return;
@@ -190,6 +249,7 @@ final class ConversationPanel extends Table implements Disposable {
     }
 
     private void endSession() {
+        hideBookPicker();
         open = false;
         automatic = false;
         session = null;
@@ -204,6 +264,7 @@ final class ConversationPanel extends Table implements Disposable {
     }
 
     void fit(Rectangle bounds) {
+        if (bookPicker != null) bookPicker.setPosition(stage.getWidth() / 2, stage.getHeight() / 2, Align.center);
         if (getWidth() != bounds.width || getHeight() != bounds.height) {
             scrollToLatest = true;
         }
@@ -243,6 +304,11 @@ final class ConversationPanel extends Table implements Disposable {
     boolean keyDown(int key) {
         if (!open) {
             return false;
+        }
+        if (choosingBook()) {
+            if (key == Keys.ESCAPE) pickBook(-1);
+            else if (key >= Keys.NUM_1 && key <= Keys.NUM_9) pickBook(key - Keys.NUM_1);
+            return true;
         }
         if (key == Keys.ESCAPE && !pendingText()) {
             close();
@@ -344,6 +410,9 @@ final class ConversationPanel extends Table implements Disposable {
                 showPortrait(session.speaker(), session.faceFrame());
             }
             switch (session.waiting()) {
+                case SPELLBOOK:
+                    showBookPicker();
+                    break;
                 case TARGET:
                     message("Choose a target on the map or press I for inventory. Escape cancels.");
                     break;
@@ -446,7 +515,7 @@ final class ConversationPanel extends Table implements Disposable {
 
     @Override
     public void dispose() {
-        close();
+        endSession();
         for (Texture texture : portraits.values()) {
             texture.dispose();
         }

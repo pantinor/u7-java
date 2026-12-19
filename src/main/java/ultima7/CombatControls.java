@@ -160,10 +160,18 @@ final class CombatControls {
         put(mover, new Order(null, x, y, mover.tz, null, -1));
     }
 
+    void queueTile(SpellCasting magic, int id, int x, int y, int z) {
+        queueCast(new Order(null, x, y, z, magic, id));
+    }
+
     void queueSpell(SpellCasting magic, int id, ObjectEntry recipient) {
-        member = avatar;
+        queueCast(new Order(recipient, 0, 0, 0, magic, id));
+    }
+
+    private void queueCast(Order order) {
+        member = order.magic.inventory.holder;
         target = null;
-        put(avatar, new Order(recipient, 0, 0, 0, magic, id));
+        put(member, order);
     }
 
     private void put(ObjectEntry actor, Order order) {
@@ -254,10 +262,16 @@ final class CombatControls {
         if (automatic != null && (!enemy(avatar, automatic) || movement.hasInput() && !world.onDeck(avatar))) {
             automatic = null;
         }
-        Order current = order(avatar);
-        if (current != null && current.magic != null) {
-            cancel(avatar);
-            String error = current.magic.cast(current.spell, current.target);
+        // Resolve casts before the simulation treats companion orders as movement or attacks.
+        // Casting may change orders, so take a stable party-ordered snapshot.
+        if (orders.isEmpty() || orders.values().stream().noneMatch(order -> order.magic != null)) return;
+        for (ObjectEntry caster : world.partyMembers()) {
+            Order current = order(caster);
+            if (current == null || current.magic == null) continue;
+            cancel(caster);
+            String error = current.target == null && SpellCatalog.worldTarget(current.spell)
+                    ? current.magic.castAt(current.spell, current.x, current.y, current.z)
+                    : current.magic.cast(current.spell, current.target);
             if (error != null) {
                 message.accept(error);
             }

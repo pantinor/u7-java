@@ -274,7 +274,7 @@ final class CombatSystem {
         int damage = world.applyCombatDamage(actor.npc == null ? null : actor, target, result.damage, attack.type);
         String powers = result.hit ? resolver.applyPowers(world, actor, target, attack, defense, damage) : "";
         if (result.hit) {
-            world.weaponHit(target, attack.usecode);
+            world.weaponHit(actor, target, attack.usecode);
             sound.accept(damage > 0 || !powers.isEmpty() ? attack.hitSound : CombatSounds.BLOCK);
         }
         String text = !result.hit ? "Miss" : damage > 0 ? "-" + damage : powers.isEmpty() ? "Blocked" : powers;

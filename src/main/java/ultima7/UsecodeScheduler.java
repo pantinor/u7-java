@@ -14,6 +14,9 @@ import static ultima7.Usecode.integer;
 
 final class UsecodeScheduler {
 
+    Runnable displayMap = () -> {};
+    java.util.function.IntConsumer wizardEye = ticks -> {};
+    int telekinesisFunction = -1;
     private static final double TICK = .1;
     private static final int MAX_EVENTS = 64, MAX_COMMANDS = 256;
     private final Usecode code;
@@ -62,11 +65,12 @@ final class UsecodeScheduler {
 
     private static final class Event {
 
-        final ObjectEntry caller;
+        final ObjectEntry caller, caster;
         final int function, event;
 
-        Event(ObjectEntry caller, int function, int event) {
+        Event(ObjectEntry caller, int function, int event, ObjectEntry caster) {
             this.caller = caller;
+            this.caster = caster;
             this.function = function;
             this.event = event;
         }
@@ -406,11 +410,25 @@ final class UsecodeScheduler {
         return map.canSeeActor(caster, target, SpellCatalog.COMBAT_RANGE);
     }
 
-    String castSpell(int spell, ObjectEntry caster, ObjectEntry target, boolean automatic) {
+    // Some original BG routines explicitly pass -356 for the caster. Only redirect
+    // caster-specific queries. Party lists and story references still need the Avatar.
+    private Object spellIntrinsic(int spell, ObjectEntry caster, int id, Object[] args, Object caller) {
+        if (caster != null && caster != avatar && args.length > 0 && integer(args[0]) == -356) {
+            if (id == 0x87 || id == 0x18 && (spell == SpellCatalog.LOCATE || spell == SpellCatalog.REVEAL)
+                    || id == 0x1b && (spell == SpellCatalog.CONJURE || spell == SpellCatalog.DETECT_TRAP)
+                    || id == 0x20 && spell == SpellCatalog.DEATH_BOLT) {
+                args[0] = caster;
+            }
+        }
+        return world.intrinsic(id, args, caller);
+    }
+
+    String castSpell(int spell, ObjectEntry caster, ObjectEntry target, boolean automatic, List<Object> tile) {
         // Death Bolt treats a non-Avatar weapon event as a hit on the caller.
         int event = automatic && caster == avatar && SpellCatalog.weaponEvent(spell)
                 ? Usecode.WEAPON : Usecode.DOUBLE_CLICK;
         Usecode.Session session = code.start(SpellCatalog.BASE + spell, caster, event, flags, (id, args, caller) -> {
+            if (id == 0x33 && tile != null) return tile;
             if (id == 0x33 && target != null) {
                 return List.of(target, x(target), y(target), target.tz);
             }
@@ -424,7 +442,7 @@ final class UsecodeScheduler {
                 scripts.add(gesture);
                 return 1;
             }
-            return world.intrinsic(id, args, caller);
+            return spellIntrinsic(spell, caster, id, args, caller);
         });
         if (session.waiting() == Usecode.Wait.ERROR) {
             return session.error();
@@ -482,14 +500,30 @@ final class UsecodeScheduler {
     }
 
     void enqueue(ObjectEntry caller, int function, int event) {
+        enqueue(caller, function, event, null);
+    }
+
+    void enqueue(ObjectEntry caller, int function, int event, ObjectEntry caster) {
         if (caller != null && code.hasFunction(function)) {
-            events.add(new Event(caller, function, event));
+            events.add(new Event(caller, function, event, caster));
         }
     }
 
     boolean schedule(ObjectEntry target, List<Object> commands, int ticks) {
         if (target == null || commands.isEmpty()) {
             return false;
+        }
+        // BG telekenesis marks the next matching usecode call as a double click.
+        // Bind it to the task now so Great Ignite can queue many lights at once.
+        if (telekinesisFunction >= 0) {
+            int i = commands.get(0).equals(0x23) ? 1 : 0;
+            if (commands.size() == i + 2 && integer(commands.get(i)) == 0x55
+                    && integer(commands.get(i + 1)) == telekinesisFunction) {
+                commands = new java.util.ArrayList<>(commands);
+                commands.set(i, 0x80);
+                commands.add(Usecode.DOUBLE_CLICK);
+                telekinesisFunction = -1;
+            }
         }
         Script script = new Script(target, commands, ticks);
         if (!script.protectedScript) {
@@ -671,9 +705,14 @@ final class UsecodeScheduler {
             if (!events.isEmpty()) {
                 Event e = events.remove();
                 // Weapon callbacks receive the struck object without prompting the player again.
-                Usecode.World context = e.event == Usecode.WEAPON
-                        ? (id, args, caller) -> id == 0x33 ? ItemInteraction.target(e.caller) : world.intrinsic(id, args, caller)
-                        : world;
+                int spell = e.function - SpellCatalog.BASE;
+                Usecode.World context = world;
+                if (e.event == Usecode.WEAPON) {
+                    context = (id, args, caller) -> id == 0x33 ? ItemInteraction.target(e.caller)
+                            : spellIntrinsic(spell, e.caster, id, args, caller);
+                } else if (e.event == Usecode.INTERNAL && (spell == SpellCatalog.LOCATE || spell == SpellCatalog.CONJURE)) {
+                    context = (id, args, caller) -> spellIntrinsic(spell, e.caller, id, args, caller);
+                }
                 boolean burning = e.caller.shapeIndex == Inventory.LIT_TORCH;
                 Usecode.Session session = code.start(e.function, e.caller, e.event, flags, context);
                 if (burning && e.caller.shapeIndex == Inventory.TORCH && e.caller.quality == 255) {
@@ -681,6 +720,10 @@ final class UsecodeScheduler {
                     if (message != null) {
                         output.accept(message);
                     }
+                }
+                if (session.mapRequested()) {
+                    displayMap.run();
+                    return;
                 }
                 if (session.waiting() == Usecode.Wait.ERROR) {
                     output.accept(session.error());
@@ -713,7 +756,7 @@ final class UsecodeScheduler {
         saved.cursor = proximityIndex;
         eggs.capture(saved, visited);
         for (Event e : events) {
-            saved.events.add(new int[]{SaveGame.id(e.caller, visited), e.function, e.event});
+            saved.events.add(new int[]{SaveGame.id(e.caller, visited), e.function, e.event, SaveGame.id(e.caster, visited)});
         }
         scripts.stream().sorted(Comparator.comparingLong(s -> s.order)).forEach(s -> {
             SaveGame.Task task = new SaveGame.Task();
@@ -735,7 +778,7 @@ final class UsecodeScheduler {
         eggs.restore(save);
         for (int[] e : save.scripts.events) {
             SaveGame.require(e[0] != 0 && code.hasFunction(e[1]), "Invalid queued event");
-            enqueue(save.object(e[0]), e[1], e[2]);
+            enqueue(save.object(e[0]), e[1], e[2], e.length > 3 ? save.object(e[3]) : null);
         }
         for (SaveGame.Task task : save.scripts.tasks) {
             List<Object> commands = Usecode.list(task.commands.resolve(save));

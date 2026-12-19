@@ -3,7 +3,6 @@ package ultima7;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
@@ -413,8 +412,24 @@ final class GoToDialog extends Dialog {
         }
     }
 
+    static int encounterColor(GameData.EggData egg) {
+        if ((egg.typeWord & EggActivation.ONCE) != 0) return 0x00ffffff;
+        return egg.probability >= 100 ? 0xff0000ff : 0x39ff14ff;
+    }
+
     private static final class EncounterOverlay extends Actor {
-        private final List<Vector2> points = new ArrayList<>();
+        private static final class Point {
+            final float x, y;
+            final int color;
+
+            Point(GameData.ObjectEntry object) {
+                x = (float) WorldMapProjection.mapX(ActorMotion.x(object));
+                y = (float) WorldMapProjection.mapY(ActorMotion.y(object));
+                color = encounterColor(object.egg);
+            }
+        }
+
+        private final List<Point> points = new ArrayList<>();
         private final Texture pixel;
         private final Image map;
 
@@ -423,7 +438,6 @@ final class GoToDialog extends Dialog {
             pixel = game.whitePixel();
             setName("goto-encounter-overlay");
             setTouchable(Touchable.disabled);
-            setColor(new Color(0x39ff14ff));
             for (int cy = 0; cy < GameData.MAP_TILE_HEIGHT / GameData.TILES_PER_CHUNK; cy++) {
                 for (int cx = 0; cx < GameData.MAP_TILE_WIDTH / GameData.TILES_PER_CHUNK; cx++) {
                     GameData.Chunk chunk = GameData.chunkAt(game.regions, cx, cy);
@@ -435,20 +449,26 @@ final class GoToDialog extends Dialog {
                         ShapeRecord shape = id < game.records.size() ? game.records.get(id) : null;
                         if (shape == null || !shape.isNpc() || shape.monster == null
                                 || !CombatAI.enemies(CombatAI.GOOD, MonsterSpawner.alignment(egg, shape.monster))) continue;
-                        points.add(new Vector2((float) WorldMapProjection.mapX(ActorMotion.x(object)),
-                                (float) WorldMapProjection.mapY(ActorMotion.y(object))));
+                        points.add(new Point(object));
                     }
                 }
             }
+            // Group overlapping markers by color, leaving one-time encounters on top.
+            points.sort((a, b) -> Integer.compareUnsigned(b.color, a.color));
         }
 
         @Override
         public void draw(Batch batch, float parentAlpha) {
             float previous = batch.getPackedColor();
-            Color tint = getColor();
-            batch.setColor(tint.r, tint.g, tint.b, parentAlpha);
             float scale = map.getWidth() / map.getDrawable().getMinWidth();
-            for (Vector2 point : points) {
+            int current = 0;
+            Color tint = getColor();
+            for (Point point : points) {
+                if (current != point.color) {
+                    current = point.color;
+                    Color.rgba8888ToColor(tint, current);
+                    batch.setColor(tint.r, tint.g, tint.b, parentAlpha);
+                }
                 batch.draw(pixel, Math.round(map.getX() + point.x * scale),
                         Math.round(map.getTop() - point.y * scale), 1, 1);
             }

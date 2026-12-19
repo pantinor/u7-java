@@ -2,6 +2,8 @@ package ultima7;
 
 import com.badlogic.gdx.Input.Keys;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Texture;
+import java.util.function.IntFunction;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.scenes.scene2d.Actor;
@@ -38,21 +40,19 @@ final class SpellbookDialog extends Dialog {
     private final ShapeRecord[] icons = new ShapeRecord[8];
     private final Table circles = new Table(), spells = new Table(), details = new Table();
     private final Label status;
+    private final Table casterHeader = new Table();
+    private final IntFunction<Texture> portraits;
     private final TextButton cast, supplies, combatSpell;
     private int selected;
     private boolean ingredients, targeting, dismissed;
     private ObjectEntry supplyOwner;
     private CombatControls tactics;
 
-    void queueWith(CombatControls controls) {
-        tactics = controls;
-        cast.setText("Queue cast");
-    }
-
     SpellbookDialog(GameData game, Skin skin, Inventory inventory, UsecodeWorld world, UsecodeScheduler scripts,
-            List<ObjectEntry> books, Runnable closed) throws IOException {
+            List<ObjectEntry> books, IntFunction<Texture> portraits, Runnable closed) throws IOException {
         super("", skin, "dialog");
         this.books = books;
+        this.portraits = portraits;
         magic = new SpellCasting(inventory, world, scripts, books.get(0));
         selections = new int[books.size()];
         for (int i = 0; i < books.size(); i++) {
@@ -83,9 +83,8 @@ final class SpellbookDialog extends Dialog {
             throw ex;
         }
         Table body = getContentTable();
-        int[] stats = magic.world.actorProperties(magic.inventory.holder);
         body.add(heading("Spellbook")).left();
-        body.add(new Label("Avatar     Mana " + stats[5] + " / " + stats[6] + "     Level " + Progression.level(stats[8]), skin, "section")).colspan(2).right().row();
+        body.add(casterHeader).colspan(2).right().row();
         body.add(tabs).colspan(3).growX().height(34).padTop(8).row();
         for (Table panel : new Table[]{circles, spells, details}) {
             panel.top().pad(10);
@@ -115,9 +114,13 @@ final class SpellbookDialog extends Dialog {
     }
 
     private static int initialSpell(Spellbook book) {
-        if (book.combatSpell() >= 0) return book.combatSpell();
+        if (book.combatSpell() >= 0) {
+            return book.combatSpell();
+        }
         for (int id = 0; id < 72; id++) {
-            if (book.knows(id) && SpellCatalog.supported(id)) return id;
+            if (book.knows(id) && SpellCatalog.supported(id)) {
+                return id;
+            }
         }
         return 0;
     }
@@ -126,14 +129,26 @@ final class SpellbookDialog extends Dialog {
         selections[active] = selected;
         active = Math.floorMod(index, books.size());
         magic = new SpellCasting(magic.inventory, magic.world, magic.scripts, books.get(active));
+        supplyOwner = magic.inventory.holder;
+        casterHeader.clearChildren();
+        Texture face = portraits.apply(supplyOwner.npc.id);
+        if (face != null) {
+            Image image = new Image(face);
+            image.setName("spell-caster-portrait");
+            image.setScaling(Scaling.fit);
+            casterHeader.add(image).size(48).padRight(12);
+        }
+        int[] stats = magic.world.actorProperties(supplyOwner);
+        Label caster = new Label(magic.casterName() + "     Mana " + stats[5] + " / " + stats[6]
+                + "     Level " + Progression.level(stats[8]), skin, "section");
+        caster.setName("spell-caster");
+        casterHeader.add(caster);
         tabs.clearChildren();
         tabs.left();
         int start = Math.max(0, Math.min(active - 1, books.size() - 4));
         for (int i = start; i < Math.min(start + 4, books.size()); i++) {
             int slot = i;
-            ObjectEntry owner = Inventory.outermost(books.get(i));
-            String name = owner == magic.inventory.holder ? "Avatar" : UsecodeWorld.name(owner);
-            TextButton tab = button("Book " + (i + 1) + "   " + name, "spell-tab-" + i, () -> switchBook(slot));
+            TextButton tab = button(SpellCasting.bookLabel(books.get(i), i), "spell-tab-" + i, () -> switchBook(slot));
             if (i == active) {
                 tab.setColor(GOLD);
                 tab.setDisabled(true);
@@ -187,7 +202,9 @@ final class SpellbookDialog extends Dialog {
             @Override
             public void draw(Batch batch, float parentAlpha) {
                 super.draw(batch, parentAlpha);
-                if (id != selected) return;
+                if (id != selected) {
+                    return;
+                }
                 // Draw outside the cropped artwork, independent of the icon tint.
                 float previous = batch.getPackedColor();
                 batch.setColor(1, 1, 1, parentAlpha);
@@ -200,7 +217,9 @@ final class SpellbookDialog extends Dialog {
                 batch.setPackedColor(previous);
             }
         };
-        if (!magic.book.spellbook.knows(id)) image.setColor(UNKNOWN_ICON);
+        if (!magic.book.spellbook.knows(id)) {
+            image.setColor(UNKNOWN_ICON);
+        }
         image.setTouchable(Touchable.disabled);
         row.add(image).size(icon.getRegionWidth() * 2, icon.getRegionHeight() * 2);
         if (magic.book.spellbook.combatSpell() == id) {
@@ -218,7 +237,9 @@ final class SpellbookDialog extends Dialog {
 
             @Override
             public void enter(InputEvent event, float x, float y, int pointer, Actor from) {
-                if (id != selected) row.setBackground(rowHover);
+                if (id != selected) {
+                    row.setBackground(rowHover);
+                }
             }
 
             @Override
@@ -252,11 +273,24 @@ final class SpellbookDialog extends Dialog {
         }
     }
 
+    void queueWith(CombatControls controls) {
+        tactics = controls;
+        cast.setText("Queue cast");
+    }
+
     private SpellState spellState(int id, int[] counts, int mana) {
-        if (!magic.book.spellbook.knows(id)) return SpellState.UNKNOWN;
-        if (!SpellCatalog.supported(id) || !magic.scripts.hasSpell(id)) return SpellState.UNSUPPORTED;
-        if (SpellCasting.mixes(id, counts) == 0) return SpellState.MISSING;
-        if (mana < id / 8) return SpellState.LOW_MANA;
+        if (!magic.book.spellbook.knows(id)) {
+            return SpellState.UNKNOWN;
+        }
+        if (!SpellCatalog.supported(id) || !magic.scripts.hasSpell(id)) {
+            return SpellState.UNSUPPORTED;
+        }
+        if (SpellCasting.mixes(id, counts) == 0) {
+            return SpellState.MISSING;
+        }
+        if (mana < id / 8) {
+            return SpellState.LOW_MANA;
+        }
         return magic.blocked(id, counts) == null ? SpellState.READY : SpellState.BLOCKED;
     }
 
@@ -296,9 +330,8 @@ final class SpellbookDialog extends Dialog {
             SpellCasting activeBook = magic.world.combatBook(owner);
             boolean equipped = activeBook != null && activeBook.book == magic.book;
             String hint = equipped ? (activeBook.readyForCombat() ? "Auto-cast ready" : "Auto-cast unavailable")
-                    : activeBook == null && owner != magic.inventory.holder ? "Equip this book in either hand to auto-cast"
-                    : activeBook == null ? "Equip this book in either of the Avatar's hands to auto-cast"
-                    : "The book in the weapon hand takes priority";
+                    : activeBook == null ? "Equip this book in either hand to auto-cast"
+                            : "The book in the weapon hand takes priority";
             status.setText("Combat spell   " + SpellCatalog.NAMES[chosen] + "     •     " + hint);
         }
         if (targeting && SpellCatalog.offensive(selected)) {
@@ -307,7 +340,9 @@ final class SpellbookDialog extends Dialog {
             details.add(heading("Choose a target")).padBottom(8).row();
             boolean revive = selected == SpellCatalog.RESURRECT;
             List<ObjectEntry> targets = revive ? magic.world.deadPartyNear(magic.inventory.holder) : magic.world.partyMembers();
-            if (targets.isEmpty()) status.setText("No fallen companions nearby. Place their body on the ground.");
+            if (targets.isEmpty()) {
+                status.setText("No fallen companions nearby. Place their body on the ground.");
+            }
             for (ObjectEntry member : targets) {
                 TextButton target = button(member.npc.id == 0 ? "Avatar" : UsecodeWorld.name(member),
                         "spell-target-" + member.npc.id, () -> commit(member));
@@ -336,7 +371,9 @@ final class SpellbookDialog extends Dialog {
                     + "    HP " + magic.world.health(foe);
             rows.add(button(label, "spell-target-" + foe.npc.id, () -> commit(foe))).growX().height(36).padBottom(4).row();
         }
-        if (rows.getChildren().size == 0) rows.add(new Label("No visible opponents in range.", skin));
+        if (rows.getChildren().size == 0) {
+            rows.add(new Label("No visible opponents in range.", skin));
+        }
         ScrollPane scroll = new ScrollPane(rows, skin);
         scroll.setScrollingDisabled(true, false);
         details.add(scroll).grow().row();
@@ -441,16 +478,21 @@ final class SpellbookDialog extends Dialog {
             int moved = magic.inventory.poolReagents(party);
             supplyOwner = magic.inventory.holder;
             refresh();
-            status.setText("Transferred " + moved + " reagents to the Avatar.");
+            status.setText("Transferred " + moved + " reagents to " + magic.casterName() + ".");
         })).colspan(3).growX().height(38).padTop(8);
-        status.setText("Pool accessible reagents into the Avatar's inventory up to carrying capacity.");
+        status.setText("Pool accessible reagents into " + magic.casterName() + "'s inventory up to carrying capacity.");
     }
+
+    java.util.function.BiConsumer<SpellCasting, Integer> chooseWorldTarget;
 
     private void cast() {
         if (cast.isDisabled()) {
             return;
         }
-        if (SpellCatalog.targeted(selected)) {
+        if (SpellCatalog.worldTarget(selected)) {
+            dismiss();
+            chooseWorldTarget.accept(magic, selected);
+        } else if (SpellCatalog.targeted(selected)) {
             targeting = true;
             refresh();
         } else {

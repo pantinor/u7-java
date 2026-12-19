@@ -5,14 +5,14 @@ import java.util.IdentityHashMap;
 import java.util.Random;
 import ultima7.GameData.ObjectEntry;
 
-/** Temporary actor flags, measured in active simulation seconds. Sleep uses the
- * simulation's wake queue so knockdown and scheduled sleep have one owner. */
 final class StatusEffects {
+
     static final int INVISIBLE = 0, CHARM = 2, CURSE = 3, PARALYSIS = 7,
             POISON = 8, PROTECTION = 9, MIGHT = 12;
     private static final int[] FLAGS = {INVISIBLE, CHARM, CURSE, PARALYSIS, POISON, PROTECTION, MIGHT};
 
     static final class Timers {
+
         double[] remaining = new double[MIGHT + 1];
         double poisonIn;
         int allegiance = -1;
@@ -38,8 +38,15 @@ final class StatusEffects {
 
     void initialize(ObjectEntry actor, long flags) {
         for (int bit : FLAGS) {
-            if ((flags & (1L << bit)) != 0) change(actor, bit, true, CombatAI.GOOD);
+            if ((flags & (1L << bit)) != 0) {
+                change(actor, bit, true, CombatAI.GOOD);
+            }
         }
+    }
+
+    double remaining(ObjectEntry actor, int bit) {
+        Timers timers = active.get(actor);
+        return timers == null ? 0 : timers.remaining[bit];
     }
 
     Timers snapshot(ObjectEntry actor) {
@@ -49,7 +56,9 @@ final class StatusEffects {
 
     void restore(ObjectEntry actor, Timers t) {
         active.remove(actor);
-        if (t == null) return;
+        if (t == null) {
+            return;
+        }
         SaveGame.require(t.remaining != null && t.remaining.length == MIGHT + 1
                 && t.allegiance >= -1 && t.allegiance <= 3
                 && Double.isFinite(t.poisonIn) && t.poisonIn >= 0, "Invalid effect timers");
@@ -65,7 +74,9 @@ final class StatusEffects {
         Timers t = active.remove(actor);
         if (t != null) {
             for (int bit : FLAGS) {
-                if (t.remaining[bit] > 0) world.setFlag(actor, bit, false);
+                if (t.remaining[bit] > 0) {
+                    world.setFlag(actor, bit, false);
+                }
             }
         }
     }
@@ -78,37 +89,62 @@ final class StatusEffects {
     void change(ObjectEntry actor, int bit, boolean on, int allegiance) {
         int spread;
         switch (bit) {
-            case INVISIBLE: case PROTECTION: spread = 20; break;
-            case CHARM: case CURSE: case PARALYSIS: case MIGHT: spread = 60; break;
-            case POISON: spread = 120; break;
-            default: return;
+            case INVISIBLE:
+            case PROTECTION:
+                spread = 20;
+                break;
+            case CHARM:
+            case CURSE:
+            case PARALYSIS:
+            case MIGHT:
+                spread = 60;
+                break;
+            case POISON:
+                spread = 120;
+                break;
+            default:
+                return;
         }
         Timers t = active.get(actor);
         if (on && t == null) {
             t = new Timers();
             active.put(actor, t);
         }
-        if (t == null) return;
-        if (bit == CHARM) t.allegiance = on ? allegiance : -1;
+        if (t == null) {
+            return;
+        }
+        if (bit == CHARM) {
+            t.allegiance = on ? allegiance : -1;
+        }
         if (bit == POISON) {
             // Repeated hits must not indefinitely postpone the first tick.
-            if (!on) t.poisonIn = 0;
-            else if (t.poisonIn == 0) t.poisonIn = 5;
+            if (!on) {
+                t.poisonIn = 0;
+            } else if (t.poisonIn == 0) {
+                t.poisonIn = 5;
+            }
         }
         t.remaining[bit] = on ? 60 + random.nextDouble() * spread : 0;
         for (int flag : FLAGS) {
-            if (t.remaining[flag] > 0) return;
+            if (t.remaining[flag] > 0) {
+                return;
+            }
         }
         active.remove(actor);
     }
 
     void update(double elapsed) {
-        if (active.isEmpty()) return;
-        // A lethal pulse may unregister a spawned actor during iteration.
+        if (active.isEmpty()) {
+            return;
+        }
+
         actors.addAll(active.keySet());
+        
         for (ObjectEntry actor : actors) {
             Timers t = active.get(actor);
-            if (t == null) continue;
+            if (t == null) {
+                continue;
+            }
             for (int bit : FLAGS) {
                 if (t.remaining[bit] > 0 && (t.remaining[bit] -= elapsed) <= 0) {
                     world.setFlag(actor, bit, false);
