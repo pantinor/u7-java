@@ -136,6 +136,28 @@ final class BargeSystem {
         return active;
     }
 
+    List<ObjectEntry> carpetChairs() {
+        // Shape 840 also occurs as decoration. Only use the tiles on a vehicle.
+        for (ObjectEntry marker : markers) {
+            if (marker.currentChunk == null) continue;
+            Set<ObjectEntry> parts = gather(marker);
+            if (parts.stream().noneMatch(o -> o.shapeIndex == 840)) continue;
+            List<ObjectEntry> chairs = new ArrayList<>();
+            for (ObjectEntry part : parts) {
+                if (part.shapeIndex == 292 && under(part) == marker) chairs.add(part);
+            }
+            if (!chairs.isEmpty()) return chairs;
+        }
+        return Collections.emptyList();
+    }
+
+    void arriveAtCarpet(ObjectEntry chair) {
+        ObjectEntry carpet = under(chair);
+        if (active != null && active != carpet) activate(active, false);
+        boarding = sailor = null;
+        if (carpet.tz > 0) activate(carpet, true);
+    }
+
     boolean moving(ObjectEntry o) {
         return active != null && under(o) == active;
     }

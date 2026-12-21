@@ -143,11 +143,20 @@ public class GameDataTest {
     }
 
     private void checkEncounterOverlay(GameData game, Skin skin, Stage stage) {
-        GoToDialog dialog = new GoToDialog(game, skin, 100, 100, (x, y, z) -> fail(), () -> {});
+        boolean[] boarded = {false};
+        GoToDialog dialog = new GoToDialog(game, skin, 100, 100, new int[]{722, 830, 11}, (x, y, z, board) -> {
+            assertTrue(board);
+            assertEquals(List.of(x, y, z), List.of(722, 830, 11));
+            boarded[0] = true;
+            return true;
+        }, () -> {});
         try {
             dialog.open(stage);
             dialog.validate();
             Actor toggle = dialog.findActor("goto-encounters");
+            Vector2 corner = toggle.localToStageCoordinates(new Vector2(toggle.getWidth(), 0));
+            assertEquals(corner.x, stage.getWidth() - 12, 1f);
+            assertTrue(corner.y >= 0 && corner.y < 48);
             assertNull(dialog.findActor("goto-encounter-overlay"));
             click(toggle);
             Actor overlay = dialog.findActor("goto-encounter-overlay");
@@ -165,6 +174,15 @@ public class GameDataTest {
                     Math.round(image.getTop() - (float) WorldMapProjection.mapY(827) * scale), 1, 1);
             click(toggle);
             assertFalse(overlay.isVisible());
+            var carpet = dialog.<com.badlogic.gdx.scenes.scene2d.ui.CheckBox>findActor("goto-cheat-magic-carpet");
+            click(carpet);
+            var field = dialog.<com.badlogic.gdx.scenes.scene2d.ui.TextField>findActor("goto-x");
+            assertEquals(field.getText(), "722");
+            field.setText("700");
+            assertFalse(carpet.isChecked());
+            click(carpet);
+            click(dialog.findActor("goto-submit"));
+            assertTrue(boarded[0]);
         } finally {
             dialog.dismiss();
         }
@@ -338,6 +356,18 @@ public class GameDataTest {
             verify(close).run();
             stats.hide(null);
 
+            Runnable onClose = mock(Runnable.class);
+            stats = new StatsDialog(skin, f.world, id -> null, onClose);
+            stats.show(stage, null);
+            stats.fit(stage);
+            assertNull(stats.findActor("stats-dismiss-0"));
+            click(stats.findActor("stats-dismiss-1"));
+            verify(onClose, never()).run();
+            assertNull(stats.findActor("stats-dismiss-1"));
+            assertNotNull(stats.findActor("stats-name-0"));
+            assertEquals(f.world.partyMembers(), List.of(f.avatar));
+            stats.hide(null);
+
             for (int i = 2; i < 8; i++) f.person(i, 10 + i, 10, 15);
             var world = new UsecodeWorld(f.data.regions, f.data.records);
             for (int i = 1; i < 8; i++) world.intrinsic(0x1e, new Object[]{-i}, f.avatar);
@@ -363,6 +393,12 @@ public class GameDataTest {
                 assertTrue(bottom.y >= 0 && bottom.y < 60, "Bottom row at " + bottom);
                 assertTrue(bottom.x + last.getWidth() <= width);
             }
+            click(stats.findActor("stats-dismiss-3"));
+            click(stats.findActor("stats-dismiss-7"));
+            assertNull(stats.findActor("stats-dismiss-3"));
+            assertNull(stats.findActor("stats-dismiss-7"));
+            assertNotNull(stats.findActor("stats-dismiss-4"));
+            assertEquals(world.partyMembers().size(), 6);
             stats.hide(null);
         }
     }
@@ -1153,8 +1189,56 @@ public class GameDataTest {
                 assertTrue(inventory.transfer(bread, inventory.holder));
                 world.feed(bread, companion);
                 assertSame(bread.owner, inventory.holder);
+                // Feed Iolo from the Avatar's bag, including the last few points above
+                // the ordinary single-meal refusal threshold. Leave the spare portion.
+                int avatarFood = world.actorProperties(inventory.holder)[9];
+                ObjectEntry bag = inventory.create(801, 0, 0);
+                bag.owner = inventory.holder;
+                inventory.holder.contents.add(0, bag);
                 Inventory.detach(bread);
-                world.intrinsic(0x21, new Object[]{companion, 9, originalFood - 31}, companion);
+                ObjectEntry rolls = inventory.create(377, 0, 2);
+                ObjectEntry spare = inventory.create(377, 0, 0);
+                for (ObjectEntry portion : List.of(bread, rolls, spare)) {
+                    portion.owner = bag;
+                    bag.contents.add(portion);
+                }
+                world.intrinsic(0x21, new Object[]{companion, 9, -6}, companion);
+                StatsDialog stats = new StatsDialog(skin, world, id -> null, () -> fail("Unexpected stats close"));
+                stats.show(stage, null);
+                stats.fit(stage);
+                click(stats.findActor("stats-eat-1"));
+                assertEquals(world.actorProperties(companion)[9], 31);
+                assertEquals(world.actorProperties(inventory.holder)[9], avatarFood);
+                assertEquals(bag.contents, List.of(spare));
+                assertTrue(stats.<TextButton>findActor("stats-eat-1").isDisabled());
+                assertEquals(stats.<Label>findActor("stats-Food-1").getText().toString(), "31 / 31");
+                assertTrue(stats.<Label>findActor("stats-food-stock").getText().toString().endsWith("2 eaten"));
+                stats.hide(null);
+                // Isolate the spare bread from the original party supplies.
+                var carried = new java.util.IdentityHashMap<ObjectEntry, List<ObjectEntry>>();
+                for (ObjectEntry owner : world.partyMembers()) {
+                    carried.put(owner, List.copyOf(owner.contents));
+                    owner.contents.clear();
+                }
+                inventory.holder.contents.add(bag);
+                world.intrinsic(0x21, new Object[]{companion, 9, -31}, companion);
+                stats = new StatsDialog(skin, world, id -> null, () -> fail("Unexpected stats close"));
+                stats.show(stage, null);
+                stats.fit(stage);
+                click(stats.findActor("stats-eat-1"));
+                assertTrue(bag.contents.isEmpty());
+                assertEquals(world.actorProperties(companion)[9], 4);
+                assertEquals(stats.<Label>findActor("stats-Food-1").getText().toString(), "4 / 31");
+                assertEquals(stats.<Label>findActor("stats-food-stock").getText().toString(), "0 left · 1 eaten");
+                assertTrue(stats.<TextButton>findActor("stats-eat-0").isDisabled());
+                assertTrue(stats.<TextButton>findActor("stats-eat-1").isDisabled());
+                assertEquals(world.eatToFull(companion), 0);
+                assertEquals(world.actorProperties(companion)[9], 4);
+                stats.hide(null);
+                inventory.holder.contents.clear();
+                carried.forEach((owner, items) -> owner.contents.addAll(items));
+                Inventory.detach(bag);
+                world.intrinsic(0x21, new Object[]{companion, 9, originalFood - 4}, companion);
                 assertTrue(inventory.add(companion, 5, 644, 0, 0));
                 for (int shape : new int[]{802, 800}) {
                     ObjectEntry container = inventory.create(shape, 0, 0);

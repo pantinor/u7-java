@@ -33,6 +33,9 @@ final class NpcPathfinder {
     private final WorldCollision world;
     private final ActorMotion motion;
     private final int gx, gy, gz, tolerance, sx, sy;
+    final boolean fromOffscreen;
+    private final int radius;
+    private int edgeIndex;
     private final PriorityQueue<Node> open = new PriorityQueue<>(Comparator.comparingInt((Node n) -> n.cost + n.estimate)
             .thenComparingInt(n -> n.estimate).thenComparingInt(n -> n.y).thenComparingInt(n -> n.x).thenComparingInt(n -> n.z));
     private final Map<Long, Integer> costs = new HashMap<>();
@@ -52,17 +55,36 @@ final class NpcPathfinder {
     }
 
     NpcPathfinder(WorldCollision world, ActorMotion motion, int x, int y, int z, int tolerance) {
+        this(world, motion, x, y, z, tolerance, 0);
+    }
+
+    NpcPathfinder(WorldCollision world, ActorMotion motion, int x, int y, int z, int tolerance, int entryRadius) {
         this.world = world;
         this.motion = motion;
         gx = x;
         gy = y;
         gz = z;
         this.tolerance = tolerance;
-        sx = ActorMotion.x(motion.actor);
-        sy = ActorMotion.y(motion.actor);
-        Node start = new Node(sx, sy, motion.actor.tz, 0, estimate(sx, sy, motion.actor.tz), null);
-        open.add(start);
-        costs.put(key(start.x, start.y, start.z), 0);
+        radius = entryRadius;
+        fromOffscreen = radius > 0;
+        sx = fromOffscreen ? gx : ActorMotion.x(motion.actor);
+        sy = fromOffscreen ? gy : ActorMotion.y(motion.actor);
+        if (!fromOffscreen) addStart(sx, sy, motion.actor.tz);
+    }
+
+    private void addStart(int x, int y, int z) {
+        open.add(new Node(x, y, z, 0, estimate(x, y, z), null));
+        costs.put(key(x, y, z), 0);
+    }
+
+    // Search from all four edges at once. Charge each candidate to the normal path budget.
+    private void addEdgeStart() {
+        int side = edgeIndex / (2 * radius);
+        int offset = edgeIndex++ % (2 * radius) - radius;
+        int x = gx + (side == 0 ? offset : side == 1 ? radius : side == 2 ? -offset : -radius);
+        int y = gy + (side == 0 ? -radius : side == 1 ? offset : side == 2 ? radius : -offset);
+        int z = motion.walkingLift(x, y, gz, x, y, null);
+        if (z >= 0) addStart(x, y, z);
     }
 
     NpcPathfinder(WorldCollision world, ActorMotion motion, ObjectEntry bed) {
@@ -88,6 +110,11 @@ final class NpcPathfinder {
     int advance(int budget) {
         int used = 0;
         while (!done && used < budget) {
+            if (edgeIndex < 8 * radius) {
+                addEdgeStart();
+                used++;
+                continue;
+            }
             Node n = open.poll();
             if (n == null || expanded >= MAX_NODES || costs.size() > MAX_NODES * 2) {
                 done = true;
@@ -102,7 +129,7 @@ final class NpcPathfinder {
                     : opponent != null ? canAttack(n)
                             : Math.max(Math.abs(n.x - gx), Math.abs(n.y - gy)) <= tolerance && Math.abs(n.z - gz) <= 1) {
                 path = new ArrayList<>();
-                for (Node step = n; step.previous != null; step = step.previous) {
+                for (Node step = n; step != null && (fromOffscreen || step.previous != null); step = step.previous) {
                     path.add(step);
                 }
                 Collections.reverse(path);

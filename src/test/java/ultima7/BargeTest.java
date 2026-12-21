@@ -320,7 +320,24 @@ public class BargeTest {
     private void carpet() throws Exception {
         var carpet = at(961, 630, 1052);
         var rug = at(840, 625, 1050);
-        world.intrinsic(0x3e, new Object[]{avatar, List.of(625, 1050, 1)}, avatar);
+        // Boarding can be interrupted after the passengers get their seats.
+        var spark = world.actor(-2);
+        world.setFlag(spark, 6, true);
+        world.intrinsic(0x3e, new Object[]{avatar, List.of(635, 1046, 0)}, avatar);
+        world.intrinsic(0x3e, new Object[]{spark, List.of(630, 1051, 1)}, avatar);
+        var chair = map.chunkAt(625 / 16, 1050 / 16).objects.stream()
+                .filter(o -> o.shapeIndex == 292 && world.barges.under(o) == carpet).findFirst().orElseThrow();
+        sim.sitDown(spark, chair);
+        assertEquals(sim.scheduleType(spark), NpcSimulation.SIT);
+        sim.act(.05f);
+        assertEquals(sim.scheduleType(spark), NpcSimulation.FOLLOW);
+        assertNull(sim.state(spark).furniture);
+        assertTrue(sim.teleportToCarpet());
+        assertTrue(world.barges.aboard());
+        assertFalse(world.barges.driving());
+        assertEquals(sim.scheduleType(avatar), NpcSimulation.SIT);
+        assertEquals(sim.scheduleType(spark), NpcSimulation.SIT);
+        assertTrue(x(avatar) != x(spark) || y(avatar) != y(spark));
         use(rug);
         run(9);
         assertTrue(world.barges.driving(), state(carpet));
@@ -363,10 +380,22 @@ public class BargeTest {
             var resumed = new UsecodeScheduler(new Usecode(copy.staticDir.resolve("USECODE")), copy.flags, next,
                     collision, (a, session) -> fail(), messages::add);
             save.restore(next, clock, resumed);
+            assertEquals(clock.scheduleType(next.actor(-2)), NpcSimulation.SIT);
             assertTrue(next.barges.driving());
             assertEquals(next.barges.vehicle().tz, 10);
             assertEquals(next.barges.vehicle().bargeWidth, 12);
             assertTrue(next.barges.steer(Direction.EAST));
+            assertTrue(next.barges.face(next.barges.vehicle(), 4));
+            int[] destination = clock.carpetDestination();
+            assertTrue(clock.teleportToCarpet());
+            var pilot = next.actor(-356);
+            assertEquals(new int[]{x(pilot), y(pilot), pilot.tz}, destination);
+            assertEquals(pilot.tz, 11);
+            clock.act(.05f);
+            assertTrue(next.barges.driving());
+            assertTrue(next.barges.aboard());
+            assertEquals(clock.scheduleType(pilot), NpcSimulation.SIT);
+            assertEquals(clock.scheduleType(next.actor(-2)), NpcSimulation.SIT);
         } finally {
             copy.dispose();
         }
@@ -375,5 +404,6 @@ public class BargeTest {
         run(5);
         assertEquals(carpet.tz, 0, state(carpet));
         assertFalse(world.barges.driving());
+        world.setFlag(spark, 6, false);
     }
 }

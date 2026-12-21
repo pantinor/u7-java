@@ -214,6 +214,13 @@ final class NpcSimulation extends Action {
                 s.due = seconds + STEP_SECONDS;
                 return;
             }
+            // Passengers can cross the Avatar's path while everyone boards at once.
+            if (s.type == SIT && usecode.barges != null && usecode.barges.under(target) != null && s.retries++ < 4) {
+                s.search = new NpcPathfinder(world, s.motion, seatX(target), seatY(target), target.tz, 0);
+                s.pathIndex = 0;
+                s.due = seconds + STEP_SECONDS;
+                return;
+            }
         } else if (path != null && (callback != 0 || world.canReach(avatar, target))) {
             if (s.type == SIT) {
                 finishRest();
@@ -298,6 +305,56 @@ final class NpcSimulation extends Action {
         return PlayerMovement.standingFrame(ActorMotion.direction(SEAT_DX[dir], SEAT_DY[dir])) + 10;
     }
 
+    private List<ObjectEntry> availableCarpetChairs(List<ObjectEntry> party) {
+        if (usecode.barges == null) return List.of();
+        List<ObjectEntry> chairs = new ArrayList<>();
+        for (ObjectEntry chair : usecode.barges.carpetChairs()) {
+            State user = furnitureUsers.get(chair);
+            if (user != null && !party.contains(user.actor)) continue;
+            int x = seatX(chair), y = seatY(chair);
+            if (world.chunkAt(x / 16, y / 16) == null) continue;
+            boolean occupied = roster.stream().anyMatch(o -> o.currentChunk != null && !o.hidden
+                    && ActorMotion.x(o) == x && ActorMotion.y(o) == y && o.tz / 5 == chair.tz / 5 && !party.contains(o));
+            if (!occupied) chairs.add(chair);
+        }
+        chairs.sort(Comparator.comparingInt(NpcSimulation::seatY).thenComparingInt(NpcSimulation::seatX));
+        return chairs;
+    }
+
+    int[] carpetDestination() {
+        List<ObjectEntry> chairs = availableCarpetChairs(usecode.partyMembers());
+        if (chairs.isEmpty()) return null;
+        ObjectEntry first = chairs.get(0);
+        return new int[]{seatX(first), seatY(first), first.tz};
+    }
+
+    boolean teleportToCarpet() {
+        List<ObjectEntry> party = usecode.partyMembers();
+        List<ObjectEntry> chairs = availableCarpetChairs(party);
+        if (chairs.size() < party.size() || party.isEmpty()) return false;
+        if (controls != null) controls.reset();
+        beforeRelocation(avatar, seatX(chairs.get(0)), seatY(chairs.get(0)), chairs.get(0).tz);
+        combat.leave(avatar);
+        avatarThreatened = false;
+        for (int i = 0; i < party.size(); i++) {
+            ObjectEntry member = party.get(i), chair = chairs.get(i);
+            ActorMotion motion = new ActorMotion(world, member);
+            if (member == avatar) {
+                seatedAt = chair;
+            } else {
+                setSchedule(member, SIT);
+                State state = byActor.get(member);
+                state.furniture = chair;
+                furnitureUsers.put(chair, state);
+            }
+            motion.move(seatX(chair), seatY(chair), chair.tz);
+            motion.frame(seatFrame(chair));
+        }
+        activationAt = 0;
+        usecode.barges.arriveAtCarpet(seatedAt);
+        return true;
+    }
+
     void sitDown(ObjectEntry actor, ObjectEntry chair) {
         if (actor == null || actor.npc == null || actor.currentChunk == null || chair == null
                 || chair.currentChunk == null || usecode.cannotAct(actor, false)) return;
@@ -307,7 +364,8 @@ final class NpcSimulation extends Action {
         if (s != null && usecode.barges != null && (actor == avatar || usecode.isParty(actor))
                 && (furnitureUsers.containsKey(chair) || occupiedFurniture(chair, s, false))) {
             ObjectEntry ship = usecode.barges.under(chair);
-            if (ship != null && ship == usecode.barges.under(actor)) {
+            ObjectEntry current = usecode.barges.under(actor);
+            if (ship != null && (current == null || ship == current)) {
                 for (ObjectEntry other : nearby(ActorMotion.x(ship), ActorMotion.y(ship), Math.max(ship.bargeWidth, ship.bargeHeight))) {
                     if (other.shapeIndex == 292 && usecode.barges.under(other) == ship
                             && !furnitureUsers.containsKey(other) && !occupiedFurniture(other, s, false)) {
@@ -341,6 +399,17 @@ final class NpcSimulation extends Action {
         seatedAt = null;
         for (State follower : partyFollowers) {
             if (follower.type == SIT) setSchedule(follower.actor, FOLLOW);
+        }
+    }
+
+    private void releaseStrandedPassengers() {
+        // An interrupted boarding script or a loaded save can leave passengers
+        // seated without the Avatar ever reaching a seat to trigger leaveSeat().
+        if (usecode.barges == null || scheduleType(avatar) == SIT || usecode.barges.driving()) return;
+        for (State follower : partyFollowers) {
+            if (follower.type == SIT && usecode.barges.under(follower.furniture) != null) {
+                setSchedule(follower.actor, FOLLOW);
+            }
         }
     }
 
@@ -710,6 +779,10 @@ final class NpcSimulation extends Action {
             }
             lastPathNodes += s.search.advance(Math.min(PATH_SLICE, PATH_BUDGET - lastPathNodes));
             if (s.search.done) {
+                if (s.search.fromOffscreen) {
+                    finishCatchUp(s);
+                    continue;
+                }
                 s.path = s.search.path;
                 s.pathIndex = 0;
                 s.search = null;
@@ -724,6 +797,7 @@ final class NpcSimulation extends Action {
         combat.animate(elapsed, this, world);
         if (!paused.getAsBoolean()) {
             usecode.updateScripts(seconds, gameMinutes() / 60 % 24);
+            releaseStrandedPassengers();
         }
         return false; // Remain installed as a single persistent Scene2D action.
     }
@@ -794,6 +868,26 @@ final class NpcSimulation extends Action {
                 enqueue(s, 0);
             }
         }
+    }
+
+    // Dismissal from Party Stats runs after partyChanged restores the current daily activity.
+    // Ordinary conversation dismissals still walk away or wait as directed by Usecode.
+    void sendHome(ObjectEntry actor) {
+        if (controls != null) controls.dropOrdersFor(actor);
+        combat.leave(actor);
+        State s = byActor.get(actor);
+        if (s == null) return;
+        justDismissed = null;
+        if (s.daily == null) {
+            s.type = actor.npc.schedule == FOLLOW ? LOITER : actor.npc.schedule;
+            s.ax = actor.npc.x;
+            s.ay = actor.npc.y;
+            s.az = actor.npc.lift;
+            s.talked = false;
+            wakeForSchedule(s);
+        }
+        s.travel = !placeNear(s, s.ax, s.ay, s.az, 0, 8);
+        if (!s.travel && !usecode.cannotAct(actor, false)) s.motion.stand();
     }
 
     private void applyDaily(State s) {
@@ -923,10 +1017,15 @@ final class NpcSimulation extends Action {
         }
         if (partyFollowing(s) && s.walking && (distance(avatar, s.followX, s.followY) > 2 || avatar.tz != s.followZ
                 || distance(s.actor, ActorMotion.x(avatar), ActorMotion.y(avatar)) <= partyDistance(s) && Math.abs(s.actor.tz - avatar.tz) <= 1)) {
+            // A moving leader invalidates the goal, not the history of failed searches.
+            if (s.path == null && s.retries >= 3 && canCatchUp(s)) {
+                startCatchUp(s);
+                return;
+            }
+            if (s.path != null || !canCatchUp(s)) s.retries = 0;
             s.search = null;
             s.path = null;
             s.walking = false;
-            s.retries = 0;
         }
         if (s.actor.npc.generated() && s.type != SLEEP) {
             MonsterData info = world.record(s.actor.shapeIndex).monster;
@@ -1253,8 +1352,11 @@ final class NpcSimulation extends Action {
         if (s.path == null) {
             s.walking = false;
             if (s.retries >= 3) {
-                // Do not visibly teleport a stuck actor through the player's room.
                 s.retries = 0;
+                if (canCatchUp(s)) {
+                    startCatchUp(s);
+                    return;
+                }
                 releaseFurniture(s);
                 enqueue(s, partyFollowing(s) ? .5 : 5);
                 return;
@@ -1296,6 +1398,58 @@ final class NpcSimulation extends Action {
         }
     }
 
+    private boolean offscreen(int x, int y, int z) {
+        int lift = (z - avatar.tz) / 2;
+        return distance(avatar, x - lift, y - lift) >= GameScreen.OFFSCREEN_RADIUS;
+    }
+
+    private boolean canCatchUp(State s) {
+        return partyFollowing(s) && s.active && !s.actor.hidden && s.actor.currentChunk != null
+                && offscreen(ActorMotion.x(s.actor), ActorMotion.y(s.actor), s.actor.tz)
+                && !usecode.cannotAct(s.actor, false) && !usecode.scripted(s.actor) && wakeAt(s.actor) <= 0
+                && !combat.attacking(s.actor) && (controls == null || controls.order(s.actor) == null)
+                && (usecode.barges == null || !usecode.barges.driving() && !usecode.barges.boardingShip());
+    }
+
+    private void startCatchUp(State s) {
+        s.followX = ActorMotion.x(avatar);
+        s.followY = ActorMotion.y(avatar);
+        s.followZ = avatar.tz;
+        s.walking = true;
+        s.path = null;
+        s.pathIndex = 0;
+        s.retries = 0;
+        s.search = new NpcPathfinder(world, s.motion, s.followX, s.followY, s.followZ, 3,
+                GameScreen.OFFSCREEN_RADIUS + 1);
+    }
+
+    private void finishCatchUp(State s) {
+        List<NpcPathfinder.Node> route = s.search.path;
+        s.search = null;
+        s.walking = false;
+        // The Avatar, an occupant or the follower's status can change during the search.
+        if (canCatchUp(s) && avatar.tz == s.followZ) {
+            if (route != null) {
+                NpcPathfinder.Node entry = route.get(0);
+                if (offscreen(entry.x, entry.y, entry.z)
+                        && s.motion.walkingLift(entry.x, entry.y, entry.z, entry.x, entry.y, null) == entry.z
+                        && s.motion.move(entry.x, entry.y, entry.z)) {
+                    s.path = route;
+                    s.pathIndex = 1;
+                    s.walking = true;
+                    s.gx = s.followX;
+                    s.gy = s.followY;
+                    s.gz = s.followZ;
+                    s.tolerance = 3;
+                }
+            } else if (distance(avatar, s.followX, s.followY) <= 2
+                    && placeNear(s, ActorMotion.x(avatar), ActorMotion.y(avatar), avatar.tz, 1, 2)) {
+                s.motion.stand();
+            }
+        }
+        enqueue(s, s.walking ? 0 : .5);
+    }
+
     private void follow(State s) {
         if (avatar == null) {
             enqueue(s, 1);
@@ -1304,6 +1458,11 @@ final class NpcSimulation extends Action {
         int distance = distance(s.actor, ActorMotion.x(avatar), ActorMotion.y(avatar));
         boolean party = partyFollowing(s);
         int tolerance = s.type == 3 ? 3 : party ? partyDistance(s) : 2;
+        if (distance > GameScreen.VIEW_TILES * 3 / 2 && canCatchUp(s)
+                && (controls == null || controls.order(avatar) == null)) {
+            startCatchUp(s);
+            return;
+        }
         if (party && stepIntoFormation(s)) {
             s.retries = 0;
             enqueue(s, partyStepDelay(s));
@@ -1736,6 +1895,7 @@ final class NpcSimulation extends Action {
             }
         }
         SaveGame.require(seen.cardinality() == states.size(), "Missing NPC activities");
+        releaseStrandedPassengers();
     }
 
 }

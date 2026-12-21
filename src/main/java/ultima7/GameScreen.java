@@ -125,13 +125,17 @@ public class GameScreen extends InputAdapter implements Screen {
     private boolean inventoryKeyHeld;
     private final Viewport mapViewPort;
 
-    private final float unitScale = 2.0f;
+    private static final float unitScale = 2.0f;
 
     private static final int BUTTON_SPACING = 54;
     private static final int MAP_SCREEN_X = 32;
     private static final int MAP_SCREEN_Y = 80;
     private static final int POINTER_X = TILE_DIM * 52;
     private static final int POINTER_Y = TILE_DIM * 56;
+    static final int VIEW_TILES = (int) (MAP_VIEWPORT_DIM / (TILE_DIM * unitScale));
+    // The camera is offset from the Avatar. Leave two extra tiles for sprite overhang.
+    static final int OFFSCREEN_RADIUS = 2 + (int) (Math.max(Math.max(POINTER_X, POINTER_Y),
+            MAP_VIEWPORT_DIM - Math.min(POINTER_X, POINTER_Y)) / (TILE_DIM * unitScale));
     private final PlayerMovement movement;
     private final WorldCollision collision;
     private final MovementCursor movementCursor;
@@ -888,14 +892,21 @@ public class GameScreen extends InputAdapter implements Screen {
         movementCursor.reset();
         useKeyHeld = false;
         clicks.reset();
-        goTo = new GoToDialog(game, Ultima7.SKIN, movement.getX(), movement.getY(), (x, y, lift) -> {
-            movement.clearInput();
-            movement.setPosition(x, y, lift);
-            tactics.reset();
-            npcSimulation.teleportCompanions();
-            moongates.arrived(x, y, lift);
+        goTo = new GoToDialog(game, Ultima7.SKIN, movement.getX(), movement.getY(),
+                npcSimulation.carpetDestination(), (x, y, lift, boardCarpet) -> {
+            if (boardCarpet) {
+                if (!npcSimulation.teleportToCarpet()) return false;
+                movement.syncFromScript();
+            } else {
+                movement.clearInput();
+                movement.setPosition(x, y, lift);
+                tactics.reset();
+                npcSimulation.teleportCompanions();
+            }
+            moongates.arrived(movement.getX(), movement.getY(), movement.getLift());
             updateMapPixelCoords();
-            log("Teleported.");
+            log(boardCarpet ? "Party seated on the Magic Carpet." : "Teleported.");
+            return true;
         }, () -> goTo = null);
         goTo.open(stage);
     }

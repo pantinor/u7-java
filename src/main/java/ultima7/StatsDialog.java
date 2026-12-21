@@ -15,6 +15,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
+import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.ui.ProgressBar;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
@@ -42,7 +43,7 @@ final class StatsDialog extends Dialog {
             @Override
             public void clicked(InputEvent event, float x, float y) {
                 for (Actor a = event.getTarget(); a != null && a != StatsDialog.this; a = a.getParent()) {
-                    if (a instanceof SelectBox || a instanceof CheckBox) return;
+                    if (a instanceof SelectBox || a instanceof CheckBox || a instanceof TextButton) return;
                 }
                 close.run();
             }
@@ -50,13 +51,19 @@ final class StatsDialog extends Dialog {
         getTitleTable().setVisible(false);
         setBackground(skin.newDrawable("white", new Color(0x262522ff)));
         pad(16, 24, 18, 24);
+        rebuild(skin, world, portrait, 0);
+    }
 
+    private void rebuild(Skin skin, UsecodeWorld world, IntFunction<Texture> portrait, int eaten) {
         Table body = getContentTable();
+        body.clearChildren();
         Table top = new Table();
         Label title = new Label("Party Stats", skin, "default-24");
         title.setColor(GOLD);
-        top.add(title).expandX().left();
         List<ObjectEntry> party = world.partyMembers();
+        int portions = world.partyFood().size();
+        boolean hasFood = portions > 0;
+        top.add(title).expandX().left();
         SelectBox<String> guard = new SelectBox<>(skin, "default-16");
         guard.setName("stats-guard");
         String[] names = new String[party.size()];
@@ -95,7 +102,20 @@ final class StatsDialog extends Dialog {
             Label name = new Label(i == 0 ? "Avatar" : UsecodeWorld.name(member), skin, "section");
             name.setName("stats-name-" + i);
             name.setColor(GOLD);
-            header.add(name).pad(6, 4, 8, 4);
+            header.add(name).pad(6, 4, 8, 4).row();
+            if (i > 0) {
+                TextButton dismiss = new TextButton("Dismiss", skin);
+                dismiss.setName("stats-dismiss-" + member.npc.id);
+                dismiss.setDisabled(world.isDead(member));
+                dismiss.addListener(change(() -> {
+                    world.dismissCompanion(member);
+                    rebuild(skin, world, portrait, 0);
+                    validate();
+                }));
+                header.add(dismiss).width(94).height(28).padBottom(6);
+            } else if (party.size() > 1) {
+                header.add().height(34);
+            }
             grid.add(header).minWidth(98).uniformX().growX().padLeft(COLUMN_GAP);
             for (int r = 0; r < ROWS.length; r++) {
                 Label label = new Label("", skin, "section");
@@ -147,10 +167,37 @@ final class StatsDialog extends Dialog {
             }
             Label caption = new Label(ROWS[row], skin);
             caption.setColor(GOLD);
-            grid.add(caption).left().padLeft(8);
+            if (row == 10) {
+                Table foodInfo = new Table();
+                foodInfo.add(caption).left().row();
+                Label stock = new Label(portions + " left" + (eaten > 0 ? " · " + eaten + " eaten" : ""), skin, "default-14");
+                stock.setName("stats-food-stock");
+                foodInfo.add(stock).left();
+                grid.add(foodInfo).left().padLeft(8);
+            } else {
+                grid.add(caption).left().padLeft(8);
+            }
             var shade = skin.newDrawable("white", new Color(row % 2 == 0 ? 0x353430ff : 0x302f2bff));
             for (int i = 0; i < columns.length; i++) {
                 Label value = columns[i][row];
+                if (row == 10) {
+                    ObjectEntry member = party.get(i);
+                    boolean full = world.actorProperties(member)[9] >= 31;
+                    TextButton eat = new TextButton(full ? "Full" : hasFood ? "Eat to Full" : "No food", skin);
+                    eat.setName("stats-eat-" + member.npc.id);
+                    eat.setDisabled(full || !hasFood || !world.canEat(member));
+                    eat.addListener(change(() -> {
+                        int used = world.eatToFull(member);
+                        rebuild(skin, world, portrait, used);
+                        validate();
+                    }));
+                    Table food = new Table();
+                    food.setBackground(shade);
+                    food.add(value).padTop(2).row();
+                    food.add(eat).width(94).height(26).padBottom(3);
+                    grid.add(food).grow().padLeft(COLUMN_GAP);
+                    continue;
+                }
                 if (row == 7) {
                     Table xpCell = new Table();
                     xpCell.setBackground(shade);
@@ -162,7 +209,7 @@ final class StatsDialog extends Dialog {
                 Label.LabelStyle style = new Label.LabelStyle(value.getStyle());
                 style.background = shade;
                 value.setStyle(style);
-                grid.add(value).grow().minHeight(value.getPrefHeight() + 10).padLeft(COLUMN_GAP);
+                grid.add(value).grow().minHeight(value.getPrefHeight() + 7).padLeft(COLUMN_GAP);
             }
             grid.row();
         }

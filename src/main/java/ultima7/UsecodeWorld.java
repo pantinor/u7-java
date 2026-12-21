@@ -166,10 +166,19 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     private Usecode.Session interactWithTarget(ObjectEntry item, ObjectEntry target) {
+        return interactWithTarget(item, target, false);
+    }
+
+    private Usecode.Session interactWithTarget(ObjectEntry item, ObjectEntry target, boolean eatToFull) {
         // Only this invocation sees the preselected click_on_item result.
         return scripts.interact(item, (id, args, caller) -> {
             if (id == 0x33) {
                 return ItemInteraction.target(target);
+            }
+            // Black Gate refuses a meal above 24. Only override that check for Eat to Full.
+            // The food script still consumes the item and adds its normal value to the real stat.
+            if (eatToFull && id == 0x20 && integer(args[1]) == 9 && actor(args[0]) == target) {
+                return Math.min(24, properties.get(target)[9]);
             }
             // Ground food stores okay_to_take in quality bit 3.
             if (id == 0x88 && isFood(item) && actor(args[0]) == item && integer(args[1]) == 11
@@ -327,12 +336,48 @@ final class UsecodeWorld implements Usecode.World {
         }
     }
 
+    List<ObjectEntry> partyFood() {
+        List<ObjectEntry> party = partyMembers();
+        List<ObjectEntry> food = inventory.find(party, 377, -1, -1);
+        // Silverleaf meals have no food value. Bottles (shape 616) stay manual.
+        food.removeIf(item -> item.frameIndex == 31 || party.stream().noneMatch(owner -> owner == Inventory.outermost(item)));
+        return food;
+    }
+
+    boolean canEat(ObjectEntry member) {
+        return !cannotAct(member, false) && properties.get(member)[3] > 0;
+    }
+
+    int eatToFull(ObjectEntry member) {
+        if (member == null || member.npc == null || member != avatar && !isParty(member) || !canEat(member)) return 0;
+        int[] stats = properties.get(member);
+        int eaten = 0;
+        for (ObjectEntry item : partyFood()) {
+            if (stats[9] >= 31) break;
+            ObjectEntry source = item.owner;
+            int before = stats[9];
+            feed(item, member, true);
+            // Only credit a portion that actually left its bag or inventory.
+            if (item.owner != null || source.contents.stream().anyMatch(o -> o == item)) {
+                stats[9] = before;
+                break;
+            }
+            eaten++;
+            if (stats[9] <= before) break;
+        }
+        return eaten;
+    }
+
     String feed(ObjectEntry item, ObjectEntry member) {
+        return feed(item, member, false);
+    }
+
+    private String feed(ObjectEntry item, ObjectEntry member, boolean eatToFull) {
         if (!isFood(item) || scripts == null || member == null || member.npc == null
                 || member != avatar && !isParty(member)) {
             return "Choose a party member.";
         }
-        if (cannotAct(member, false) || properties.get(member)[3] <= 0) {
+        if (!canEat(member)) {
             return name(member) + " cannot eat right now.";
         }
         if (item.owner == null && item.currentChunk == null) {
@@ -340,7 +385,7 @@ final class UsecodeWorld implements Usecode.World {
         }
         int[] stats = properties.get(member);
         int before = stats[9];
-        Usecode.Session result = interactWithTarget(item, member);
+        Usecode.Session result = interactWithTarget(item, member, eatToFull);
         if (result == null) {
             return "That cannot be eaten.";
         }
@@ -1114,7 +1159,7 @@ final class UsecodeWorld implements Usecode.World {
                 return bool(object != null);
             case 0x1f:
                 if (object != null) {
-                    setFlag(object, 6, false);
+                    leaveParty(object);
                 }
                 return bool(object != null);
             case 0x20:
@@ -1599,6 +1644,29 @@ final class UsecodeWorld implements Usecode.World {
         }
     }
 
+    void dismissCompanion(ObjectEntry member) {
+        if (member == null || member == avatar || member.npc == null || !isParty(member) || isDead(member)) return;
+        if (scripts != null) scripts.halt(member);
+        oppressors.remove(member);
+        oppressors.values().removeIf(other -> other == member);
+        if (member.npc.guarded) guardMember(avatar);
+        leaveParty(member);
+        if (simulation != null) simulation.sendHome(member);
+    }
+
+    private void leaveParty(ObjectEntry member) {
+        // Invisible NPCs lose their visible silhouette when they leave the party.
+        if (member != avatar && member.npc != null && isParty(member)) {
+            Inventory gear = inventoryFor(member);
+            for (ObjectEntry item : member.contents) {
+                if (item.shapeIndex == 296 && wornRing(member, item)) {
+                    gear.unready(item);
+                }
+            }
+        }
+        setFlag(member, 6, false);
+    }
+
     void guardMember(ObjectEntry member) {
         for (ObjectEntry actor : actors.values()) {
             actor.npc.guarded = actor == member;
@@ -1689,6 +1757,11 @@ final class UsecodeWorld implements Usecode.World {
         return false;
     }
 
+    private static boolean wornRing(ObjectEntry actor, ObjectEntry item) {
+        return item.owner == actor && item.frameIndex == 0 && (item.inventorySlot == Equipment.Slot.FINGER.id
+                || item.inventorySlot == Equipment.Slot.OTHER_FINGER.id);
+    }
+
     long objectFlags(ObjectEntry object) {
         long value = rawFlags(object);
         if (object.temporary) {
@@ -1696,8 +1769,7 @@ final class UsecodeWorld implements Usecode.World {
         }
         if (object.npc != null) {
             for (ObjectEntry item : object.contents) {
-                if (item.owner == object && item.frameIndex == 0 && (item.inventorySlot == Equipment.Slot.FINGER.id
-                        || item.inventorySlot == Equipment.Slot.OTHER_FINGER.id)) {
+                if (wornRing(object, item)) {
                     if (item.shapeIndex == 296) {
                         value |= 1L << StatusEffects.INVISIBLE;
                     }

@@ -141,6 +141,79 @@ public class NpcSimulationTest {
         }
     }
 
+    @Test public void dismissalReturnsOnlySelectedCompanionToScheduleOrOriginalHome() {
+        byte[] times = timetable(new int[][]{{0, 14, 20, 20}, {3, 10, 88, 80}}, new int[0][]);
+        try (Fixture f = new Fixture(10, 8, 11, times)) {
+            ObjectEntry other = f.person(2, 72, 65, NpcSimulation.WAIT);
+            var world = new UsecodeWorld(f.data.regions, f.data.records);
+            var sim = new NpcSimulation(f.data.collision, NpcSchedules.read(times), world);
+            sim.setGameMinutes(10 * 60);
+            var controls = new CombatControls(world, sim, new PlayerMovement(f.data.collision, 4, f.avatar),
+                    f.data.collision, message -> fail(message));
+            world.setFlag(f.npc, 6, true);
+            world.setFlag(other, 6, true);
+            world.guardMember(other);
+            assertTrue(new ActorMotion(f.data.collision, other).move(9, 9, 0));
+            controls.select(other);
+            controls.move(15, 15);
+            assertNotNull(controls.order(other));
+            f.data.shape(101, true, false, 1, 1, 6);
+            f.data.object(101, 88, 80, 0);
+            world.dismissCompanion(f.npc);
+            assertEquals(world.partyMembers(), List.of(f.avatar, other));
+            assertSame(controls.member, other);
+            assertTrue(other.npc.guarded);
+            assertNotNull(controls.order(other));
+            assertEquals(ActorMotion.x(other), 9);
+            assertEquals(ActorMotion.y(other), 9);
+            world.dismissCompanion(other);
+            assertEquals(world.partyMembers(), List.of(f.avatar));
+            assertEquals(ActorMotion.x(f.avatar), 8);
+            assertEquals(ActorMotion.y(f.avatar), 8);
+            assertSame(controls.member, f.avatar);
+            assertNull(controls.order(other));
+            assertFalse(other.npc.guarded);
+            assertEquals(sim.scheduleType(f.npc), 10);
+            assertEquals(Math.max(Math.abs(ActorMotion.x(f.npc) - 88), Math.abs(ActorMotion.y(f.npc) - 80)), 1);
+            assertEquals(sim.scheduleType(other), NpcSimulation.WAIT);
+            assertEquals(ActorMotion.x(other), 72);
+            assertEquals(ActorMotion.y(other), 65);
+            sim.act(.1f);
+            assertFalse(world.isParty(other));
+            world.setFlag(other, 6, true);
+            assertEquals(sim.scheduleType(other), NpcSimulation.FOLLOW);
+        }
+    }
+
+    @Test public void dismissalUnequipsOnlyInvisibilityRingsAndKeepsThemInInventory() {
+        try (Fixture f = new Fixture(10, 8, 11, timetable(new int[0][]))) {
+            ObjectEntry left = new ObjectEntry(), right = new ObjectEntry();
+            left.owner = right.owner = f.npc;
+            left.shapeIndex = right.shapeIndex = 296;
+            left.inventorySlot = Equipment.Slot.FINGER.id;
+            right.inventorySlot = Equipment.Slot.OTHER_FINGER.id;
+            f.npc.contents.addAll(List.of(left, right));
+            f.world.setFlag(f.npc, 6, true);
+            assertEquals(f.world.objectFlags(f.npc) & 1L, 1L);
+            f.world.dismissCompanion(f.npc);
+            assertEquals(f.world.objectFlags(f.npc) & 1L, 0L);
+            assertEquals(f.npc.contents, List.of(left, right));
+            for (ObjectEntry ring : f.npc.contents) {
+                assertSame(ring.owner, f.npc);
+                assertEquals(ring.inventorySlot, -1);
+            }
+
+            f.world.setFlag(f.npc, 6, true);
+            left.shapeIndex = 297; // Protection
+            left.inventorySlot = Equipment.Slot.FINGER.id;
+            right.inventorySlot = Equipment.Slot.OTHER_FINGER.id;
+            f.world.intrinsic(0x1f, new Object[]{f.npc}, f.npc);
+            assertEquals(left.inventorySlot, Equipment.Slot.FINGER.id);
+            assertEquals(right.inventorySlot, -1);
+            assertEquals(f.npc.contents, List.of(left, right));
+        }
+    }
+
     @Test public void dismissedCompanionWalksAwayThenFinishesDistantTripOffscreen() {
         try (Fixture f = new Fixture(10, 8, 11, timetable(new int[][]{{0, 10, 110, 8}}))) {
             f.world.intrinsic(0x1e, new Object[]{f.npc}, f.npc);
@@ -288,6 +361,76 @@ public class NpcSimulationTest {
             f.world.intrinsic(0x1e,new Object[]{f.npc},f.npc);
             f.run(12);
             assertTrue(Math.max(Math.abs(ActorMotion.x(f.npc)-8),Math.abs(ActorMotion.y(f.npc)-8)) <= 2,"Companion navigates around the end of a wall");
+        }
+    }
+
+    private void trapFollower(Fixture f) {
+        f.data.shape(101, true, false, 1, 1, 6);
+        int x = ActorMotion.x(f.npc), y = ActorMotion.y(f.npc);
+        for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) {
+            if (dx != 0 || dy != 0) f.data.object(101, x + dx, y + dy, 0);
+        }
+        f.world.setFlag(f.npc, 6, true);
+    }
+
+    @Test public void strandedFollowerEntersFromOffscreenAfterThreeFailures() {
+        try (Fixture f = new Fixture(40, 8, 15, timetable(new int[0][]))) {
+            trapFollower(f);
+            var s = f.sim.state(f.npc);
+            int failures = 0, previous = 32;
+            boolean entered = false;
+            for (int i = 0; i < 240; i++) {
+                f.sim.act(.05f);
+                assertTrue(f.sim.lastPathNodes <= NpcSimulation.PATH_BUDGET);
+                failures = Math.max(failures, s.retries);
+                int distance = CombatAI.distance(f.avatar, f.npc);
+                if (!entered && (ActorMotion.x(f.npc) != 40 || ActorMotion.y(f.npc) != 8)) {
+                    assertEquals(failures, 3);
+                    assertTrue(distance >= GameScreen.OFFSCREEN_RADIUS);
+                    entered = true;
+                } else if (entered) {
+                    assertTrue(Math.abs(distance - previous) <= 1, "Walk into view one step at a time");
+                }
+                previous = distance;
+            }
+            assertTrue(entered);
+            assertTrue(previous <= 2);
+        }
+    }
+
+    @Test public void trappedVisibleFollowerStaysPutAndWaitCancelsAnOffscreenApproach() {
+        try (Fixture f = new Fixture(18, 8, 15, timetable(new int[0][]))) {
+            trapFollower(f);
+            f.run(8);
+            assertEquals(ActorMotion.x(f.npc), 18);
+            assertEquals(ActorMotion.y(f.npc), 8);
+        }
+        try (Fixture f = new Fixture(40, 8, 15, timetable(new int[0][]))) {
+            trapFollower(f);
+            var s = f.sim.state(f.npc);
+            for (int i = 0; i < 100 && (s.search == null || !s.search.fromOffscreen); i++) f.sim.act(.05f);
+            assertTrue(s.search != null && s.search.fromOffscreen);
+            f.sim.setSchedule(f.npc, NpcSimulation.WAIT);
+            f.run(5);
+            assertEquals(ActorMotion.x(f.npc), 40);
+            assertEquals(ActorMotion.y(f.npc), 8);
+        }
+    }
+
+    @Test public void sealedRoomUsesNearbyFreeTileOnlyForAbleFollowers() {
+        try (Fixture f = new Fixture(90, 8, 15, timetable(new int[0][]))) {
+            trapFollower(f);
+            for (int i = 0; i <= 16; i++) {
+                f.data.object(101, 16, i, 0);
+                f.data.object(101, i, 16, 0);
+            }
+            f.world.setFlag(f.npc, StatusEffects.PARALYSIS, true);
+            f.run(3);
+            assertEquals(ActorMotion.x(f.npc), 90);
+            f.world.setFlag(f.npc, StatusEffects.PARALYSIS, false);
+            f.run(8);
+            int distance = CombatAI.distance(f.avatar, f.npc);
+            assertTrue(distance > 0 && distance <= 2);
         }
     }
 

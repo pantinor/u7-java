@@ -44,7 +44,8 @@ final class GoToDialog extends Dialog {
     private final Label error;
     private final Label destinationInfo;
     private final Label sextant;
-    //private final CheckBox manual;
+    private final ButtonGroup<CheckBox> choices = new ButtonGroup<>();
+    private final int[] carpet;
     private final Cell<ScrollPane> moonList;
     private final Cell<ScrollPane> cheatList;
     private final Cell<Label> infoCell;
@@ -60,11 +61,12 @@ final class GoToDialog extends Dialog {
     @FunctionalInterface
     interface Teleport {
 
-        void to(int x, int y, int lift);
+        boolean to(int x, int y, int lift, boolean boardCarpet);
     }
 
-    GoToDialog(GameData game, Skin skin, int x, int y, Teleport teleport, Runnable closed) {
+    GoToDialog(GameData game, Skin skin, int x, int y, int[] carpet, Teleport teleport, Runnable closed) {
         super("", skin, "dialog");
+        this.carpet = carpet;
         this.teleport = teleport;
         this.closed = closed;
         setName("goto-dialog");
@@ -79,22 +81,8 @@ final class GoToDialog extends Dialog {
         yField = field("goto-y", y, fieldStyle);
         CheckBox.CheckBoxStyle radioStyle = skin.get("radio", CheckBox.CheckBoxStyle.class);
         
-        ButtonGroup<CheckBox> choices = new ButtonGroup<>();
-        choices.setMinCheckCount(1);
+        choices.setMinCheckCount(0);
         choices.setMaxCheckCount(1);
-        
-        //manual = radio("Manual coordinates", "goto-manual", radioStyle, choices);
-        
-//        manual.addListener(new ChangeListener() {
-//            @Override
-//            public void changed(ChangeEvent event, Actor actor) {
-//                if (manual.isChecked()) {
-//                    selected = null;
-//                    destinationInfo.setText("Manual coordinates use ground level (Z=0).");
-//                    error.setText("");
-//                }
-//            }
-//        });
         destinationInfo = new Label("Manual coordinates use ground level (Z=0).", labelStyle);
         destinationInfo.setName("goto-destination-info");
         destinationInfo.setWrap(true);
@@ -102,7 +90,7 @@ final class GoToDialog extends Dialog {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
                 if (!updatingFields) {
-                   // manual.setChecked(true);
+                    clearDestination();
                     updateMapTarget();
                 }
             }
@@ -115,7 +103,6 @@ final class GoToDialog extends Dialog {
         error.setWrap(true);
         getContentTable().pad(12);
         controls.defaults().pad(3);
-        //controls.add(manual).colspan(2).growX().row();
         coordinates.defaults().pad(4);
         coordinates.add(new Label("X", labelStyle));
         coordinates.add(xField).width(120).height(36);
@@ -126,9 +113,6 @@ final class GoToDialog extends Dialog {
         sextant = new Label(sextantCoordinates(x, y), labelStyle);
         sextant.setName("goto-sextant");
         controls.add(sextant).colspan(2).left().row();
-        CheckBox encounters = new CheckBox(" Show combat encounters", skin);
-        encounters.setName("goto-encounters");
-        controls.add(encounters).colspan(2).left().row();
         
         controls.add(new Label("Moongates", labelStyle)).left();
         controls.add(new Label("Cheat destinations", labelStyle)).left().row();
@@ -145,6 +129,8 @@ final class GoToDialog extends Dialog {
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load the goto map", exception);
         }
+        CheckBox encounters = new CheckBox(" Show combat encounters", skin);
+        encounters.setName("goto-encounters");
         encounters.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -171,9 +157,12 @@ final class GoToDialog extends Dialog {
                 dismiss();
             }
         });
-        getButtonTable().defaults().pad(6).width(130).height(36);
-        getButtonTable().add(go);
-        getButtonTable().add(cancel);
+        Table footer = getButtonTable();
+        getCell(footer).growX();
+        footer.add().expandX().uniformX().padLeft(12);
+        footer.add(go).size(130, 36).pad(6);
+        footer.add(cancel).size(130, 36).pad(6);
+        footer.add(encounters).expandX().uniformX().right().padRight(12);
         padBottom(12);
     }
 
@@ -201,17 +190,31 @@ final class GoToDialog extends Dialog {
                 @Override
                 public void changed(ChangeEvent event, Actor actor) {
                     if (!button.isChecked()) {
+                        if (selected == destination) {
+                            selected = null;
+                            destinationInfo.setText("Manual coordinates use ground level (Z=0).");
+                            error.setText("");
+                        }
                         return;
                     }
                     selected = destination;
+                    boolean flying = destination == GoToDestination.CHEAT_MAGIC_CARPET;
+                    if (flying && carpet == null) {
+                        destinationInfo.setText("");
+                        error.setText("No available Magic Carpet seats.");
+                        return;
+                    }
+                    int x = flying ? carpet[0] : destination.x;
+                    int y = flying ? carpet[1] : destination.y;
+                    int z = flying ? carpet[2] : destination.lift;
                     updatingFields = true;
-                    xField.setText(Integer.toString(destination.x));
-                    yField.setText(Integer.toString(destination.y));
+                    xField.setText(Integer.toString(x));
+                    yField.setText(Integer.toString(y));
                     updatingFields = false;
                     updateMapTarget();
                     error.setText("");
-                    destinationInfo.setText(destination.label + ": " + destination.x + ", " + destination.y
-                            + ", Z=" + destination.lift + (group == GoToDestination.Group.MOONGATE ? " (beside gate)" : ""));
+                    destinationInfo.setText(destination.label + ": " + x + ", " + y
+                            + ", Z=" + z + (group == GoToDestination.Group.MOONGATE ? " (beside gate)" : ""));
                     if (getStage() != null) {
                         getStage().setKeyboardFocus(button);
                     }
@@ -285,9 +288,15 @@ final class GoToDialog extends Dialog {
         }
     }
 
-    private void selectMapPoint(int x, int y, boolean activate) {
+    private void clearDestination() {
         selected = null;
-       // manual.setChecked(true);
+        choices.uncheckAll();
+        destinationInfo.setText("Manual coordinates use ground level (Z=0).");
+        error.setText("");
+    }
+
+    private void selectMapPoint(int x, int y, boolean activate) {
+        clearDestination();
         updatingFields = true;
         xField.setText(Integer.toString(x));
         yField.setText(Integer.toString(y));
@@ -321,7 +330,12 @@ final class GoToDialog extends Dialog {
             invalid(yField, invalid.getMessage());
             return;
         }
-        teleport.to(x, y, selected == null ? 0 : selected.lift);
+        boolean board = selected == GoToDestination.CHEAT_MAGIC_CARPET;
+        if (board && carpet == null) return;
+        if (!teleport.to(x, y, board ? carpet[2] : selected == null ? 0 : selected.lift, board)) {
+            error.setText("Not enough available Magic Carpet seats for the party.");
+            return;
+        }
         dismiss();
     }
 
@@ -368,6 +382,7 @@ final class GoToDialog extends Dialog {
         MOONGATE_SPIRITUALITY(Group.MOONGATE, "Spirituality", 2919, 2402, 2),
         MOONGATE_MOONGLOW(Group.MOONGATE, "Moonglow", 2879, 1810, 0),
         MOONGATE_CASTLE_OF_FIRE(Group.MOONGATE, "Castle of Fire", 2231, 1575, 0),
+        CHEAT_MAGIC_CARPET(Group.CHEAT, "Magic Carpet", -1, -1, -1),
         // Destinations of the original cheat-room teleporters, plus its entrance.
         CHEAT_AMBROSIA(Group.CHEAT, "Ambrosia", 2809, 203, 0),
         CHEAT_BRITAIN(Group.CHEAT, "Britain town", 936, 1352, 0),
