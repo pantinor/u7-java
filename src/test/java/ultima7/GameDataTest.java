@@ -274,19 +274,28 @@ public class GameDataTest {
             Gdx.app = mock(com.badlogic.gdx.Application.class);
             Gdx.input = mock(com.badlogic.gdx.Input.class);
             Skin skin = new FreeTypeSkin(Gdx.files.classpath("skin/uiskin.json"));
-            com.badlogic.gdx.graphics.Texture ankh = new com.badlogic.gdx.graphics.Texture(Gdx.files.classpath("data/ankh.png"));
+            com.badlogic.gdx.graphics.Texture splash = new com.badlogic.gdx.graphics.Texture(Gdx.files.classpath("data/splash.png"));
             Batch batch = mock(Batch.class);
             when(batch.getTransformMatrix()).thenReturn(new Matrix4());
             when(batch.getColor()).thenReturn(new com.badlogic.gdx.graphics.Color(1, 1, 1, 1));
             Stage stage = new Stage(new ScreenViewport(), batch);
             Ultima7.StartScreen.Start start = mock(Ultima7.StartScreen.Start.class);
-            Ultima7.StartScreen menu = new Ultima7.StartScreen(start, GameDataLoader.STATIC_DIR, stage, skin, ankh);
+            Ultima7.StartScreen menu = new Ultima7.StartScreen(start, GameDataLoader.STATIC_DIR, stage, skin, splash);
             Path directory = java.nio.file.Files.createTempDirectory("Ultima VII STATIC ");
             try (var f = new NpcSimulationTest.Fixture(10, 10, 15, NpcSimulationTest.timetable(new int[0][]))) {
                 menu.show();
                 verify(Gdx.input).setInputProcessor(stage);
                 menu.resize(1456, 912);
                 menu.render(0);
+                Image background = stage.getRoot().findActor("start-splash");
+                assertSame(((TextureRegionDrawable) background.getDrawable()).getRegion().getTexture(), splash);
+                for (String name : List.of("start-static-directory", "start-new-game", "load-existing-game", "start-message")) {
+                    Actor control = stage.getRoot().findActor(name);
+                    Vector2 lower = control.localToActorCoordinates(background, new Vector2());
+                    Vector2 upper = control.localToActorCoordinates(background, new Vector2(control.getWidth(), control.getHeight()));
+                    assertTrue(lower.x >= 780 && upper.x <= 1250, name);
+                    assertTrue(lower.y >= splash.getHeight() - 893 && upper.y <= splash.getHeight() - 624, name);
+                }
                 GameMusic music = mock(GameMusic.class);
                 when(music.volume()).thenReturn(.2f);
                 when(music.effectsVolume()).thenReturn(.8f);
@@ -369,7 +378,7 @@ public class GameDataTest {
                 java.nio.file.Files.deleteIfExists(directory.resolve("INITGAME.DAT"));
                 java.nio.file.Files.deleteIfExists(directory);
                 skin.dispose();
-                ankh.dispose();
+                splash.dispose();
             }
         } finally {
             Gdx.graphics = graphics;

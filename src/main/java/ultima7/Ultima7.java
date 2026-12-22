@@ -11,7 +11,10 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.Touchable;
+import com.badlogic.gdx.scenes.scene2d.ui.Container;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
@@ -61,7 +64,7 @@ public class Ultima7 extends Game {
         ASSETS.setLoader(Skin.class, new FreeTypeSkinLoader(CLASSPATH_RESOLVER));
         FreeTypeSkinLoader.FreeTypeSkinLoaderParameter skinParam = new FreeTypeSkinLoader.FreeTypeSkinLoaderParameter("skin/uiskin.atlas");
         ASSETS.load("skin/uiskin.json", Skin.class, skinParam);
-        ASSETS.load("data/ankh.png", Texture.class);
+        ASSETS.load("data/splash.png", Texture.class);
         ASSETS.finishLoading();
         SKIN = ASSETS.get("skin/uiskin.json", Skin.class);
 
@@ -75,7 +78,7 @@ public class Ultima7 extends Game {
         music = new GameMusic(directory);
         music.menu();
         setScreen(new StartScreen(this::startGame, directory, new Stage(new ScreenViewport()), SKIN,
-                ASSETS.get("data/ankh.png", Texture.class)));
+                ASSETS.get("data/splash.png", Texture.class)));
     }
 
     private void startGame(Path root, Path path) throws IOException {
@@ -119,45 +122,62 @@ public class Ultima7 extends Game {
         private Path requestedDirectory;
         private SaveGameDialog saves;
         private final Stage stage;
+        private final Group artwork = new Group();
         private final Label message;
         private boolean requested;
         private boolean loading;
 
-        StartScreen(Start startGame, Path initialDirectory, Stage stage, Skin skin, Texture ankh) {
+        StartScreen(Start startGame, Path initialDirectory, Stage stage, Skin skin, Texture splash) {
             this.startGame = startGame;
             this.stage = stage;
-            //this.stage.setDebugAll(true);
+            splash.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+            Image background = new Image(splash);
+            background.setName("start-splash");
+            background.setTouchable(Touchable.disabled);
+            artwork.setSize(splash.getWidth(), splash.getHeight());
+            artwork.addActor(background);
+            stage.addActor(artwork);
+
+            // The gold frame spans (750, 607) to (1279, 910) from the top left of splash.png.
+            // Keep the controls inside its corner ornaments, in the same coordinates as the art.
             Table menu = new Table();
-            menu.setFillParent(true);
-            menu.pad(20);
-            stage.addActor(menu);
+            menu.setBounds(790, splash.getHeight() - 880, 448, 244);
+            menu.padTop(16);
+            artwork.addActor(menu);
 
-            Color gold = new Color(0xffd679ff);
-            Label title = new Label("Ultima VII", new Label.LabelStyle(skin.getFont("title24"), gold));
-            title.setFontScale(2);
-            title.setAlignment(Align.center);
-            menu.add(title).growX().padBottom(12).row();
-            Table ornament = new Table();
-            ornament.add(new Image(skin.newDrawable("white", gold))).size(96, 1);
-            ornament.add(new Image(ankh)).size(48).padLeft(18).padRight(18);
-            ornament.add(new Image(skin.newDrawable("white", gold))).size(96, 1);
-            menu.add(ornament).padBottom(32).row();
+            Color gold = new Color(0xffda91ff);
+            Label label = new Label("STATIC Directory", new Label.LabelStyle(skin.getFont("title24"), gold));
+            Table heading = new Table();
+            heading.add(new Image(skin.newDrawable("white", gold))).growX().height(1);
+            heading.add(label).padLeft(16).padRight(16);
+            heading.add(new Image(skin.newDrawable("white", gold))).growX().height(1);
+            menu.add(heading).colspan(2).growX().padBottom(12).row();
 
-            Table location = new Table();
-            Label label = new Label("Ultima VII STATIC directory", skin, "default-16");
-            label.setColor(gold);
-            location.add(label).left().padBottom(6).row();
-            directory = new TextField(initialDirectory.toString(), skin, "default-16");
+            TextField.TextFieldStyle field = new TextField.TextFieldStyle(
+                    skin.get("default-16", TextField.TextFieldStyle.class));
+            field.font = skin.getFont("hud18");
+            field.background = skin.newDrawable("textfield", new Color(0x515375ff));
+            field.background.setPadding(3, 12, 3, 12);
+            field.focusedBackground = skin.newDrawable("textfield", new Color(0x989dccff));
+            field.focusedBackground.setPadding(field.background);
+            directory = new TextField(initialDirectory.toString(), field);
             directory.setName("start-static-directory");
             directory.setOnlyFontChars(false);
-            location.add(directory).growX().height(40);
-            menu.add(location).growX().maxWidth(320).padBottom(24).row();
+            menu.add(directory).colspan(2).growX().height(46).padBottom(22).row();
 
             message = new Label("", skin);
             message.setName("start-message");
-            message.setWrap(true);
+            message.setEllipsis(true);
             message.setAlignment(Align.center);
-            TextButton start = new TextButton("New Game", skin, "default-24");
+
+            TextButton.TextButtonStyle button = new TextButton.TextButtonStyle();
+            button.font = skin.getFont("title24");
+            button.fontColor = gold;
+            button.overFontColor = Color.WHITE;
+            button.up = skin.newDrawable("default-round", new Color(0x534e85ff));
+            button.over = skin.newDrawable("default-round", new Color(0x827fbaff));
+            button.down = skin.newDrawable("default-round-down", new Color(0x504673ff));
+            TextButton start = new TextButton("New Game", button);
             start.setName("start-new-game");
             start.addListener(new ChangeListener() {
                 @Override
@@ -168,7 +188,7 @@ public class Ultima7 extends Game {
                     requested = true;
                 }
             });
-            TextButton load = new TextButton("Load Game", skin, "default-24");
+            TextButton load = new TextButton("Load Game", button);
             load.setName("load-existing-game");
             load.addListener(new ChangeListener() {
                 @Override
@@ -181,9 +201,10 @@ public class Ultima7 extends Game {
                     }
                 }
             });
-            menu.add(start).width(320).height(56).padBottom(12).row();
-            menu.add(load).width(320).height(56).row();
-            menu.add(message).growX().maxWidth(520).height(60).padTop(8);
+            var trim = skin.newDrawable("white", new Color(0xc29354ff));
+            menu.add(new Container<>(start).background(trim).pad(1).fill()).growX().uniformX().height(60).padRight(8);
+            menu.add(new Container<>(load).background(trim).pad(1).fill()).growX().uniformX().height(60).padLeft(8).row();
+            menu.add(message).colspan(2).growX().height(42).padTop(10);
         }
 
         private Path selectedDirectory() {
@@ -212,6 +233,10 @@ public class Ultima7 extends Game {
         @Override
         public void resize(int width, int height) {
             stage.getViewport().update(width, height, true);
+            float scale = Math.min(stage.getWidth() / artwork.getWidth(), stage.getHeight() / artwork.getHeight());
+            artwork.setScale(scale);
+            artwork.setPosition((stage.getWidth() - artwork.getWidth() * scale) / 2,
+                    (stage.getHeight() - artwork.getHeight() * scale) / 2);
         }
 
         @Override
