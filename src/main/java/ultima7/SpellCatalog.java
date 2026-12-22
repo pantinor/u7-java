@@ -54,16 +54,21 @@ final class SpellCatalog {
     static final int DOUSE = 2, IGNITE = 6, DESTROY_TRAP = 16, ENCHANT = 17, TELEKINESIS = 22,
             MARK = 34, RECALL = 36, UNLOCK_MAGIC = 39, CLONE = 49, CREATE_GOLD = 56, DEATH_VORTEX = 65;
 
+    static final int DISPEL_FIELD = 42, EXPLOSION = 43, FIRE_RING = 50, DELAYED_BLAST = 58;
+
+    static boolean tileTarget(int id) {
+        return id == DESTROY_TRAP || id == DEATH_VORTEX || id == EXPLOSION || id == 46
+                || id == FIRE_RING || id == 53 || id == 54 || id == DELAYED_BLAST
+                || id == 59 || id == 60 || id == 70;
+    }
+
     static boolean worldTarget(int id) {
-        return id == DOUSE || id == IGNITE || id == DESTROY_TRAP || id == ENCHANT || id == TELEKINESIS
-                || id == MARK || id == RECALL || id == UNLOCK_MAGIC || id == CLONE || id == CREATE_GOLD || id == DEATH_VORTEX;
+        return tileTarget(id) || id == DOUSE || id == IGNITE || id == DISPEL_FIELD || id == ENCHANT || id == TELEKINESIS
+                || id == MARK || id == RECALL || id == UNLOCK_MAGIC || id == CLONE || id == CREATE_GOLD;
     }
 
     static boolean supported(int id) {
-        return id >= 0 && id <= 41 || targeted(id) || worldTarget(id) || id == RESTORATION
-                || id == 64 || id == 66 || id == 69
-                || id == PROTECT_ALL || id == MASS_CURSE || id == REVEAL || id == MASS_SLEEP
-                || id == CAUSE_FEAR || id == MASS_CHARM || id == MASS_MIGHT || id == INVISIBILITY_ALL;
+        return id >= 0 && id < NAMES.length;
     }
 
     static final String[] DESCRIPTIONS = {

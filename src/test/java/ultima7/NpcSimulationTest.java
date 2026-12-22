@@ -595,6 +595,21 @@ public class NpcSimulationTest {
         }
     }
 
+    @Test public void blockedOffscreenTravelStillReachesTheScheduledBed() {
+        try (Fixture f = new Fixture(46, 8, 11, timetable(new int[][]{{0, 14, 11, 9}}))) {
+            f.data.shape(101, true, false, 1, 1, 6);
+            for (int y = 7; y <= 9; y++) for (int x = 45; x <= 47; x++) {
+                if (x != 46 || y != 8) f.data.object(101, x, y, 0);
+            }
+            f.data.shape(1011, true, false, 1, 2, 1);
+            var bed = f.data.object(1011, 11, 8, 0);
+            f.run(20);
+            assertSame(f.sim.state(f.npc).furniture, bed);
+            assertTrue(f.world.asleep(f.npc));
+            assertEquals(f.npc.frameIndex, 13);
+        }
+    }
+
     @Test public void diagonalCornersAndRotatedCreatureFootprintsAreRespected() {
         try (Fixture f = new Fixture(12, 10, 15, timetable(new int[0][]))) {
             f.data.shape(101, true, false, 1, 1, 6); f.data.object(101, 13, 10, 0);

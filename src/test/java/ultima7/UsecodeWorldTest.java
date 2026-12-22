@@ -13,6 +13,19 @@ public class UsecodeWorldTest {
         world.chunk(0, 0).objects.add(o); return o;
     }
 
+    @Test public void trentFindsTheCageWithinTheDefaultSearchRadius() {
+        CollisionTestWorld data = new CollisionTestWorld();
+        person(data, 0, 1, 1);
+        ObjectEntry trent = person(data, 142, 3, 3);
+        data.shape(747, false, false, 1, 1, 1);
+        ObjectEntry cage = data.object(747, 3, 27, 0);
+        data.object(747, 3, 28, 0);
+        UsecodeWorld world = new UsecodeWorld(data.regions, data.records);
+        assertSame(world.intrinsic(0x0e, new Object[]{-142, 747, -1}, trent), cage);
+        assertEquals(world.intrinsic(0x35, new Object[]{trent, 747, -1, 0}, trent), List.of(cage));
+        assertEquals(world.intrinsic(0x0e, new Object[]{trent, 747, 23}, trent), 0);
+    }
+
     @Test public void hungerComplaintsFollowFoodLevelAndSkipSleepingCompanions() {
         CollisionTestWorld data = new CollisionTestWorld();
         ObjectEntry avatar = person(data, 0, 1, 1);

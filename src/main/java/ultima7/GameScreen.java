@@ -60,6 +60,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private final ConversationPanel conversation;
     private final UsecodeScheduler scripts;
     private final UsecodeWorld usecodeWorld;
+    private final java.util.function.Consumer<UsecodeWorld.Outcome> ending;
     private final NpcSimulation npcSimulation;
     private final CombatControls tactics;
     private final AvatarStatus avatarStatus;
@@ -158,7 +159,9 @@ public class GameScreen extends InputAdapter implements Screen {
     private SaveGameDialog saves;
     private int saveRequest;
 
-    GameScreen(GameData game, GameMusic music, SaveGame saved, SaveGameDialog.Load loader) {
+    GameScreen(GameData game, GameMusic music, SaveGame saved, SaveGameDialog.Load loader,
+            java.util.function.Consumer<UsecodeWorld.Outcome> ending) {
+        this.ending = ending;
         this.loader = loader;
         this.game = game;
         collision = new WorldCollision(game.regions, game.records);
@@ -186,6 +189,7 @@ public class GameScreen extends InputAdapter implements Screen {
         avatarStatus = new AvatarStatus(avatar, usecodeWorld, npcSimulation, progressNotices::addLast);
         frame = new GameFrame(game.whitePixel());
         peek = new AreaPeek(game, MAP_VIEWPORT_DIM, unitScale);
+        scripts.viewArea = peek::showArea;
         scripts.wizardEye = ticks -> peek.showFor(ticks * .15f);
         spellSprites = new SpellSprites(game);
         usecodeWorld.spriteEffect = (anchor, args) -> spellSprites.start(anchor, args, npcSimulation.elapsedSeconds());
@@ -193,7 +197,7 @@ public class GameScreen extends InputAdapter implements Screen {
         movement = new PlayerMovement(collision, Math.max(1, avatarHeight), avatar);
         tactics = new CombatControls(usecodeWorld, npcSimulation, movement, collision, this::log);
         doors = new DoorInteraction(collision, usecodeWorld);
-        portcullises = new PortcullisInteraction(collision);
+        portcullises = new PortcullisInteraction(collision, game.flags);
         try {
             itemNames = new ItemNames(game.staticDir.resolve("TEXT.FLX"), game.records);
             moongates = new Moongates(game.regions, collision, game.flags);
@@ -255,7 +259,7 @@ public class GameScreen extends InputAdapter implements Screen {
         }
 
         stage.addActor(conversation);
-        npcSimulation.pauseWhen(this::worldPaused);
+        npcSimulation.pauseWhen(() -> usecodeWorld.recovering ? interfacePaused() : worldPaused());
         stage.addAction(npcSimulation);
         initializeHoverAndDrag();
 
@@ -291,7 +295,7 @@ public class GameScreen extends InputAdapter implements Screen {
     }
 
     private boolean scriptControlsAvatar() {
-        return scriptedActivity() || usecodeWorld.cannotAct(avatar, false);
+        return usecodeWorld.cameraActor != null || scriptedActivity() || usecodeWorld.cannotAct(avatar, false);
     }
 
     private boolean scriptedActivity() {
@@ -526,6 +530,20 @@ public class GameScreen extends InputAdapter implements Screen {
 
     @Override
     public void render(float delta) {
+        if (usecodeWorld.outcome != null && !conversation.isOpen()) {
+            UsecodeWorld.Outcome outcome = usecodeWorld.outcome;
+            usecodeWorld.outcome = null;
+            if (outcome == UsecodeWorld.Outcome.RESTART) {
+                try {
+                    loader.open(null);
+                } catch (IOException failure) {
+                    log("Could not restart the game. " + failure.getMessage());
+                }
+            } else {
+                ending.accept(outcome);
+            }
+            return;
+        }
 
         if (saves != null) {
             stage.act(delta);
@@ -562,6 +580,14 @@ public class GameScreen extends InputAdapter implements Screen {
         ScriptedCombat effects = npcSimulation.scriptedCombat;
         effects.quake = Math.max(0, effects.quake - delta);
         effects.flash = Math.max(0, effects.flash - delta);
+        ObjectEntry observer = usecodeWorld.cameraActor;
+        if (observer == null || observer.currentChunk == null) {
+            observer = avatar;
+            usecodeWorld.cameraActor = null;
+            updateMapPixelCoords();
+        } else {
+            tileToWorld(mapPixelCoords, ActorMotion.x(observer), ActorMotion.y(observer), observer.tz, unitScale);
+        }
         float shake = Math.min(1, effects.quake * 10) * 3;
         camera.position.set(
                 mapPixelCoords.x + camera.viewportWidth / 2 - POINTER_X + shake * (float) Math.sin(effects.quake * 75),
@@ -575,7 +601,7 @@ public class GameScreen extends InputAdapter implements Screen {
                 camera.position.y - camera.viewportHeight / 2 + MAP_SCREEN_Y,
                 MAP_VIEWPORT_DIM, MAP_VIEWPORT_DIM);
 
-        renderer.setObserver(movement.getX(), movement.getY(), movement.getLift());
+        renderer.setObserver(ActorMotion.x(observer), ActorMotion.y(observer), observer.tz);
         int minute = npcSimulation.gameMinutes();
         int weather = usecodeWorld.weather.type();
         if (minute != displayedMinute || weather != displayedWeather) {
@@ -676,7 +702,11 @@ public class GameScreen extends InputAdapter implements Screen {
             requestSave(keycode);
             return true;
         }
-        if (usecodeWorld.isDead(avatar)) {
+        if (keycode == Keys.ESCAPE && usecodeWorld.cameraActor != null && !interfacePaused()) {
+            usecodeWorld.cameraActor = null;
+            return true;
+        }
+        if (usecodeWorld.isDead(avatar) && !conversation.isOpen()) {
             return true;
         }
         if (sign != null) {
@@ -1047,6 +1077,10 @@ public class GameScreen extends InputAdapter implements Screen {
         Vector2 point = mapViewPort.unproject(screen);
         float worldX = point.x / unitScale, worldY = MAP_TILE_HEIGHT * TILE_DIM - point.y / unitScale;
         ObjectEntry target = renderer.pickObject(worldX, worldY);
+        String message = scripts.useOnDrop(item, target);
+        if (message != null) {
+            return message;
+        }
         if (target != null && target.npc != null) {
             for (ObjectEntry member : usecodeWorld.partyMembers()) {
                 if (member == target) {
@@ -1238,7 +1272,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private void updateMousePosition(int screenX, int screenY) {
         mouseUi.set(screenX, screenY);
         viewport.unproject(mouseUi);
-        mouseInMap = !conversation.choosingBook() && spellbook == null && partyChoice == null && stats == null && (targeting() || !scriptControlsAvatar()) && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
+        mouseInMap = usecodeWorld.cameraActor == null && !conversation.choosingBook() && spellbook == null && partyChoice == null && stats == null && (targeting() || !scriptControlsAvatar()) && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
                 && mouseUi.y >= MAP_SCREEN_Y && mouseUi.y < MAP_SCREEN_Y + MAP_VIEWPORT_DIM
                 && !(shipButton.isVisible() && shipButton.hit(mouseUi.x - shipButton.getX(), mouseUi.y - shipButton.getY(), true) != null);
     }

@@ -226,7 +226,7 @@ final class ScriptedCombat {
         }
         int amount = combat.damage(attack.strength, attack.points, attack.type, target);
         damageObject(from, target, amount, attack.type);
-        world.weaponHit(target, attack.usecode);
+        world.weaponHit(from, target, attack.usecode);
     }
 
     int damage(ObjectEntry target, int base, int amount, int type, boolean roll) {

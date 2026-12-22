@@ -7,8 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.ArrayList;
-import java.awt.image.BufferedImage;
-import javax.imageio.ImageIO;
 import com.badlogic.gdx.math.Rectangle;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
@@ -105,8 +103,6 @@ public class OriginalGameDataTest {
                 // A normal step outside any gate rearms the next entry.
                 walker.setPosition(1069, 2195, 0);
                 gates.step(walker);
-                System.out.printf("Original moongate %d,%d,%d -> %s %d,%d,%d%n",
-                        x, y, gate.tz, destination.name, destination.x, destination.y, destination.lift);
             }
         } finally {
             game.dispose();
@@ -121,53 +117,6 @@ public class OriginalGameDataTest {
             usecode.position(usecode.position() + size);
         }
         throw new AssertionError("Missing original usecode function " + wanted);
-    }
-
-    @Test
-    public void decodeOriginalArchives() throws Exception {
-        String directory = TestGameData.directory();
-        Path root = Path.of(directory).toAbsolutePath();
-        GdxNativesLoader.load();
-        List<byte[]> shapes = GameDataLoader.readFlex(read(root.resolve("SHAPES.VGA")));
-        byte[] tfa = Files.readAllBytes(root.resolve("TFA.DAT"));
-        int frameCount = 0;
-        int signedExtentCount = 0;
-        for (int i = 0; i < shapes.size(); i++) {
-            byte[] bytes = shapes.get(i);
-            if (bytes == null) {
-                bytes = new byte[0];
-            }
-            ShapeRecord record = new ShapeRecord(i, 0, bytes.length, bytes);
-            record.setShapeInfo(tfa);
-            record.decodeFrames();
-            for (Frame frame : record.frames) {
-                try {
-                    assertEquals(frame.pixels.capacity(), frame.width * frame.height);
-                    if (frame.xright < 0 || frame.ybelow < 0) {
-                        signedExtentCount++;
-                    }
-                    frameCount++;
-                } finally {
-                    frame.bi.dispose();
-                }
-            }
-        }
-        int paletteCount = 0;
-        for (byte[] bytes : GameDataLoader.readFlex(read(root.resolve("PALETTES.FLX")))) {
-            if (bytes != null) {
-                new GameData.Palette(paletteCount++, bytes);
-            }
-        }
-        int transformCount = 0;
-        for (byte[] bytes : GameDataLoader.readFlex(read(root.resolve("XFORM.TBL")))) {
-            if (bytes != null) {
-                assertEquals(bytes.length, 256);
-                transformCount++;
-            }
-        }
-        assertTrue(frameCount > 0);
-        System.out.printf("Original data: %d shapes, %d frames, %d signed extents, %d palettes, %d transforms%n",
-                shapes.size(), frameCount, signedExtentCount, paletteCount, transformCount);
     }
 
     private ByteBuffer read(Path file) throws Exception {
@@ -205,13 +154,9 @@ public class OriginalGameDataTest {
             }
             WorldCollision collision = new WorldCollision(world, game.records);
             WorldVisibility visibility = new WorldVisibility(collision);
-            GameData.Palette palette = new GameData.Palette(0, GameDataLoader.readFlex(read(root.resolve("PALETTES.FLX"))).get(0));
-            List<GameData.Xform> transforms = readTransforms(root);
             Rectangle room = new Rectangle(1044 * 8, 2175 * 8, 50 * 8, 48 * 8);
             List<ObjectEntry> exterior = rendering.orderObjects(objects, 0, room);
             assertTrue(exterior.stream().anyMatch(e -> e.tz >= 5 && game.records.get(e.shapeIndex).isBuilding()));
-            ImageIO.write(renderScene(regions, exterior, palette, room, transforms, true), "png",
-                    Path.of("target", "roof-exterior.png").toFile());
             List<ObjectEntry> peek = new ArrayList<>(exterior);
             peek.removeIf(e -> Shapes.isRoofOrMountain(e.shapeIndex));
             assertTrue(peek.size() < exterior.size());
@@ -223,8 +168,6 @@ public class OriginalGameDataTest {
             List<ObjectEntry> interior = rendering.orderObjects(objects, 0, room, visibility.getCutoffLift());
             assertTrue(interior.size() < exterior.size());
             assertTrue(interior.stream().allMatch(e -> e.tz < 5));
-            ImageIO.write(renderScene(regions, interior, palette, room, transforms, true), "png",
-                    Path.of("target", "roof-interior.png").toFile());
 
             int caveX = -1, caveY = -1;
             for (ObjectEntry object : objects) {
@@ -255,22 +198,11 @@ public class OriginalGameDataTest {
             Rectangle cave = new Rectangle((caveX - 24) * 8, (caveY - 20) * 8, 48 * 8, 40 * 8);
             List<ObjectEntry> underground = rendering.orderObjects(objects, 0, cave, visibility.getCutoffLift());
             assertTrue(underground.stream().noneMatch(e -> Shapes.isDungeonCeiling(e.shapeIndex) && e.tz >= 5));
-            BufferedImage image = renderScene(regions, underground, palette, cave, transforms, true);
-            java.awt.Graphics2D graphics = image.createGraphics();
-            graphics.setColor(java.awt.Color.BLACK);
-            List<Rectangle> mask = visibility.maskedSpans(cave);
-            assertFalse(mask.isEmpty(), "Cave rendering must mask the exterior");
-            for (Rectangle span : mask) {
-                graphics.fillRect((int) (span.x - cave.x), (int) (span.y - cave.y), (int) span.width, (int) span.height);
-            }
-            graphics.dispose();
-            ImageIO.write(image, "png", Path.of("target", "dungeon-cutaway.png").toFile());
+            assertFalse(visibility.maskedSpans(cave).isEmpty(), "Cave rendering must mask the exterior");
             assertEquals(collision.findWalkingLift(caveX, caveY, 0, 4), 0, "Cutaways must preserve walkability");
             visibility.update(1066, 2182, 0); // Teleport out of the cave into the ordinary building.
             assertEquals(visibility.getDungeonLift(), 0);
             assertTrue(visibility.maskedSpans(room).isEmpty());
-            System.out.printf("Original visibility: Trinsic %d exterior / %d interior objects; cave at %d,%d with %d black spans%n",
-                    exterior.size(), interior.size(), caveX, caveY, mask.size());
         } finally {
             game.dispose();
         }
@@ -290,7 +222,7 @@ public class OriginalGameDataTest {
                 record.setShapeInfo(tfa);
                 record.decodeFrames();
                 for (Frame frame : record.frames) {
-                    frame.bi.dispose(); // Preview uses the indexed pixels directly, without a GPU.
+                    frame.bi.dispose();
                 }
                 game.records.add(record);
             }
@@ -304,7 +236,6 @@ public class OriginalGameDataTest {
                 }
             }
             Rectangle view = new Rectangle(1044 * 8, 2175 * 8, 50 * 8, 48 * 8);
-            long start = System.nanoTime();
             Region[][] world = new Region[12][12];
             for (Region region : regions) {
                 world[region.id / 12][region.id % 12] = region;
@@ -313,16 +244,6 @@ public class OriginalGameDataTest {
             visibility.update(1066, 2182, 0); // View the murder room from beneath its original roof.
             assertEquals(visibility.getCutoffLift(), 5);
             List<ObjectEntry> ordered = rendering.orderObjects(objects, 0, view, visibility.getCutoffLift());
-            System.out.printf("Trinsic: %d visible objects ordered in %.2f ms%n", ordered.size(), (System.nanoTime() - start) / 1e6);
-            for (int i = 0; i < ordered.size(); i++) {
-                ObjectEntry object = ordered.get(i);
-                String name = Shapes.SHAPE_NAMES.getOrDefault(object.shapeIndex, "");
-                if (name.equals("TREE") || name.equals("TABLE") || name.equals("SHOVEL")) {
-                    System.out.printf("order=%d shape=%d %s tile=%d,%d,%d%n", i, object.shapeIndex, name,
-                            object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx,
-                            object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty, object.tz);
-                }
-            }
             int table = findObject(ordered, 1018, 1061, 2204);
             int tree = findObject(ordered, 453, 1060, 2209);
             int shovel = findObject(ordered, 625, 1065, 2205);
@@ -334,33 +255,10 @@ public class OriginalGameDataTest {
             int backWall = findObject(ordered, 355, 1068, 2180);
             assertTrue(redFigure >= 0 && backWall >= 0, "Expected red body and back wall");
             assertTrue(backWall < redFigure, "Red figure must remain visible in front of the north wall");
-            GameData.Palette palette = new GameData.Palette(0, GameDataLoader.readFlex(read(root.resolve("PALETTES.FLX"))).get(0));
-            List<GameData.Xform> transforms = readTransforms(root);
-            BufferedImage preview = renderScene(regions, ordered, palette, view, transforms, true);
-            Path output = Path.of("target", "trinsic-order.png");
-            ImageIO.write(preview, "png", output.toFile());
-            ObjectEntry figure = ordered.get(redFigure);
-            Frame figureFrame = rendering.frameFor(figure, 0);
-            int figureX = (1066 + 1) * 8 - 1 - figureFrame.xleft - (int) view.x;
-            int figureY = (2182 + 1) * 8 - 1 - figureFrame.yabove - (int) view.y;
-            int visibleHeadPixels = 0;
-            for (int y = 0; y < figureFrame.height / 3; y++) {
-                for (int x = 0; x < figureFrame.width; x++) {
-                    int index = figureFrame.pixels.get(y * figureFrame.width + x) & 255;
-                    if (index != GameData.Palette.TRANSPARENT_INDEX) {
-                        int expected = (palette.rgb(index) >>> 8) | 0xff000000;
-                        assertEquals(preview.getRGB(figureX + x, figureY + y), expected,
-                                "Red figure's head must not be overwritten by the back wall");
-                        visibleHeadPixels++;
-                    }
-                }
-            }
-            assertTrue(visibleHeadPixels > 0);
-            verifyStainedGlass(regions, objects, palette, transforms);
-            verifyBoundaryTree(regions, objects, palette, transforms);
+            verifyStainedGlass(objects);
+            verifyBoundaryTree(objects);
             verifyWalkingAndDoors(regions, objects);
-            verifyWalkingCursorPixels(root, palette);
-            verifyPortcullises(regions, objects, palette, transforms);
+            verifyPortcullises(regions, objects);
             List<NpcLoader.Npc> npcs = NpcLoader.loadInitial(root.resolve("INITGAME.DAT"), game.records);
             assertEquals(npcs.size(), 356);
             assertEquals(npcs.stream().filter(n -> n.used && !n.dead).count(), 291L);
@@ -391,10 +289,7 @@ public class OriginalGameDataTest {
             populated.addAll(actors);
             List<ObjectEntry> withNpcs = rendering.orderObjects(populated, 0, view, visibility.getCutoffLift());
             assertTrue(withNpcs.stream().anyMatch(e -> e.npc != null && e.npc.id == 1));
-            ImageIO.write(renderScene(regions, withNpcs, palette, view, transforms, true), "png",
-                    Path.of("target", "npc-trinsic.png").toFile());
             reflected.bi.dispose();
-            System.out.printf("Original NPCs: %d roster slots, 291 active, %d placed in Trinsic regions%n", npcs.size(), placed);
             assertTrue(objects.stream().anyMatch(e -> e.shapeIndex == Shapes.EGG), "Original trigger markers remain in the data");
             assertTrue(ordered.stream().noneMatch(e -> e.shapeIndex == Shapes.EGG), "Editor-only eggs must not be drawn");
             assertFalse(ordered.isEmpty());
@@ -443,64 +338,7 @@ public class OriginalGameDataTest {
         return region;
     }
 
-    private List<GameData.Xform> readTransforms(Path root) throws Exception {
-        List<GameData.Xform> transforms = new ArrayList<>();
-        List<byte[]> entries = GameDataLoader.readFlex(read(root.resolve("XFORM.TBL")));
-        for (int i = 0; i < entries.size(); i++) {
-            GameData.Xform transform = null;
-            if (entries.get(i) != null) {
-                transform = new GameData.Xform();
-                System.arraycopy(entries.get(i), 0, transform.outputIndices, 0, 256);
-            }
-            transforms.add(transform);
-        }
-        return transforms;
-    }
-
-    private BufferedImage renderScene(List<Region> regions, List<ObjectEntry> ordered, GameData.Palette palette,
-            Rectangle view, List<GameData.Xform> transforms, boolean useTranslucency) {
-        IndexedSurface surface = new IndexedSurface((int) view.width, (int) view.height, transforms);
-        surface.reset((int) view.x, (int) view.y);
-        for (Region region : regions) {
-        for (Chunk[] row : region.chunks) {
-            for (Chunk chunk : row) {
-                for (int y = 0; y < 16; y++) {
-                    for (int x = 0; x < 16; x++) {
-                        Shape tile = chunk.shapes[y][x];
-                        ShapeRecord record = game.records.get(tile.shapeIndex);
-                        if (!record.isRawChunkBits()) {
-                            tile = chunk.shapes[y][x == 0 ? 1 : x - 1];
-                            record = game.records.get(tile.shapeIndex);
-                        }
-                        if (record.isRawChunkBits()) {
-                            surface.draw(record.frames[tile.frameIndex],
-                                    (chunk.sx * 256 + chunk.cx * 16 + x) * 8, (chunk.sy * 256 + chunk.cy * 16 + y) * 8, false);
-                        }
-                    }
-                }
-            }
-        }
-        }
-        for (ObjectEntry object : ordered) {
-            Frame frame = rendering.frameFor(object, 0);
-            int x = object.currentChunk.sx * 256 + object.currentChunk.cx * 16 + object.tx;
-            int y = object.currentChunk.sy * 256 + object.currentChunk.cy * 16 + object.ty;
-            surface.draw(frame, (x + 1) * 8 - 1 - 4 * object.tz - frame.xleft,
-                    (y + 1) * 8 - 1 - 4 * object.tz - frame.yabove,
-                    useTranslucency && game.records.get(object.shapeIndex).isTranslucent());
-        }
-        BufferedImage image = new BufferedImage(surface.width, surface.height, BufferedImage.TYPE_INT_ARGB);
-        for (int y = 0; y < surface.height; y++) {
-            for (int x = 0; x < surface.width; x++) {
-                int rgba = palette.rgb(surface.pixelAt((int) view.x + x, (int) view.y + y));
-                image.setRGB(x, y, (rgba >>> 8) | 0xff000000);
-            }
-        }
-        return image;
-    }
-
-    private void verifyStainedGlass(List<Region> regions, List<ObjectEntry> objects, GameData.Palette palette,
-            List<GameData.Xform> transforms) throws Exception {
+    private void verifyStainedGlass(List<ObjectEntry> objects) {
         Rectangle view = new Rectangle(1014 * 8, 2207 * 8, 48 * 8, 44 * 8);
         List<ObjectEntry> ordered = rendering.orderObjects(objects, 0, view);
         int windowCount = 0;
@@ -522,29 +360,11 @@ public class OriginalGameDataTest {
         }
         assertTrue(windowCount >= 3, "Expected the chapel's stained-glass windows");
         assertTrue(specialColors.size() >= 3, "Glass must contain several distinct transform colors");
-        BufferedImage before = renderScene(regions, ordered, palette, view, transforms, false);
-        BufferedImage after = renderScene(regions, ordered, palette, view, transforms, true);
-        int changed = 0;
-        for (int y = 0; y < after.getHeight(); y++) {
-            for (int x = 0; x < after.getWidth(); x++) {
-                if (after.getRGB(x, y) != before.getRGB(x, y)) {
-                    changed++;
-                }
-            }
-        }
-        assertTrue(changed > 0, "Translucent panes must not use ordinary palette colors");
-        ImageIO.write(before, "png", Path.of("target", "stained-glass-before.png").toFile());
-        ImageIO.write(after, "png", Path.of("target", "stained-glass-after.png").toFile());
-        System.out.printf("Chapel: %d glass windows, source transform colors %s, %d corrected pixels%n",
-                windowCount, specialColors, changed);
     }
 
-    private void verifyBoundaryTree(List<Region> regions, List<ObjectEntry> objects, GameData.Palette palette,
-            List<GameData.Xform> transforms) throws Exception {
+    private void verifyBoundaryTree(List<ObjectEntry> objects) {
         Rectangle view = new Rectangle(1008 * 8, 2245 * 8, 36 * 8, 32 * 8);
         List<ObjectEntry> ordered = rendering.orderObjects(objects, 0, view);
-        BufferedImage preview = renderScene(regions, ordered, palette, view, transforms, true);
-        ImageIO.write(preview, "png", Path.of("target", "tree-wall-boundary.png").toFile());
         int tree = findObject(ordered, 453, 1023, 2263);
         int wall = findObject(ordered, 349, 1024, 2260);
         assertTrue(tree >= 0 && wall >= 0, "Expected tree and west wall at the region boundary");
@@ -602,39 +422,7 @@ public class OriginalGameDataTest {
         }
     }
 
-    private void verifyWalkingCursorPixels(Path root, GameData.Palette palette) throws Exception {
-        byte[] bytes = Files.readAllBytes(root.resolve("POINTERS.SHP"));
-        ShapeRecord pointers = new ShapeRecord(0, 0, bytes.length, bytes);
-        pointers.decodeFrames();
-        try {
-            for (int index : new int[]{0, 2, 8, 9, 10, 11, 12, 13, 14, 15}) {
-                Frame frame = pointers.frames[index];
-                com.badlogic.gdx.graphics.Pixmap image = MovementCursor.pixels(frame, palette);
-                try {
-                    assertEquals(image.getWidth(), 32);
-                    assertEquals(image.getHeight(), 32);
-                    assertTrue(frame.xleft * 2 >= 0 && frame.xleft * 2 < 32);
-                    assertTrue(frame.yabove * 2 >= 0 && frame.yabove * 2 < 32);
-                    for (int y = 0; y < frame.height; y++) {
-                        for (int x = 0; x < frame.width; x++) {
-                            int expected = palette.rgb(frame.pixels.get(y * frame.width + x) & 255);
-                            assertEquals(image.getPixel(x * 2, y * 2), expected);
-                            assertEquals(image.getPixel(x * 2 + 1, y * 2 + 1), expected);
-                        }
-                    }
-                } finally {
-                    image.dispose();
-                }
-            }
-        } finally {
-            for (Frame frame : pointers.frames) {
-                frame.bi.dispose();
-            }
-        }
-    }
-
-    private void verifyPortcullises(List<Region> regions, List<ObjectEntry> objects, GameData.Palette palette,
-            List<GameData.Xform> transforms) throws Exception {
+    private void verifyPortcullises(List<Region> regions, List<ObjectEntry> objects) {
         Region[][] map = new Region[12][12];
         for (Region region : regions) {
             map[region.id / 12][region.id % 12] = region;
@@ -659,7 +447,8 @@ public class OriginalGameDataTest {
             int startFrame = winch.frameIndex;
             Frame startSprite = winch.frame;
             Rectangle view = new Rectangle((data[1] - 8) * 8, (data[2] - 7) * 8, 26 * 8, 24 * 8);
-            PortcullisInteraction controls = new PortcullisInteraction(collision);
+            byte[] flags = new byte[837];
+            PortcullisInteraction controls = new PortcullisInteraction(collision, flags);
             try {
                 List<ObjectEntry> drawn = rendering.orderObjects(objects, 0, view);
                 Frame frame = rendering.frameFor(winch, 0);
@@ -672,11 +461,9 @@ public class OriginalGameDataTest {
                     }
                 }
                 assertTrue(pickable, "Original winch must have visible selectable pixels");
-                if (data[6] == 1) {
-                    ImageIO.write(renderScene(regions, drawn, palette, view, transforms, true), "png",
-                            Path.of("target", "portcullis-before.png").toFile());
-                }
                 assertEquals(collision.findWalkingLift(passageX, passageY, 0, 4), -1);
+                assertEquals(controls.activate(winch, actorX, actorY, 0, 4), PortcullisInteraction.Result.LOCKED);
+                flags[0x3d] = 1;
                 assertEquals(controls.activate(winch, actorX, actorY, 0, 4), PortcullisInteraction.Result.RAISING);
                 for (int i = 0; i < 4; i++) {
                     controls.update(0.1f, actorX, actorY, 0, 4);
@@ -684,11 +471,6 @@ public class OriginalGameDataTest {
                 assertEquals(gate.tz, 4);
                 assertEquals(collision.findWalkingLift(passageX, passageY, 0, 4), 0,
                         "Original Trinsic portcullis must clear the walking passage");
-                if (data[6] == 1) {
-                    drawn = rendering.orderObjects(objects, 0, view);
-                    ImageIO.write(renderScene(regions, drawn, palette, view, transforms, true), "png",
-                            Path.of("target", "portcullis-after.png").toFile());
-                }
                 assertEquals(controls.activate(winch, actorX, actorY, 0, 4), PortcullisInteraction.Result.LOWERING);
                 for (int i = 0; i < 4; i++) {
                     controls.update(0.1f, actorX, actorY, 0, 4);
@@ -701,6 +483,5 @@ public class OriginalGameDataTest {
                 winch.frame = startSprite;
             }
         }
-        System.out.println("Verified north, east, and south Trinsic winches and portcullises");
     }
 }

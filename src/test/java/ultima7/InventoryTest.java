@@ -46,6 +46,13 @@ public class InventoryTest {
         ObjectEntry other = f.world.object(1, 11, 10, 0);
         other.npc = new NpcLoader.Npc(1,"Iolo",11,10,0,1,0,true,false,0,0);
         f.avatar.npc.properties[0] = other.npc.properties[0] = 1;
+        var party = Arrays.asList(f.avatar, other);
+        assertTrue(inv.addParty(party, 5, 2, 0, 0).isEmpty());
+        assertEquals(inv.count(party, 2, -1, -1), 0, "An incomplete order leaves no items behind");
+        assertEquals(inv.addParty(party, 3, 2, 0, 0), party);
+        assertEquals(inv.weight(f.avatar), 20);
+        assertEquals(inv.weight(other), 10);
+        assertTrue(inv.remove(party, 3, 2, -1, -1));
         ObjectEntry chest = f.world.object(2, 11, 11, 0);
         for (int i = 0; i < 6; i++) assertTrue(inv.transfer(inv.create(2, 0, 0), chest));
         ObjectEntry fixed = chest.contents.get(0);

@@ -48,7 +48,7 @@ public class MoongatesTest {
         assertEquals(destination.x, 2919);
         assertEquals(destination.y, 2402);
         assertEquals(destination.lift, 2);
-        blue.egg = new EggData(0x8045, 100, 8, 0x6db);
+        flags[Moongates.SPIRITUALITY_ACTIVE] = 0;
         assertEquals(gates.destinationFor(blue).name, "Moonglow");
     }
 

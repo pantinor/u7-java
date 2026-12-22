@@ -32,6 +32,12 @@ final class UsecodeWorld implements Usecode.World {
     private NpcSimulation simulation;
     final WorldWeather weather = new WorldWeather();
     private UsecodeScheduler scripts;
+    enum Outcome { SAVED, LEFT, RESTART }
+    Outcome outcome;
+    int speechTrack = -1;
+    boolean recovering;
+    double stoppedSeconds, scriptOffset;
+    ObjectEntry cameraActor;
     BargeSystem barges;
 
     interface Gumps {
@@ -185,10 +191,6 @@ final class UsecodeWorld implements Usecode.World {
                     && item.shapeIndex == 377 && (item.quality & 8) != 0) {
                 return 1;
             }
-            // The port has no guard response for taking food yet.
-            if (id == 0x7a && isFood(item)) {
-                return 0;
-            }
             return intrinsic(id, args, caller);
         });
     }
@@ -302,7 +304,7 @@ final class UsecodeWorld implements Usecode.World {
 
     private void heal(ObjectEntry actor, int amount) {
         int[] stats = properties.get(actor);
-        if (isDead(actor) || stats[3] >= stats[0] || amount <= 0) {
+        if ((isDead(actor) && !(recovering && actor == avatar)) || stats[3] >= stats[0] || amount <= 0) {
             return;
         }
         int before = stats[3];
@@ -455,13 +457,14 @@ final class UsecodeWorld implements Usecode.World {
 
     void bindScripts(UsecodeScheduler scripts, WorldCollision map) {
         this.scripts = scripts;
+        for (ObjectEntry actor : actors.values()) actor.equipmentChanged = scripts::equipmentChanged;
         barges = new BargeSystem(this, map, objects);
     }
 
     void updateScripts(double seconds, int hour) {
         weather.update(gameMinutes(), avatar);
         if (scripts != null) {
-            scripts.update(seconds, hour);
+            scripts.update(seconds + scriptOffset, hour);
         }
     }
 
@@ -480,6 +483,7 @@ final class UsecodeWorld implements Usecode.World {
     void weaponHit(ObjectEntry attacker, ObjectEntry target, int function) {
         if (scripts != null && function > 0 && target.currentChunk != null) {
             ObjectEntry caster = function == SpellCatalog.BASE + SpellCatalog.DEATH_BOLT && isParty(attacker) ? attacker : null;
+            if (function == 0x66b || function == 0x672 || function == 0x67a) caster = attacker;
             scripts.enqueue(target, function, Usecode.WEAPON, caster);
         }
     }
@@ -519,6 +523,32 @@ final class UsecodeWorld implements Usecode.World {
         writeFlag(item, 11, true);
         objects.add(item);
         return item;
+    }
+
+    private void callGuards(boolean attack) {
+        if (scripts == null || avatar == null) return;
+        List<ObjectEntry> guards = new ArrayList<>();
+        for (ObjectEntry actor : actors.values()) {
+            int shape = actor.shapeIndex;
+            if ((shape == 946 || shape == 394 || shape == 720 || shape == 806)
+                    && actor.currentChunk != null && !isParty(actor) && !isDead(actor)
+                    && Math.max(Math.abs(x(actor) - x(avatar)), Math.abs(y(actor) - y(avatar))) <= 30) {
+                guards.add(actor);
+            }
+        }
+        if (guards.isEmpty()) {
+            ObjectEntry guard = spawnNear(avatar, 946, CombatAI.NEUTRAL, false);
+            if (guard == null) return;
+            guards.add(guard);
+        }
+        if (attack) {
+            for (ObjectEntry guard : guards) {
+                setCreatureSide(guard, CombatAI.EVIL);
+                if (simulation != null) simulation.setSchedule(guard, NpcSimulation.COMBAT);
+            }
+        } else {
+            scripts.enqueue(guards.get(0), 0x625, Usecode.DOUBLE_CLICK);
+        }
     }
 
     void setCreatureSide(ObjectEntry creature, int alignment) {
@@ -607,6 +637,7 @@ final class UsecodeWorld implements Usecode.World {
         if (simulation != null) {
             simulation.registerCreature(creature);
         }
+        creature.equipmentChanged = scripts::equipmentChanged;
         scripts.registerCreature(creature);
         if (inventory.record(creature).monster.startsInvisible) {
             setFlag(creature, StatusEffects.INVISIBLE, true);
@@ -877,6 +908,9 @@ final class UsecodeWorld implements Usecode.World {
                         return previous - remaining;
                     }
                 }
+                if (target == avatar && scripts != null && scripts.beginDeath()) {
+                    return previous - remaining;
+                }
                 leaveBody(target);
                 if (target.npc.generated() && target != avatar && !isParty(target)) {
                     // Keep world coordinates for the final combat impact after detaching.
@@ -1092,6 +1126,12 @@ final class UsecodeWorld implements Usecode.World {
                     simulation.pathFailure(integer(args[0]), actor(args[1]), integer(args[2]));
                 }
                 return 0;
+            case 0x7a:
+                callGuards(false);
+                return 0;
+            case 0x7c:
+                callGuards(true);
+                return 0;
             case 0x7b:
                 if (object != null) {
                     spriteEffect.accept(object, args);
@@ -1100,13 +1140,38 @@ final class UsecodeWorld implements Usecode.World {
             case 0x53:
                 spriteEffect.accept(null, args);
                 return 0;
-            case 0x74: // Digitized speech unavailable
+            case 0x56:
+                stoppedSeconds = Math.max(stoppedSeconds, integer(args[0]) * .25);
+                return 0;
+            case 0x92:
+                cameraActor = object == avatar ? null : object;
+                return 0;
+            case 0x94:
+            case 0x4f: {
+                List<Object> view = list(args[0]);
+                if (scripts != null && view.size() >= 2) {
+                    scripts.viewArea.accept(new int[]{integer(view.get(0)), integer(view.get(1)),
+                        view.size() > 2 ? integer(view.get(2)) : 0});
+                }
+                return 0;
+            }
+            case 0x74:
+            case 0x8f:
+                speechTrack = integer(args[0]);
+                return 0;
+            case 0x75:
+                outcome = integer(args[0]) != 0 ? Outcome.SAVED : Outcome.LEFT;
+                return 0;
+            case 0x73:
+                outcome = Outcome.RESTART;
+                return 0;
+            case 0x83: // Unknown in BG. Exult returns zero here too.
                 return 0;
             case 0x70: // Unused Black Gate intrinsic.
                 return 0;
             case 0x0e: {
-                List<Object> candidates = nearby(object, value, integer(args[2]), 32);
-                final ObjectEntry center = object;
+                final ObjectEntry center = object == null ? null : Inventory.outermost(object);
+                List<Object> candidates = nearby(center, value, integer(args[2]), 32);
                 candidates.sort(java.util.Comparator.comparingInt(v -> Math.max(Math.abs(x((ObjectEntry) v) - x(center)), Math.abs(y((ObjectEntry) v) - y(center)))));
                 return candidates.isEmpty() ? 0 : candidates.get(0);
             }
@@ -1305,8 +1370,7 @@ final class UsecodeWorld implements Usecode.World {
             case 0x2b:
                 return bool(inventory.remove(inventoryRoots(-357), integer(args[0]), value, integer(args[2]), integer(args[3])));
             case 0x2c:
-                return inventory.add(avatar, integer(args[0]), value, integer(args[2]), integer(args[3]))
-                        ? new ArrayList<Object>(java.util.Collections.singletonList(avatar)) : new ArrayList<Object>();
+                return inventory.addParty(partyMembers(), integer(args[0]), value, integer(args[2]), integer(args[3]));
             case 0x2f:
                 return bool(object != null && avatar != null && Math.abs(x(object) - x(avatar)) < 40 && Math.abs(y(object) - y(avatar)) < 40);
             case 0x30:
@@ -1326,7 +1390,9 @@ final class UsecodeWorld implements Usecode.World {
                     return nearby(null, integer(pos.get(0)), integer(pos.get(1)), value, integer(args[2]), mask,
                             pos.size() >= 4 ? integer(pos.get(3)) : -359, pos.size() >= 5 ? integer(pos.get(4)) : -359);
                 }
-                return nearby(object, value, integer(args[2]), mask);
+                // A carried item's tx/ty are inventory positions. Search around its
+                // carrier (or the outermost world container), as in Exult.
+                return nearby(object == null ? null : Inventory.outermost(object), value, integer(args[2]), mask);
             case 0x37:
                 return bool(object != null && object.npc != null && isDead(object));
             case 0x38:
@@ -1531,7 +1597,7 @@ final class UsecodeWorld implements Usecode.World {
             case 0x72:
                 return bool(readied(object, Equipment.normalize(Equipment.fromBlackGate(value)), integer(args[2]), integer(args[3])));
             case 0x69:
-                return -1;
+                return speechTrack;
             case 0x58: {
                 ObjectEntry b = barges == null ? null : barges.under(object);
                 return b == null ? 0 : b;
@@ -1543,11 +1609,6 @@ final class UsecodeWorld implements Usecode.World {
                     barges.face(object, value);
                 }
                 return 0;
-            case 0x92:
-                if (object == avatar) {
-                    return 0;
-                }
-                throw new UnsupportedOperationException("Remote camera view is unavailable");
             case 0x79:
                 return bool(scripts != null && scripts.scheduled(object));
             case 0x81:
@@ -1756,6 +1817,11 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     private List<Object> nearby(ObjectEntry center, int tx, int ty, int shape, int distance, int mask, int quality, int frame) {
+        // BG uses a negative radius for the default search area (e.g. Trent's Soul Cage).
+        // Match Exult's find_nearby for both find_nearest and find_nearby.
+        if (distance < 0) {
+            distance = 24;
+        }
         boolean actorsOnly = (mask & 12) != 0 && !(shape > 0 && mask == 4);
         List<Object> result = new ArrayList<>();
         for (ObjectEntry candidate : actorsOnly ? actors.values() : objects) {
@@ -1853,6 +1919,10 @@ final class UsecodeWorld implements Usecode.World {
 
     void capture(SaveGame.World world, java.util.BitSet visited) {
         weather.capture(world);
+        world.stoppedSeconds = stoppedSeconds;
+        world.scriptOffset = scriptOffset;
+        world.speechTrack = speechTrack;
+        if (cameraActor != null && visited.get(cameraActor.objectId)) world.cameraActor = cameraActor.objectId;
         if (barges != null) {
             world.sailor = SaveGame.id(barges.sailor, visited);
         }
@@ -1892,6 +1962,12 @@ final class UsecodeWorld implements Usecode.World {
         flags.clear();
         flags.putAll(savedFlags);
         weather.restore(save.world);
+        SaveGame.require(Double.isFinite(save.world.stoppedSeconds) && save.world.stoppedSeconds >= 0
+                && Double.isFinite(save.world.scriptOffset) && save.world.scriptOffset >= 0, "Invalid time stop");
+        stoppedSeconds = save.world.stoppedSeconds;
+        scriptOffset = save.world.scriptOffset;
+        speechTrack = save.world.speechTrack;
+        cameraActor = save.object(save.world.cameraActor);
         lastCreated = save.object(save.world.lastCreated);
         if (barges != null) {
             barges.sailor = save.object(save.world.sailor);

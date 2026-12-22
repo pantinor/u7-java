@@ -14,6 +14,9 @@ import static ultima7.GameData.TILE_DIM;
 
 final class ObjectRendering {
 
+    // Exult's visible_frames: swap strike sets and bow/kneel, then try standing.
+    private static final int[] ALTERNATE_POSE = {0, 0, 0, 0, 7, 8, 9, 4, 5, 6, 0, 12, 11, 0, 9, 3};
+    private final IdentityHashMap<Frame, Frame> actorSprites = new IdentityHashMap<>();
     private final List<ShapeRecord> records;
 
     ObjectRendering(List<ShapeRecord> records) {
@@ -87,9 +90,30 @@ final class ObjectRendering {
 
     Frame frameFor(ObjectEntry object, float stateTime) {
         ShapeRecord record = records.get(object.shapeIndex);
-        int index = record.anim == null || object.npc != null ? object.frameIndex
-                : record.anim.getKeyFrameIndex(stateTime);
-        return record.frame(index);
+        if (object.npc == null) {
+            return record.frame(record.anim == null ? object.frameIndex : record.anim.getKeyFrameIndex(stateTime));
+        }
+
+        // Use the same sprite for bounds, drawing and picking. Keep the actual frame
+        // number intact for usecode, sleeping, sitting and saved animation sequences.
+        int index = object.frameIndex;
+        Frame requested = record.frame(index);
+        Frame sprite = actorSprites.get(requested);
+        if (sprite == null) {
+            sprite = requested;
+            if (!sprite.hasVisiblePixels() && index < 64) {
+                int facing = index & 48;
+                int alternate = facing + ALTERNATE_POSE[index & 15];
+                if ((alternate & 31) < record.frames.length) {
+                    sprite = record.frame(alternate);
+                }
+                if (!sprite.hasVisiblePixels()) {
+                    sprite = record.frame(facing);
+                }
+            }
+            actorSprites.put(requested, sprite);
+        }
+        return sprite;
     }
 
     ObjectEntry pickObject(List<ObjectEntry> drawn, float worldX, float worldY, float stateTime) {

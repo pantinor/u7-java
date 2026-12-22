@@ -386,6 +386,7 @@ final class Inventory {
 
     static void detach(ObjectEntry item) {
         if (item.owner != null) {
+            changeSlot(item, -1);
             item.owner.contents.removeIf(existing -> existing == item);
         }
         if (item.currentChunk != null) {
@@ -480,6 +481,49 @@ final class Inventory {
         return item;
     }
 
+    List<Object> addParty(List<ObjectEntry> members, int count, int shape, int quality, int frame) {
+        if (count <= 0 || count > 10000) {
+            return List.of();
+        }
+        List<ObjectEntry> order = new ArrayList<>();
+        List<Object> recipients = new ArrayList<>();
+        for (ObjectEntry member : members) {
+            int room = capacity(member) - weight(member);
+            int before = count;
+            while (count > 0 && room >= 0) {
+                ObjectEntry item = create(shape, quality, frame);
+                if (item == null) {
+                    return List.of();
+                }
+                int units = 1;
+                if (record(item).getShapeClass() == Shapes.quantity) {
+                    units = Math.min(count, MAX_STACK);
+                    setQuantity(item, units);
+                    while (units > 1 && weight(item) > room) {
+                        setQuantity(item, --units);
+                    }
+                }
+                if (weight(item) > room) {
+                    break;
+                }
+                room -= weight(item);
+                item.owner = member;
+                order.add(item);
+                count -= units;
+            }
+            if (before != count) {
+                recipients.add(member);
+            }
+            if (count == 0) {
+                for (ObjectEntry item : order) {
+                    item.owner.contents.add(item);
+                }
+                return recipients;
+            }
+        }
+        return List.of();
+    }
+
     boolean add(ObjectEntry destination, int count, int shape, int quality, int frame) {
         return add(destination, count, shape, quality, frame, true);
     }
@@ -570,24 +614,40 @@ final class Inventory {
         int score = Integer.MIN_VALUE;
         boolean offhandBusy = false;
         for (ObjectEntry item : holder.contents) {
-            if (item.inventorySlot == Equipment.Slot.OTHER_HAND.id) offhandBusy = true;
-            if (item.inventorySlot == Equipment.Slot.HAND.id && (item.spellbook != null || isTorch(item))) return null;
+            if (item.inventorySlot == Equipment.Slot.OTHER_HAND.id) {
+                offhandBusy = true;
+            }
+            if (item.inventorySlot == Equipment.Slot.HAND.id && (item.spellbook != null || isTorch(item))) {
+                return null;
+            }
         }
         for (ObjectEntry item : visible(holder)) {
             ShapeRecord w = record(item);
             boolean held = readied(item) && item.inventorySlot == Equipment.Slot.HAND.id;
             if (w == null || w.damage < 0 || item.fixed || w.readySpell || item.shapeIndex == 702
                     || item.shapeIndex == 704 || !held && (w.explodes || w.readyType == 18 && offhandBusy
-                    || !Equipment.slots(item, w).contains(Equipment.Slot.HAND))) continue;
+                    || !Equipment.slots(item, w).contains(Equipment.Slot.HAND))) {
+                continue;
+            }
             // Don't throw a carried melee weapon away or use up a wand without a player choice.
-            if (!held && (w.ammo == -2 || w.weaponUse != 3 && w.weaponUse != 0 && !w.returns)) continue;
+            if (!held && (w.ammo == -2 || w.weaponUse != 3 && w.weaponUse != 0 && !w.returns)) {
+                continue;
+            }
             RangedAttack shot = RangedAttack.select(this, holder, item, w, holder.npc.properties[0],
                     holder.npc.properties[4], distance);
-            if (w.weaponUse == 3 && shot == null || rangedOnly && (shot == null || shot.range < distance)) continue;
-            if (held && (shot != null && distance > 1 || shot == null && distance <= Math.max(2, w.weaponRange))) return item;
+            if (w.weaponUse == 3 && shot == null || rangedOnly && (shot == null || shot.range < distance)) {
+                continue;
+            }
+            if (held && (shot != null && distance > 1 || shot == null && distance <= Math.max(2, w.weaponRange))) {
+                return item;
+            }
             int value = w.damage + w.weaponBonus + (held ? 4 : 0);
-            if (distance > 2 && shot != null && shot.range >= distance) value += 256;
-            if (distance == 1 && shot == null) value += 256;
+            if (distance > 2 && shot != null && shot.range >= distance) {
+                value += 256;
+            }
+            if (distance == 1 && shot == null) {
+                value += 256;
+            }
             if (value > score) {
                 score = value;
                 best = item;
@@ -602,13 +662,19 @@ final class Inventory {
 
     void prepareCombat(int distance, boolean deck) {
         ObjectEntry weapon = combatWeapon(distance, deck && distance > 1);
-        if (weapon == null) return;
+        if (weapon == null) {
+            return;
+        }
         if (!readied(weapon) || weapon.inventorySlot != Equipment.Slot.HAND.id) {
-            if (ready(weapon, Equipment.Slot.HAND) != null) return;
+            if (ready(weapon, Equipment.Slot.HAND) != null) {
+                return;
+            }
         }
         RangedAttack shot = RangedAttack.select(this, holder, weapon, record(weapon),
                 holder.npc.properties[0], holder.npc.properties[4], distance);
-        if (shot != null) shot.readyAmmo();
+        if (shot != null) {
+            shot.readyAmmo();
+        }
     }
 
     void readyFallback(ObjectEntry book) {
@@ -662,6 +728,14 @@ final class Inventory {
         return "Free a hand to light the torch.";
     }
 
+    private static void changeSlot(ObjectEntry item, int slot) {
+        boolean wasReady = item.inventorySlot >= 0;
+        item.inventorySlot = slot;
+        if (wasReady != (slot >= 0) && item.owner != null && item.owner.equipmentChanged != null) {
+            item.owner.equipmentChanged.accept(item, slot >= 0);
+        }
+    }
+
     String ready(ObjectEntry item, Equipment.Slot slot) {
         if (!carried(item)) {
             return "This item is no longer carried.";
@@ -677,7 +751,7 @@ final class Inventory {
         // Validate before changing ownership or clearing any existing slots.
         for (ObjectEntry old : holder.contents) {
             if (old != item && (Equipment.occupied(old, record(old)) & mask) != 0) {
-                old.inventorySlot = -1;
+                changeSlot(old, -1);
             }
         }
         if (item.owner != holder) {
@@ -685,7 +759,7 @@ final class Inventory {
             holder.contents.add(item);
             item.owner = holder;
         }
-        item.inventorySlot = slot.id;
+        changeSlot(item, slot.id);
         return null;
     }
 
@@ -693,7 +767,7 @@ final class Inventory {
         if (!carried(item)) {
             return "This item is no longer carried.";
         }
-        item.inventorySlot = -1;
+        changeSlot(item, -1);
         return null;
     }
 

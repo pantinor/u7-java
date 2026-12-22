@@ -8,30 +8,10 @@ USECODE SHA-256 `49a3fcaf8a763972d0a6006571e8d8eef11eb1602f88898808b520523d0a857
 - 132459 instructions, 51 distinct opcodes, 16193 branches, 3098 CALL/CALLE sites, unresolved targets none
 - 792 distinct flags, 775 read, 776 written, highest index 836
 - 147 intrinsic IDs, 13480 call sites
-- Session — 14 IDs and 7422 sites
-- World — 123 IDs and 6041 sites
-- MISSING — 10 IDs and 17 sites
-- 13 functions directly reference a missing ID, 120 including transitive CALL/CALLE callers
-
-## Missing ordinary dispatch
-
-Offsets are hexadecimal from the first instruction, before execution. Each entry is function+offset.
-
-| ID | Name | Functions including callers | Direct sites |
-|---|---|---:|---|
-| 4F | display_area | 3 | 02D9+0102, 02F8+0050, 0302+0033 |
-| 56 | stop_time | 2 | 0687+0056, 06BE+000D |
-| 73 | restart_game | 1 | 060E+0469 |
-| 75 | run_endgame | 2 | 0303+00B8, 06DC+0009 |
-| 7A | call_guards | 9 | 0626+0012, 08FA+001A |
-| 7C | attack_avatar | 1 | 0625+004D, 0625+0076, 0625+01DF |
-| 83 | UNKNOWN | 1 | 060E+0029 |
-| 8F | start_blocking_speech | 2 | 0941+0003 |
-| 91 | reset_conv_face | 100 | 08F8+012F |
-| 94 | view_tile | 1 | 0302+0019 |
-
-Caller counts include conditional paths, exclude scheduled callbacks and can overlap.
-
+- Session — 15 IDs and 7423 sites
+- World — 132 IDs and 6057 sites
+- MISSING — 0 IDs and 0 sites
+- 0 functions directly reference a missing ID, 0 including transitive CALL/CALLE callers
 
 ## Intrinsics
 
@@ -115,14 +95,14 @@ IDs and function numbers are hex. Counts and argument counts are decimal. A swit
 | 4B | set_attack_mode | World | 6 | 6 | 2 | 01EF 0301 0336 063E 0670 … |
 | 4C | set_oppressor | World | 5 | 5 | 2 | 01EF 0301 0336 0670 06BB |
 | 4D | clone | World | 1 | 1 | 1 | 0671 |
-| 4F | display_area | MISSING | 3 | 3 | 1 | 02D9 02F8 0302 |
+| 4F | display_area | World | 3 | 3 | 1 | 02D9 02F8 0302 |
 | 50 | wizard_eye | World | 2 | 2 | 2 | 02E8 0657 |
 | 51 | resurrect | World | 4 | 4 | 1 | 060E 0684 089D 091F |
 | 52 | add_spell | World | 2 | 2 | 3 | 0923 0924 |
 | 53 | sprite_effect | World | 112 | 61 | 7 | 009A 0124 02F2 0301 032A … |
 | 54 | attack_object | World | 2 | 2 | 3 | 0273 02C0 |
 | 55 | book_mode | Session | 4 | 4 | 1 | 0282 031D 0638 0710 |
-| 56 | stop_time | MISSING | 2 | 2 | 1 | 0687 06BE |
+| 56 | stop_time | World | 2 | 2 | 1 | 0687 06BE |
 | 57 | cause_light | World | 5 | 5 | 1 | 0154 037D 0644 064D 0653 |
 | 58 | get_barge | World | 14 | 11 | 1 | 00FB 0124 0348 0378 0634 … |
 | 59 | earthquake | World | 10 | 8 | 1 | 0677 0680 06BD 06F8 070A … |
@@ -150,23 +130,23 @@ IDs and function numbers are hex. Counts and argument counts are decimal. A swit
 | 70 | UNKNOWN | World | 2 | 2 | 0 | 061A 069D |
 | 71 | reduce_health | World | 3 | 3 | 3 | 06CC 0824 0936 |
 | 72 | is_readied | World | 17 | 11 | 4 | 026F 0270 029C 02F8 03DF … |
-| 73 | restart_game | MISSING | 1 | 1 | 0 | 060E |
+| 73 | restart_game | World | 1 | 1 | 0 | 060E |
 | 74 | start_speech | World | 1 | 1 | 1 | 0940 |
-| 75 | run_endgame | MISSING | 2 | 2 | 1 | 0303 06DC |
+| 75 | run_endgame | World | 2 | 2 | 1 | 0303 06DC |
 | 76 | fire_projectile | World | 1 | 1 | 6 | 02BE |
 | 77 | nap_time | World | 1 | 1 | 1 | 0800 |
 | 78 | advance_time | World | 1 | 1 | 1 | 0622 |
 | 79 | in_usecode | World | 12 | 12 | 1 | 0102 0149 01B2 01F7 02A3 … |
-| 7A | call_guards | MISSING | 2 | 2 | 0 | 0626 08FA |
+| 7A | call_guards | World | 2 | 2 | 0 | 0626 08FA |
 | 7B | obj_sprite_effect | World | 5 | 4 | 8 | 0655 0664 0665 067F |
-| 7C | attack_avatar | MISSING | 3 | 1 | 0 | 0625 |
+| 7C | attack_avatar | World | 3 | 1 | 0 | 0625 |
 | 7D | path_run_usecode | World | 6 | 3 | 4 | 0311 032A 0828 |
 | 7E | close_gumps | World | 49 | 42 | 0 | 0096 00FB 0149 019A 0247 … |
 | 7F | item_say | World | 1 | 1 | 2 | 009F |
 | 80 | close_gump | World | 1 | 1 | 1 | 0281 |
 | 81 | in_gump_mode | World | 5 | 5 | 0 | 0096 009F 00FB 0149 03B0 |
 | 82 | set_light | World | 6 | 3 | 2 | 0839 0905 0942 |
-| 83 | UNKNOWN | MISSING | 1 | 1 | 0 | 060E |
+| 83 | UNKNOWN | World | 1 | 1 | 0 | 060E |
 | 84 | set_time_palette | World | 2 | 2 | 0 | 0905 0942 |
 | 85 | is_not_blocked | World | 35 | 11 | 3 | 0247 0311 0672 067B 0696 … |
 | 86 | play_sound_effect2 | World | 50 | 38 | 2 | 00E1 00F6 00FA 010E 0122 … |
@@ -178,12 +158,12 @@ IDs and function numbers are hex. Counts and argument counts are decimal. A swit
 | 8C | fade_palette | World | 15 | 14 | 3 | 02C3 03DE 060E 0610 0622 … |
 | 8D | get_party_list2 | World | 8 | 6 | 0 | 048F 060E 0682 089E 090E … |
 | 8E | in_combat | World | 1 | 1 | 0 | 0800 |
-| 8F | start_blocking_speech | MISSING | 1 | 1 | 1 | 0941 |
+| 8F | start_blocking_speech | World | 1 | 1 | 1 | 0941 |
 | 90 | is_water | World | 1 | 1 | 1 | 0296 |
-| 91 | reset_conv_face | MISSING | 1 | 1 | 0 | 08F8 |
+| 91 | reset_conv_face | Session | 1 | 1 | 0 | 08F8 |
 | 92 | set_camera | World | 4 | 4 | 1 | 0378 062C 0637 063F |
 | 93 | get_dead_party | World | 1 | 1 | 1 | 060E |
-| 94 | view_tile | MISSING | 1 | 1 | 1 | 0302 |
+| 94 | view_tile | World | 1 | 1 | 1 | 0302 |
 | 95 | telekenesis | World | 5 | 5 | 1 | 0642 0646 064B 064C 0656 |
 | 96 | a_or_an | World | 11 | 1 | 1 | 086F |
 

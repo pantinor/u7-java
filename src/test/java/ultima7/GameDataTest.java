@@ -71,7 +71,7 @@ public class GameDataTest {
                 assertTrue(originalBook.spellbook.knows(13));
                 assertFalse(originalBook.spellbook.knows(8));
                 assertEquals(originalBook.spellbook.bookmark, 3);
-                checkKissmeDance(game);
+                checkNpcPoses(game);
                 checkOpening(game);
                 checkLighting(game);
                 checkPartyInventory(game);
@@ -939,15 +939,123 @@ public class GameDataTest {
         }
     }
 
-    private void checkKissmeDance(GameData game) {
-        ObjectEntry kissme = new UsecodeWorld(game.regions, game.records).actor(-151);
+    private void checkSavedUsecode(GameData game, UsecodeWorld world, NpcSimulation clock,
+            UsecodeScheduler scheduler) throws Exception {
+        Usecode code = new Usecode(game.staticDir.resolve("USECODE"));
+        ObjectEntry avatar = world.actor(-356);
+        Inventory inventory = world.inventoryFor(avatar);
+        ObjectEntry ring = inventory.create(298, 0, 0);
+        ObjectEntry other = inventory.create(298, 0, 0);
+        assertTrue(inventory.transfer(ring, avatar));
+        assertTrue(inventory.transfer(other, avatar));
+        assertNull(inventory.ready(ring, Equipment.Slot.FINGER));
+        assertTrue(scheduler.scheduled(ring));
+        assertNull(inventory.ready(other, Equipment.Slot.FINGER));
+        assertFalse(scheduler.scheduled(ring));
+        assertTrue(scheduler.scheduled(other));
+        assertNull(inventory.unready(other));
+        assertFalse(scheduler.scheduled(other));
+
+        List<int[]> views = new java.util.ArrayList<>();
+        scheduler.viewArea = views::add;
+        var viewer = scheduler.interact(inventory.create(770, 0, 0));
+        assertEquals(viewer.waiting(), Usecode.Wait.DONE, viewer.error());
+        assertEquals(views.size(), 2);
+        assertEquals(views.get(1), new int[]{2892, 1420, 3});
+        world.intrinsic(0x92, new Object[]{-1}, avatar);
+        assertSame(world.cameraActor, world.actor(-1));
+        world.intrinsic(0x92, new Object[]{-356}, avatar);
+        assertNull(world.cameraActor);
+
+        Chunk room = GameData.chunkAt(game.regions, 2600 / 16, 2603 / 16);
+        ObjectEntry encounter = room.objects.stream().filter(o -> o.egg != null && o.egg.data2 == 0x608)
+                .findFirst().orElseThrow();
+        EggActivation.markHatched(encounter);
+        var interrupted = code.start(0x608, encounter, Usecode.EGG_PROXIMITY, game.flags, world);
+        assertEquals(interrupted.waiting(), Usecode.Wait.TEXT, interrupted.error());
+        assertEquals(world.speechTrack, 13);
+        interrupted.interrupted();
+        assertEquals(encounter.egg.typeWord & EggActivation.HATCHED, 0);
+        var retry = code.start(0x608, encounter, Usecode.EGG_PROXIMITY, game.flags, world);
+        OriginalConversationTest.settle(retry);
+        assertEquals(retry.waiting(), Usecode.Wait.DONE);
+        assertTrue(retry.transcript().size() > 1);
+        ObjectEntry exit = room.objects.stream().filter(o -> o.egg != null && o.egg.data2 == 0x6dc)
+                .findFirst().orElseThrow();
+        OriginalConversationTest.settle(code.start(0x6dc, exit, Usecode.EGG_PROXIMITY, game.flags, world));
+        assertEquals(world.outcome, UsecodeWorld.Outcome.LEFT);
+        world.outcome = null;
+        var wand = scheduler.interact(inventory.create(771, 0, 0));
+        assertTrue(wand.selectTarget(ItemInteraction.target(inventory.create(305, 0, 0))));
+        assertEquals(world.outcome, UsecodeWorld.Outcome.SAVED, wand.error());
+        world.outcome = null;
+
+        game.flags[0x57] = 1;
+        ObjectEntry fallen = world.actor(-1);
+        world.setFlag(fallen, 6, true);
+        assertTrue(scheduler.relocate(fallen, ActorMotion.x(avatar) + 1, ActorMotion.y(avatar), avatar.tz, false));
+        world.applyCombatDamage(fallen, 1000);
+        assertTrue(world.canResurrect(fallen));
+        world.applyCombatDamage(avatar, 1000);
+        assertTrue(world.recovering);
+        for (int i = 0; i < 8 && world.recovering; i++) clock.act(.2f);
+        assertFalse(world.recovering);
+        assertFalse(world.isDead(avatar));
+        assertEquals(ActorMotion.x(avatar), 836);
+        assertEquals(ActorMotion.y(avatar), 1733);
+        assertSame(ring.owner, avatar);
+        assertFalse(world.isDead(fallen));
+        assertTrue(CombatAI.distance(avatar, fallen) < 10);
+
+        // Submit to arrest outside Trinsic, without gold for the optional bribe.
+        var pending = new Usecode.Session[1];
+        var guards = new UsecodeScheduler(code, game.flags, world, new WorldCollision(game.regions, game.records),
+                (actor, session) -> pending[0] = session, message -> assertFalse(message.contains("failed"), message));
+        var members = world.partyMembers();
+        inventory.remove(members, inventory.count(members, 644, -1, -1), 644, -1, -1);
+        world.setFlag(avatar, 1, false);
+        world.actorProperties(avatar)[9] = 0;
+        ObjectEntry food = inventory.create(377, 0, 0);
+        assertTrue(guards.place(food, 837, 1733, 1));
+        world.feed(food, avatar);
+        guards.update(0, 12);
+        assertNotNull(pending[0], "Eating owned food must summon a guard");
+        OriginalConversationTest.settle(pending[0]);
+        assertTrue(pending[0].choices().contains("Yes"), pending[0].choices().toString());
+        pending[0].choose("Yes");
+        OriginalConversationTest.settle(pending[0]);
+        for (int i = 1; i <= 15; i++) guards.update(i * .15, 12);
+        assertEquals(ActorMotion.x(avatar), 420);
+        assertEquals(ActorMotion.y(avatar), 295);
+    }
+
+    private void checkNpcPoses(GameData game) {
+        var world = new UsecodeWorld(game.regions, game.records);
+        var rendering = new ObjectRendering(game.records);
+        for (ObjectEntry actor : world.actors()) {
+            Frame sprite = rendering.frameFor(actor, 0);
+            assertTrue(sprite.hasVisiblePixels(), "Empty initial sprite for NPC " + actor.npc.id);
+            if (actor.frame.hasVisiblePixels()) {
+                assertSame(sprite, actor.frame);
+                continue;
+            }
+            // Two drakes and a sheep start on empty poses in the original roster.
+            int pixel = 0;
+            while ((sprite.pixels.get(pixel) & 255) == Palette.TRANSPARENT_INDEX) pixel++;
+            int x = (ActorMotion.x(actor) + 1) * 8 - 1 - actor.tz * 4 - sprite.xleft + pixel % sprite.width;
+            int y = (ActorMotion.y(actor) + 1) * 8 - 1 - actor.tz * 4 - sprite.yabove + pixel / sprite.width;
+            assertSame(rendering.pickObject(List.of(actor), x, y, 0), actor);
+            assertEquals(actor.frameIndex, actor.npc.frame);
+        }
+
+        ObjectEntry kissme = world.actor(-151);
         assertEquals(kissme.shapeIndex, 382);
         assertEquals(kissme.npc.schedule, NpcSimulation.DANCE);
         ActorMotion motion = new ActorMotion(new WorldCollision(game.regions, game.records), kissme);
         int original = kissme.frameIndex;
         for (Direction direction : Direction.values()) {
             int facing = PlayerMovement.standingFrame(direction);
-            motion.danceFrame(facing);
+            motion.schedulePose(facing, 15);
             assertEquals(kissme.frameIndex, facing);
             assertTrue(kissme.frame.hasVisiblePixels());
         }
@@ -964,6 +1072,23 @@ public class GameDataTest {
         assertTrue(inventory.transfer(first, inventory.holder));
         assertTrue(inventory.add(inventory.holder, 10, 644, 0, 0));
         int gold = inventory.count(party, 644, -1, -1);
+        // Original general-goods routine 08F8 sells one ring for three coins.
+        byte[] order = UsecodeTest.function(0x7ffd, 0, 1, "", new int[]{0x8f8},
+                0x44, 0, 0x44, 0, 0x44, 0, 0x44, 3, 0x44, 1, 0x44, 0, 0x1f, 42, 1,
+                0x24, 0, 0, 0x12, 0, 0, 0x25);
+        int rings = inventory.count(party, 298, -1, -1);
+        int strength = inventory.holder.npc.properties[0];
+        inventory.holder.npc.properties[0] = 0;
+        try {
+            var orderSession = new Usecode(UsecodeTest.join(archive, order)).start(0x7ffd, companion, game.flags, world);
+            OriginalConversationTest.settle(orderSession);
+            assertSame(orderSession.speaker(), companion, "The merchant helper must restore the speaker");
+        } finally {
+            inventory.holder.npc.properties[0] = strength;
+        }
+        assertEquals(inventory.count(party, 298, -1, -1), rings + 1);
+        assertEquals(inventory.count(party, 644, -1, -1), gold - 3);
+        assertTrue(inventory.add(inventory.holder, 3, 644, 0, 0));
         var panel = new ConversationPanel(game.dayPalette(), skin, stage, game.staticDir, scripts, world);
         stage.addActor(panel);
         try {
@@ -1072,13 +1197,8 @@ public class GameDataTest {
             dialog.validate();
             description = dialog.findActor("spell-description");
             assertEquals(description.getText().toString(), SpellCatalog.DESCRIPTIONS[71]);
-            availability = dialog.findActor("spell-availability");
-            assertEquals(availability.getText().toString(), "Learned, casting not yet supported");
-            com.badlogic.gdx.scenes.scene2d.ui.Table unsupported = dialog.findActor("spell-71");
-            assertNotNull(unsupported.getBackground());
-            assertEquals(unsupported.getChildren().first().getColor(), com.badlogic.gdx.graphics.Color.WHITE);
+            assertTrue(SpellCatalog.supported(71));
             assertTrue(description.getHeight() >= description.getPrefHeight());
-            assertEquals(magic.blocked(71, magic.counts(avatar)), "Casting not yet supported.");
             dialog.validate();
             assertTrue(dialog.getWidth() <= stage.getWidth());
             assertTrue(dialog.getHeight() <= stage.getHeight());
@@ -1975,7 +2095,23 @@ public class GameDataTest {
                 NpcSimulation clock = new NpcSimulation(map, NpcSchedules.load(restored.staticDir.resolve("SCHEDULE.DAT")), state);
                 UsecodeScheduler scheduler = new UsecodeScheduler(new Usecode(restored.staticDir.resolve("USECODE")),
                         restored.flags, state, map, (actor, session) -> fail("Unexpected dialogue"), line -> {});
+                // Older saves can contain the mage's fully transparent cauldron poses.
+                ObjectEntry rudyom = state.actor(-74);
+                var work = journey.world.activities.stream().filter(a -> a.actor == rudyom.objectId).findFirst().orElseThrow();
+                work.type = 21;
+                work.phase = 64;
+                ActorMotion mage = new ActorMotion(map, rudyom);
+                assertTrue(mage.frame(4));
+                assertFalse(rudyom.frame.hasVisiblePixels());
                 journey.restore(state, clock, scheduler);
+                assertTrue(rudyom.frame.hasVisiblePixels());
+                for (int facing : new int[]{0, 16, 32, 48}) {
+                    for (int pose : new int[]{4, 6}) {
+                        mage.schedulePose(facing, pose);
+                        assertEquals(rudyom.frameIndex, facing);
+                        assertTrue(rudyom.frame.hasVisiblePixels());
+                    }
+                }
                 ObjectEntry companion = state.actor(-1);
                 assertFalse(state.isParty(companion));
                 int x = ActorMotion.x(companion), y = ActorMotion.y(companion);
@@ -1983,6 +2119,7 @@ public class GameDataTest {
                 assertTrue(x != ActorMotion.x(companion) || y != ActorMotion.y(companion), "Iolo should resume walking home");
                 for (int i = 0; i < 9; i++) clock.act(.25f);
                 assertFalse(state.asleep(state.actor(-12)), "Saved magical sleep must expire after loading");
+                checkSavedUsecode(restored, state, clock, scheduler);
             } finally {
                 restored.dispose();
             }

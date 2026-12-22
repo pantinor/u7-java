@@ -76,9 +76,19 @@ public class Ultima7 extends Game {
             // Keep the default editable if the stored path is invalid on this system.
         }
         music = new GameMusic(directory);
+        showMenu(directory, "");
+    }
+
+    private void showMenu(Path directory, String message) {
+        StartScreen menu = new StartScreen(this::startGame, directory, new Stage(new ScreenViewport()), SKIN,
+                ASSETS.get("data/splash.png", Texture.class));
+        menu.message.setText(message);
+        com.badlogic.gdx.Screen previous = getScreen();
+        setScreen(menu);
+        if (previous != null) previous.dispose();
+        if (game != null) game.dispose();
+        game = null;
         music.menu();
-        setScreen(new StartScreen(this::startGame, directory, new Stage(new ScreenViewport()), SKIN,
-                ASSETS.get("data/splash.png", Texture.class)));
     }
 
     private void startGame(Path root, Path path) throws IOException {
@@ -86,7 +96,10 @@ public class Ultima7 extends Game {
         GameData loaded = saved == null ? GameDataLoader.newGame(root) : GameDataLoader.savedGame(root, saved);
         GameScreen screen;
         try {
-            screen = new GameScreen(loaded, music, saved, save -> startGame(root, save));
+            screen = new GameScreen(loaded, music, saved, save -> startGame(root, save),
+                    outcome -> showMenu(root, outcome == UsecodeWorld.Outcome.SAVED
+                            ? "The Black Gate is destroyed.\nBritannia is saved."
+                            : "You returned to Earth.\nThe Guardian entered Britannia."));
         } catch (RuntimeException failure) {
             loaded.dispose();
             throw failure;

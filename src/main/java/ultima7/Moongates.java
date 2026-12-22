@@ -34,7 +34,7 @@ public final class Moongates {
 
     public Moongates(Region[][] world, WorldCollision collision, byte[] flags) {
         this.collision = collision;
-        this.flags = flags.clone();
+        this.flags = flags;
         for (Region[] row : world) {
             if (row == null) {
                 continue;
@@ -59,7 +59,7 @@ public final class Moongates {
         }
     }
 
-    private static boolean isTravelGate(ObjectEntry object) {
+    static boolean isTravelGate(ObjectEntry object) {
         if ((object.shapeIndex != 776 && object.shapeIndex != 777) || object.egg == null
                 || object.egg.type() != 5 || object.egg.criteria() != 4) {
             return false;

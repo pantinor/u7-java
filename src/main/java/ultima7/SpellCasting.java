@@ -202,7 +202,7 @@ final class SpellCasting {
             return reason;
         }
         if (SpellCatalog.worldTarget(spell)) {
-            if (target == null && (tile == null || spell != SpellCatalog.DESTROY_TRAP && spell != SpellCatalog.DEATH_VORTEX)) {
+            if (target == null && (tile == null || !SpellCatalog.tileTarget(spell))) {
                 return "Choose an object or creature.";
             }
             if (target != null) {
@@ -215,6 +215,10 @@ final class SpellCasting {
                 }
                 if (spell == SpellCatalog.RECALL && target.stoneDestination == 0) {
                     return "Mark this stone first.";
+                }
+                if (spell == SpellCatalog.DISPEL_FIELD && target.shapeIndex != 768 && target.shapeIndex != 895
+                        && target.shapeIndex != 900 && target.shapeIndex != 902) {
+                    return "Choose a magical field.";
                 }
                 if (spell == SpellCatalog.CLONE && (target.npc == null || world.isDead(target))) {
                     return "Choose a living creature.";

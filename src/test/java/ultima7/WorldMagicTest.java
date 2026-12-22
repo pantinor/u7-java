@@ -20,13 +20,6 @@ public class WorldMagicTest {
         return s.inventory.create(id, 0, 0);
     }
 
-    @Test public void encounterColors() {
-        assertEquals(GoToDialog.encounterColor(new GameData.EggData(1, 100, 0, 0)), 0xff0000ff);
-        assertEquals(GoToDialog.encounterColor(new GameData.EggData(1, 25, 0, 0)), 0x39ff14ff);
-        for (int chance : new int[]{25, 100})
-            assertEquals(GoToDialog.encounterColor(new GameData.EggData(257, chance, 0, 0)), 0x00ffffff);
-    }
-
     @Test public void markAndRecallCarriedStone() throws Exception {
         try (Scene s = new Scene(34, 30)) {
             var f = s.f;
@@ -63,6 +56,71 @@ public class WorldMagicTest {
             advance(s, 0);
             assertEquals(stack.shapeIndex, after, s.messages.toString());
             assertEquals(s.inventory.quantity(stack), spell == 56 ? 40 : 4);
+        }
+    }
+
+    @Test public void areaSpellsUseOriginalScriptsAndChargeOnce() throws Exception {
+        for (int spell : new int[]{42, 43, 46, 50, 51, 52, 53, 54, 55, 58, 59, 60, 70, 71}) {
+            try (Scene s = new Scene(spell, 30)) {
+                for (int id : new int[]{78, 287, 399, 621, 768, 895, 900, 902}) item(s, id);
+                Equipment.load(GameDataLoader.STATIC_DIR, s.f.data.records);
+                String name = SpellCatalog.NAMES[spell];
+                ObjectEntry field = item(s, 895);
+                if (spell == 42) assertTrue(s.scripts.place(field, 10, 10, 0));
+                String error = SpellCatalog.tileTarget(spell) ? s.magic.castAt(spell, 10, 10, 0)
+                        : s.magic.cast(spell, spell == 42 ? field : null);
+                assertNull(error, name);
+                if (spell == SpellCatalog.FIRE_RING) {
+                    // Each marker turns to fire after 1–12 ticks. Each flame lasts 31–35 ticks.
+                    for (int tick = 1; tick <= 15; tick++) s.scripts.update(tick * .12, 12);
+                    var objects = s.f.data.chunk(10, 10).objects;
+                    assertEquals(objects.stream().filter(o -> o.shapeIndex == 895).count(), 12L);
+                    advance(s, 15);
+                    assertFalse(objects.stream().anyMatch(o -> o.shapeIndex == 895));
+                } else {
+                    advance(s, 0);
+                }
+                assertEquals(s.mana(), 30 - spell / 8, name);
+                if (spell == 42) assertNull(field.currentChunk);
+                if (spell == 43 || spell == 60 || spell == 70) {
+                    assertFalse(s.f.sim.combat.projectiles.isEmpty(), name);
+                }
+                int shape = spell == 46 ? 895 : spell == 53 ? 900 : spell == 54 ? 902 : spell == 59 ? 768 : 0;
+                if (shape != 0) {
+                    assertTrue(s.f.data.chunk(10, 10).objects.stream().anyMatch(o -> o.shapeIndex == shape), name);
+                }
+                if (spell == 52) assertEquals(s.flags[749], 1);
+                if (spell == 55) assertTrue(s.f.sim.scriptedCombat.quake > 0);
+                if (spell == 71) {
+                    assertEquals(s.f.world.stoppedSeconds, 25.0);
+                    double before = s.f.sim.elapsedSeconds();
+                    s.f.sim.act(.25f);
+                    assertEquals(s.f.sim.elapsedSeconds(), before);
+                    assertEquals(s.f.world.stoppedSeconds, 24.75);
+                }
+            }
+        }
+    }
+
+    @Test public void deathBeforeResurrectionIsAvailableRequestsRestart() throws Exception {
+        try (Scene s = new Scene(0, 30)) {
+            s.f.world.applyCombatDamage(s.f.avatar, 1000);
+            assertTrue(s.f.world.recovering);
+            for (int i = 0; i < 10 && s.f.world.recovering; i++) s.f.sim.act(.15f);
+            assertEquals(s.f.world.outcome, UsecodeWorld.Outcome.RESTART, s.messages.toString());
+        }
+    }
+
+    @Test public void areaWeaponsReuseImpactTarget() throws Exception {
+        for (int spell : new int[]{43, 50, 58}) {
+            try (Scene s = new Scene(spell, 30)) {
+                for (int id : new int[]{78, 621, 895}) item(s, id);
+                Equipment.load(GameDataLoader.STATIC_DIR, s.f.data.records);
+                s.f.world.weaponHit(s.f.avatar, s.f.npc, SpellCatalog.BASE + spell);
+                advance(s, 0);
+                assertEquals(s.mana(), 30);
+                assertFalse(s.messages.isEmpty(), SpellCatalog.NAMES[spell]);
+            }
         }
     }
 

@@ -16,7 +16,7 @@ final class EggActivation {
 
     static final int ONCE = 0x100, HATCHED = 0x200;
     private static final int TELEPORT = 7, PATH_SHAPE = 275, PATH_FRAME = 6, LINK_RANGE = 256;
-    private static final int MONSTER = 1, MUSIC = 2, USECODE = 5, WEATHER = 8, NIGHT = 0x80, RESET = 0x8000;
+    private static final int MONSTER = 1, MUSIC = 2, VOICE = 4, USECODE = 5, WEATHER = 8, NIGHT = 0x80, RESET = 0x8000;
     private static final int MISSILE = 6, BUTTON = 10, PLACED = 6, EXTERNAL = 7;
     private static final int ORRERY = 0x6e1;
     private boolean firstAvatarUpdate = true;
@@ -104,8 +104,11 @@ final class EggActivation {
                 scripts.playMusic(data.data1);
                 loopingEgg = (data.data1 & 256) != 0 ? egg : null;
                 break;
+            case VOICE:
+                scripts.speech(data.data1 & 255);
+                break;
             case USECODE:
-                scripts.enqueue(egg, data.data2, Usecode.EGG_PROXIMITY);
+                if (!scripts.enqueue(egg, data.data2, Usecode.EGG_PROXIMITY)) return false;
                 break;
             default:
                 return false;
@@ -132,7 +135,7 @@ final class EggActivation {
                 for (ObjectEntry target : chunk.objects) {
                     EggData data = target.egg;
                     if (target == source || data == null || data.criteria() != criterion
-                            || target.shapeIndex == 776 || target.shapeIndex == 777 || data.probability == 0) {
+                            || Moongates.isTravelGate(target) || data.probability == 0) {
                         continue;
                     }
                     int distance = Math.max(Math.abs(x(target) - sx), Math.abs(y(target) - sy));
@@ -226,6 +229,13 @@ final class EggActivation {
         }
     }
 
+    static void retry(ObjectEntry egg) {
+        EggData d = egg.egg;
+        if (d != null && (d.typeWord & HATCHED) != 0) {
+            egg.egg = new EggData(d.typeWord & ~HATCHED, d.probability, d.data1, d.data2);
+        }
+    }
+
     private static void clearHatched(ObjectEntry egg) {
         EggData d = egg.egg;
         if ((d.typeWord & ONCE) == 0) {
@@ -299,7 +309,7 @@ final class EggActivation {
         return null;
     }
 
-    private static void markHatched(ObjectEntry egg) {
+    static void markHatched(ObjectEntry egg) {
         EggData data = egg.egg;
         egg.egg = new EggData(data.typeWord | HATCHED, data.probability, data.data1, data.data2);
     }
@@ -349,12 +359,12 @@ final class EggActivation {
                     ObjectEntry egg = chunk.objects.get(i);
                     EggData data = egg.egg;
                     if (data == null || data.probability <= 0
-                            || egg.shapeIndex == 776 || egg.shapeIndex == 777) {
+                            || Moongates.isTravelGate(egg)) {
                         continue; // Moongates owns these.
                     }
                     int type = data.type();
                     if (type != MONSTER && type != BUTTON && type != MISSILE && type != TELEPORT
-                            && type != USECODE && type != MUSIC && type != WEATHER) {
+                            && type != USECODE && type != MUSIC && type != VOICE && type != WEATHER) {
                         continue;
                     }
                     if (arriving && (type == TELEPORT || type == MUSIC)) {

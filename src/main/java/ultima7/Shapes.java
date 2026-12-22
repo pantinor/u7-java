@@ -9,6 +9,9 @@ public class Shapes {
     public static final int TRAP = 200;
     public static final int EGG = 275;
     public static final int BARGE = 961;
+    public static final int SOUL_CAGE = 747;
+    public static final int WELL_OF_SOULS = 748;
+    public static final int VIAL = 754;
 
     public static boolean isEditorMarker(int sid) {
         return sid == PATH || sid == BARGE || sid == EGG || sid == TRAP;
@@ -792,14 +795,14 @@ public class Shapes {
         SHAPE_NAMES.put(744, "TELESCOPE");
         SHAPE_NAMES.put(745, "HARP");
         SHAPE_NAMES.put(746, "THE_ORRERY_CRYSTAL");
-        SHAPE_NAMES.put(747, "SOUL_CAGE");
-        SHAPE_NAMES.put(748, "WELL_OF_SOULS");
+        SHAPE_NAMES.put(SOUL_CAGE, "SOUL_CAGE");
+        SHAPE_NAMES.put(WELL_OF_SOULS, "WELL_OF_SOULS");
         SHAPE_NAMES.put(749, "ALCHEMIST_APARATUS");
         SHAPE_NAMES.put(750, "CARPET");
         SHAPE_NAMES.put(751, "SURF");
         SHAPE_NAMES.put(752, "MUSIC_BOX");
         SHAPE_NAMES.put(753, "STONE_HARPIE");
-        SHAPE_NAMES.put(754, "VIAL");
+        SHAPE_NAMES.put(VIAL, "VIAL");
         SHAPE_NAMES.put(755, "ORRERY_PATHS");
         SHAPE_NAMES.put(756, "CALTROPS");
         SHAPE_NAMES.put(757, "CART");

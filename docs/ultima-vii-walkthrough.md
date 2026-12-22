@@ -16,7 +16,7 @@ Follow the main quest in chapters 1–11. Sections A–B cover optional jobs and
 
 **Early expenses**  Allow 207 gold for the two spells at the listed shops, the reading, the ferry and the hourglass. Budget extra for reagents. If money is tight, take the wheat delivery in section A or the sealed box in section B.
 
-**Java port**  This is the original game route. The [Java audit](usecode-audit.md) reproduced a failure in the final encounter and in both endings. Use F2 for separate saves and F3 to reload. The route has not been played end to end in the port.
+**Java port**  This is the original game route. The [Java audit](usecode-audit.md) covers the final encounter and both endings. Use F2 for separate saves and F3 to reload. The full route still needs a playthrough in the port.
 
 **Sources**  This route uses The Black Gate with Forge of Virtue. Coordinates come from INITGAME.DAT, U7IFIX, SCHEDULE.DAT, USECODE and Java’s Go To list. The chapter links point to Gamer Corner Guides and Mike’s RPG Center.
 
@@ -36,7 +36,7 @@ Leave by the north gate with Finnigan’s permission. Keep the note from Christo
 | **1.6** Report that Christopher was a blacksmith. Identify the key, chest contents, man with a hook and the Crown Jewel. Answer Finnigan’s map questions to get the password. | Finnigan | Town hall area<br>980, 2196 morning<br>983, 2207 afternoon |
 | **1.7** Tell the north guard “Blackbird.” Follow the road through Paws to Britain. Keep some coins for the fortune teller and ferry. | Doug | North gate<br>1015, 2101 |
 
-**Java**  Use the conversation even if you can operate the winch. The port can open the gate without recording the password.
+**Java**  Get the password from Finnigan before using a Trinsic winch. The guard conversation advances the story.
 
 **Route notes**  [Murder in Trinsic](https://guides.gamercorner.net/ultimavii/walkthrough/murder-in-trinsic)
 
@@ -126,7 +126,7 @@ Reaching the Sphere comes first. Destroying it must wait until you repair the et
 | **6.5** Cast Unlock Magic on the mage’s door. Ask who bought his hourglass. Follow the lead to the antiques dealer in Paws. | Nicodemus | West of Yew<br>375, 466 morning |
 | **6.6** Buy the hourglass for five gold. Ask Nicodemus to enchant it. When he cannot, ask the Time Lord how to fix the ether. | Beverlea, Nicodemus | Paws after noon<br>949, 1768<br>Yew, 375, 466 |
 
-**Java**  Save before testing the Orb. The Skara Brae gate (569, 1607) can still take you to Moonglow after the wisp conversation. Java also skips the red barrier’s script at (537, 1126). Walking past it does not prove that the hourglass works.
+**Java**  Save before testing the Orb. The Skara Brae gate (569, 1607) reads the current story flag. Walk through the red barrier at (537, 1126) to trigger its check.
 
 **Route notes**  [Nicodemus](https://guides.gamercorner.net/ultimavii/walkthrough/nicodemus)
 
@@ -162,7 +162,7 @@ Each generator admits the Avatar alone. Activate the enclosed prism inside, then
 | **8.6** Take red, blue, blue, red. At each landing use the next gate listed at right, in order. If lost, return to the southern platform first. | — | Red, 601, 1285<br>Blue, 612, 1263<br>Blue, 585, 1274<br>Red, 612, 1280 |
 | **8.7** Activate the prism and collect the Sphere prism outside. Use the hourglass to ask about the Cube and its defences. The Orb and town gates stop working. | Time Lord | Prism, 600, 1255<br>Pickup, 535, 1120 |
 
-**Java**  Dispel Field is unavailable. Try the edge of the fields in Deceit. The four Sphere portals are type 7 gates on shapes 776 and 777. The walking handlers skip these too, so the puzzle may stall even with the correct route.
+**Java**  Cast Dispel Field on a magical field in Deceit. Walk onto each Sphere portal from outside its footprint so the game can detect the crossing.
 
 **Route notes**  [Dungeon Deceit](https://guides.gamercorner.net/ultimavii/walkthrough/dungeon-deceit) · [The Sphere Generator](https://guides.gamercorner.net/ultimavii/walkthrough/the-sphere-generator)
 
@@ -216,7 +216,7 @@ Use the changing throne to reach the key, the Throne of Virtue and the final por
 | **11.7** Defeat the remaining guards. Put the Sphere on the north pedestal, the Cube on the southwest one and the Tetrahedron on the southeast one. | Elizabeth, Abraham, Forskis | N, 2600, 2588<br>SW, 2593, 2600<br>SE, 2607, 2600 |
 | **11.8** When the beams fall, use Rudyom’s wand on the Black Gate to save Britannia. Walking through the gate sends you home and leaves Britannia to the Guardian. | Guardian | Black Gate<br>2601, 2594<br>Z 1 |
 
-**Java blocker**  The one-shot encounter fails during speech (8F). Both ending paths also fail at the endgame action (75). Keep the pre-portal save for retesting.
+**Java**  Keep a pre-portal save. Advance the Guardian's text to continue the encounter. Both endings return to the menu with a message.
 
 ## Optional side quests
 
@@ -270,7 +270,7 @@ The Isle of Fire is optional. Sail the Golden Ankh south from Vesper and approac
 | **C.6** Apply blood to each stone and read the scroll. When Bollux sacrifices himself, place his heart inside Adjhar and read it again. Show Adjhar the book. | Bollux, Adjhar | Ritual stones<br>2485, 1738 |
 | **C.7** Use the pick again to carve a new heart and refill the bucket. Put the heart into Bollux, cover all five stones again and read the scroll. Ask Adjhar for the Talisman of Love. | Adjhar | Tree, 2425, 1561<br>Golems, 2485, 1738 |
 
-**Java**  Save on the mainland. The audit found six Isle of Fire gates whose scripts do not start when you walk onto them. These tests describe the original game.
+**Java**  Save on the mainland. Walk onto each Isle of Fire gate to run its script. The complete sequence still needs a playthrough in the port.
 
 **Route notes**  [Castle of Fire](https://guides.gamercorner.net/ultimavii/walkthrough/the-castle-of-fire) · [Test of Truth](https://guides.gamercorner.net/ultimavii/walkthrough/test-of-truth) · [Test of Love](https://guides.gamercorner.net/ultimavii/walkthrough/test-of-love)
 

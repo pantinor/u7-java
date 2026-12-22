@@ -244,6 +244,9 @@ final class ConversationPanel extends Table implements Disposable {
             refresh();
             return;
         }
+        if (session != null && session.waiting() != Usecode.Wait.DONE) {
+            session.interrupted();
+        }
         endSession();
         refresh();
     }

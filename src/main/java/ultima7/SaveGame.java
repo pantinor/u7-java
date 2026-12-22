@@ -51,7 +51,8 @@ final class SaveGame {
     static final class World {
 
         int nextId, count, initialMinutes, lastCreated, sailor;
-        double seconds;
+        double seconds, stoppedSeconds, scriptOffset;
+        int speechTrack = -1, cameraActor;
         int lightUntil, weather, weatherUntil, weatherX = -1, weatherY = -1;
         ArrayList<int[]> barges = new ArrayList<>();
         ArrayList<Activity> activities = new ArrayList<>();
@@ -110,6 +111,7 @@ final class SaveGame {
     }
 
     static final class Task {
+        String origin;
 
         int target, ip;
         double due;

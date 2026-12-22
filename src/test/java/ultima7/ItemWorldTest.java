@@ -75,6 +75,86 @@ public class ItemWorldTest {
         }
     }
 
+    @Test public void droppingTheSoulCageOnTheWellUsesItsTargetScript() throws Exception {
+        try (Scene s = new Scene()) {
+            var data = s.f.data;
+            var frames = data.records.get(100).frames;
+            data.shape(747, true, false, 2, 6, 2).frames = frames;
+            data.shape(748, true, false, 5, 5, 2).frames = frames;
+            var cage = data.object(747, 12, 8, 0);
+            var well = data.object(748, 7, 7, 0);
+            var distant = data.object(748, 25, 24, 0);
+            cage.frameIndex = 1;
+            assertEquals(data.collision.findItemDropLift(cage, 7, 7, 0), -1);
+            assertNull(s.scripts.useOnDrop(cage, null));
+            assertNull(s.scripts.useOnDrop(cage, s.f.npc));
+            assertTrue(s.scripts.useOnDrop(cage, distant).contains("closer"));
+            assertEquals(cage.frameIndex, 1);
+            assertTrue(s.scripts.useOnDrop(cage, well).contains("glows"));
+            assertEquals(cage.frameIndex, 0);
+            assertSame(cage.currentChunk, data.chunk(12, 8));
+            assertEquals(ActorMotion.x(cage), 12);
+            assertTrue(s.scripts.useOnDrop(cage, well).contains("already"));
+
+            var inv = s.f.world.inventoryFor(s.f.avatar);
+            var carried = inv.create(747, 0, 1);
+            assertTrue(inv.transfer(carried, s.f.avatar));
+            carried.inventorySlot = Equipment.Slot.HAND.id;
+            assertEquals(ItemInteraction.action(inv, carried, false, false), ItemInteraction.Action.SCRIPT);
+            s.scripts.useOnDrop(carried, well);
+            assertEquals(carried.frameIndex, 0);
+            assertSame(carried.owner, s.f.avatar);
+            assertTrue(inv.readied(carried));
+        }
+    }
+
+    @Test public void horanceNeedsTheChargedCageBeforeTheMixture() throws Exception {
+        try (Fixture f = new Fixture(15, 8, NpcSimulation.WAIT, NpcSimulationTest.timetable())) {
+            var frames = f.data.records.get(100).frames;
+            for (int shape : new int[]{519, 747, 754, 1011}) {
+                f.data.shape(shape, true, false, 1, 1, 1).frames = frames;
+            }
+            var horance = f.person(141, 11, 9, NpcSimulation.WAIT);
+            horance.shapeIndex = 519;
+            f.data.object(1011, 11, 8, 0).frameIndex = 1;
+            var world = new UsecodeWorld(f.data.regions, f.data.records);
+            var sim = new NpcSimulation(f.data.collision, NpcSchedules.read(NpcSimulationTest.timetable()), world);
+            var flags = new byte[2048];
+            flags[0x3b] = 1;
+            var prompts = new ArrayList<Usecode.Session>();
+            var scripts = new UsecodeScheduler(new Usecode(Path.of(TestGameData.directory(), "USECODE")),
+                    flags, world, f.data.collision, (actor, session) -> prompts.add(session), line -> fail(line));
+            var bag = world.inventoryFor(f.avatar);
+            var cage = bag.create(747, 0, 0);
+            var mixture = bag.create(754, 0, 5);
+            assertTrue(bag.transfer(cage, f.avatar));
+            assertTrue(bag.transfer(mixture, f.avatar));
+            mixture.tx = 100; // Inventory coordinates must not center the search for the cage.
+            scripts.useOnDrop(cage, horance);
+            scripts.useOnDrop(mixture, horance);
+            assertSame(cage.owner, f.avatar);
+            assertSame(mixture.owner, f.avatar);
+            sim.setSchedule(horance, NpcSimulation.SLEEP);
+            for (int i = 0; i < 20; i++) sim.act(.1f);
+            assertTrue(world.asleep(horance));
+            scripts.useOnDrop(cage, horance);
+            assertEquals(flags[431], 1);
+            assertNull(cage.owner);
+            assertNotNull(cage.currentChunk);
+            scripts.useOnDrop(mixture, horance);
+            assertNull(mixture.owner);
+            for (int i = 0; i < 60; i++) sim.act(.11f);
+            assertNull(cage.currentChunk);
+            assertEquals(flags[426], 1);
+            assertFalse(world.asleep(horance));
+            var dialogue = prompts.get(0);
+            OriginalConversationTest.settle(dialogue);
+            dialogue.choose("Yes");
+            OriginalConversationTest.settle(dialogue);
+            assertEquals(flags[428], 1);
+        }
+    }
+
     @Test public void scriptedSeating() throws Exception {
         for (int shape : new int[]{292, 873}) try (Scene s = new Scene()) {
             var f = s.f;

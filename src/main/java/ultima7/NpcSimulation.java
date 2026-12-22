@@ -707,7 +707,14 @@ final class NpcSimulation extends Action {
     @Override
     public boolean act(float delta) {
         lastEvents = lastPathNodes = 0;
-        if (paused.getAsBoolean() || !Float.isFinite(delta) || delta < 0 || avatar != null && usecode.isDead(avatar)) {
+        if (paused.getAsBoolean() || !Float.isFinite(delta) || delta < 0) return false;
+        if (usecode.recovering) {
+            // Only run the death script and its delayed callbacks while the Avatar is down.
+            seconds += Math.min(delta, .25f);
+            usecode.updateScripts(seconds, gameMinutes() / 60 % 24);
+            return false;
+        }
+        if (avatar != null && usecode.isDead(avatar)) {
             return false;
         }
         if (controls != null) {
@@ -721,6 +728,13 @@ final class NpcSimulation extends Action {
         // Long stalls do not build an unbounded simulation catch-up backlog.
         int oldHour = gameMinutes() / 60;
         double elapsed = Math.min(delta, .25f);
+        if (usecode.stoppedSeconds > 0) {
+            // Keep party input and spell callbacks live without advancing NPC deadlines or the clock.
+            usecode.stoppedSeconds = Math.max(0, usecode.stoppedSeconds - elapsed);
+            usecode.scriptOffset += elapsed;
+            usecode.updateScripts(seconds, oldHour % 24);
+            return false;
+        }
         seconds += elapsed;
         usecode.effects.update(elapsed);
         scriptedCombat.updateFields(elapsed, avatar);
@@ -1092,7 +1106,7 @@ final class NpcSimulation extends Action {
                 patrol(s);
                 return;
             case DANCE:
-                s.motion.danceFrame(PlayerMovement.standingFrame(Direction.values()[s.phase++ % 8]));
+                s.motion.schedulePose(PlayerMovement.standingFrame(Direction.values()[s.phase++ % 8]), 15);
                 enqueue(s, .5);
                 return;
             case 17: // Graze, occasionally surfacing for fish.
@@ -1118,18 +1132,13 @@ final class NpcSimulation extends Action {
                 }
                 roam(s, 4);
                 return;
-            case 5:
-            case 6:
-            case 8:
-            case 13:
-            case 18:
-            case 19:
-            case 21:
-            case 28:
-                work(s);
-                return;
-            default: // loiter, wander, shop, thief, waiter, children, duel
-                roam(s, s.type == 12 ? 12 : s.type == 25 ? 8 : 4);
+            default:
+                int pose = workPose(s.type, s.phase + 1);
+                if (pose >= 0) {
+                    work(s, pose);
+                } else { // loiter, wander, shop, thief, waiter, children, duel
+                    roam(s, s.type == 12 ? 12 : s.type == 25 ? 8 : 4);
+                }
         }
     }
 
@@ -1358,6 +1367,17 @@ final class NpcSimulation extends Action {
                     return;
                 }
                 releaseFurniture(s);
+                // A blocked route must not consume an entire timetable period. Use a
+                // free tile near the destination once the traveller is out of sight.
+                if (s.travel && s.daily != null && s.type == s.daily.type && !usecode.isParty(s.actor)
+                        && s.opponent == null && s.order == null
+                        && offscreen(ActorMotion.x(s.actor), ActorMotion.y(s.actor), s.actor.tz)) {
+                    relocate(s);
+                    if (!s.travel) {
+                        enqueue(s, 0);
+                        return;
+                    }
+                }
                 enqueue(s, partyFollowing(s) ? .5 : 5);
                 return;
             }
@@ -1557,7 +1577,22 @@ final class NpcSimulation extends Action {
                 s.ay + s.random.nextInt(2 * radius + 1) - radius, s.az, 0);
     }
 
-    private void work(State s) {
+    private static int workPose(int type, int phase) {
+        switch (type) {
+            case 5: return 3;
+            case 6: return 12;
+            case 28: return 14;
+            case 8:
+            case 13:
+            case 18:
+            case 19:
+            case 21:
+                return phase % 2 == 0 ? 4 : 6;
+            default: return -1;
+        }
+    }
+
+    private void work(State s, int pose) {
         // Approach original work furniture before performing the occupation's poses.
         // Manufacturing resources/products and combat belong to their own game systems.
         if (s.station == null || s.station.currentChunk == null) {
@@ -1592,10 +1627,7 @@ final class NpcSimulation extends Action {
             return;
         }
         s.phase++;
-        int pose = s.type == 5 ? 3 : s.type == 6 ? 12 : s.type == 28 ? 14 : s.phase % 2 == 0 ? 4 : 6;
-        if (!s.motion.frame((s.actor.frameIndex & 48) + pose)) {
-            s.motion.stand();
-        }
+        s.motion.schedulePose(s.actor.frameIndex & 48, pose);
         enqueue(s, .6 + s.random.nextDouble());
     }
 
@@ -1865,8 +1897,10 @@ final class NpcSimulation extends Action {
             seen.set(a.actor);
             s.daily = schedules.at(s.actor.npc.id, previousPeriod % 8);
             s.type = a.type;
-            if (s.type == DANCE && (s.actor.frameIndex & 15) == 15) {
-                s.motion.danceFrame(s.actor.frameIndex & 48);
+            // Repair saved placeholder poses before the first render, leaving other frames alone.
+            int pose = s.type == DANCE ? 15 : workPose(s.type, a.phase);
+            if ((s.actor.frameIndex & 15) == pose) {
+                s.motion.schedulePose(s.actor.frameIndex & 48, pose);
             }
             s.ax = a.x;
             s.ay = a.y;

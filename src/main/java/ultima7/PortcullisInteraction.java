@@ -15,10 +15,12 @@ public final class PortcullisInteraction {
     static final int RAISED_LIFT = 4;
     private static final float LIFT_INTERVAL = 0.1f;
     private final WorldCollision world;
+    private final byte[] flags;
     private final Map<ObjectEntry, Motion> motions = new IdentityHashMap<>();
 
     public enum Result {
         RAISING("Portcullis raising"), LOWERING("Portcullis lowering"),
+        LOCKED("Speak with Finnigan about the password."),
         TOO_FAR("Move closer to the winch"), NO_GATE("No linked portcullis nearby"),
         BLOCKED("Portcullis doorway is blocked"), NOT_A_WINCH("That is not a gate winch");
 
@@ -45,7 +47,12 @@ public final class PortcullisInteraction {
     }
 
     public PortcullisInteraction(WorldCollision world) {
+        this(world, null);
+    }
+
+    PortcullisInteraction(WorldCollision world, byte[] flags) {
         this.world = world;
+        this.flags = flags;
     }
 
     public static boolean isWinch(int shape) {
@@ -65,6 +72,11 @@ public final class PortcullisInteraction {
         ObjectEntry gate = linkedGate(winch);
         if (gate == null) {
             return Result.NO_GATE;
+        }
+        // BG 083E checks the password at Trinsic's three gate controls.
+        if (flags != null && flags[0x3d] == 0 && (wx == 1096 && wy == 2213
+                || wx == 1013 && (wy == 2104 || wy == 2328))) {
+            return Result.LOCKED;
         }
         Motion motion = motions.get(gate);
         if (motion == null) motion = new Motion(gate);

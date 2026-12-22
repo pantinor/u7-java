@@ -49,9 +49,9 @@ final class ActorMotion {
         return true;
     }
 
-    void danceFrame(int facing) {
-        // Some actors, including Kissme, have transparent placeholders for pose 15.
-        if (!frame(facing + 15) || !actor.frame.hasVisiblePixels()) {
+    void schedulePose(int facing, int pose) {
+        // Original shapes can have transparent placeholders, e.g. Rudyom at his cauldron.
+        if (!frame(facing + pose) || !actor.frame.hasVisiblePixels()) {
             frame(facing);
         }
     }

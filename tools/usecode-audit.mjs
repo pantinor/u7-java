@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 
-const [, , data, exult, option] = process.argv;
-assert(data && exult && (!option || option === '--functions'),
-    'Usage: node tools/usecode-audit.mjs <STATIC> <exult checkout> [--functions]');
+const [, , data, exult, option, trace] = process.argv;
+assert(data && exult && (!option || option === '--functions' || option === '--trace' && trace),
+    'Usage: node tools/usecode-audit.mjs <STATIC> <exult checkout> [--functions | --trace <log>]');
 const read = (...path) => readFileSync(join(...path), 'utf8');
 const java = name => read('src/main/java/ultima7', name + '.java');
 const source = java('Usecode');
@@ -48,6 +48,7 @@ for (const [width, list] of [
 // Only count inline, straight-line literals. Locals can expand into multiple
 // array elements, so don't assume their size or scan arbitrary PUSHB operands.
 const commandCounts = new Map(), callbacks = new Set();
+const dynamic = new Map();
 let literalSites = 0, callbackSites = 0;
 function checkScript(block) {
     let index = block.length - 1;
@@ -148,7 +149,12 @@ for (let p = 0; p < buf.length;) {
         if ([0x38, 0x39].includes(ins.op) && [1, 2].includes(ins.value)) {
             const before = literalSites;
             checkScript(block);
-            if (literalSites === before) f.unscanned++;
+            if (literalSites === before) {
+                f.unscanned++;
+                dynamic.set(hex(id, 4) + '+' + hex(ins.pc, 4), {
+                    calls: 0, scheduled: 0, commands: new Set(), errors: 0, probes: new Set()
+                });
+            }
         }
         block.push(ins);
     }
@@ -176,7 +182,33 @@ const missing = byOwner('MISSING');
 const direct = new Set(missing.flatMap(i => [...intrinsics.get(i).callers]));
 const viaCalls = new Map(missing.map(i => [i, closure(intrinsics.get(i).callers)]));
 const out = console.log;
-if (option === '--functions') {
+if (option === '--trace') {
+    let probe = '';
+    for (const line of read(trace).split(/\r?\n/)) {
+        const marker = line.match(/UC scenario=([\w-]*)/);
+        if (marker) {
+            probe = marker[1];
+            continue;
+        }
+        const hit = line.match(/UC ([0-9A-F]{4}\+[0-9A-F]{4}) .*?(intrinsic|command)=([0-9A-F]+) outcome=(\S+)/);
+        if (!hit || !dynamic.has(hit[1])) continue;
+        const site = dynamic.get(hit[1]);
+        if (hit[2] === 'intrinsic') {
+            site.calls++;
+            if (probe) site.probes.add(probe);
+            if (hit[4] === '1') site.scheduled++;
+        } else site.commands.add(hit[3]);
+        if (hit[4].toLowerCase() === 'error') site.errors++;
+    }
+    out('function+offset,calls,scheduled,commands,errors,probes');
+    for (const [site, s] of dynamic)
+        out([site, s.calls, s.scheduled, [...s.commands].sort().join(' '), s.errors,
+            [...s.probes].sort().join(' ')].join(','));
+    const rows = [...dynamic.values()];
+    console.error('%d of %d dynamic scheduling sites reached, %d ran commands, %d rejected all calls, %d had errors',
+        rows.filter(s => s.calls).length, rows.length, rows.filter(s => s.commands.size).length,
+        rows.filter(s => s.calls && !s.scheduled).length, rows.filter(s => s.errors).length);
+} else if (option === '--functions') {
     const list = (values, width = 2) => sorted(values).map(i => '0x' + hex(i, width)).join(' ');
     out('function,record_offset_bytes,text_bytes,code_bytes,callees,intrinsics,missing_direct,missing_including_callees,flags_read,flags_written,unscanned_schedules');
     for (const id of sorted(functions)) {
@@ -199,14 +231,16 @@ function printInventory() {
     out('- %d intrinsic IDs, %d call sites', intrinsics.size, sites);
     for (const type of ['Session','World','MISSING']) out('- %s — %d IDs and %d sites', type, byOwner(type).length, total(type));
     out('- %d functions directly reference a missing ID, %d including transitive CALL/CALLE callers', direct.size, closure(direct).size);
-    out('\n## Missing ordinary dispatch\n');
-    out('Offsets are hexadecimal from the first instruction, before execution. Each entry is function+offset.\n');
-    out('| ID | Name | Functions including callers | Direct sites |\n|---|---|---:|---|');
-    for (const id of missing) {
-        const use = intrinsics.get(id);
-        out('| %s | %s | %d | %s |', hex(id), names.get(id), viaCalls.get(id).size, use.sites.join(', '));
+    if (missing.length) {
+        out('\n## Missing ordinary dispatch\n');
+        out('Offsets are hexadecimal from the first instruction, before execution. Each entry is function+offset.\n');
+        out('| ID | Name | Functions including callers | Direct sites |\n|---|---|---:|---|');
+        for (const id of missing) {
+            const use = intrinsics.get(id);
+            out('| %s | %s | %d | %s |', hex(id), names.get(id), viaCalls.get(id).size, use.sites.join(', '));
+        }
+        out('\nCaller counts include conditional paths, exclude scheduled callbacks and can overlap.\n');
     }
-    out('\nCaller counts include conditional paths, exclude scheduled callbacks and can overlap.\n');
     out('\n## Intrinsics\n');
     out('IDs and function numbers are hex. Counts and argument counts are decimal. A switch case only establishes dispatch. The last column shows all direct callers for small sets and the first five otherwise.\n');
     out('| ID | Exult BG name | Java case | Sites | Functions | Args | Caller IDs |\n|---|---|---|---:|---:|---|---|');

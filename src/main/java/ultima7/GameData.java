@@ -689,6 +689,7 @@ public final class GameData implements Disposable {
         boolean defeated, corpse, temporary;
         ObjectEntry body;
         public int inventorySlot = -1;
+        java.util.function.BiConsumer<ObjectEntry, Boolean> equipmentChanged;
         public final List<ObjectEntry> contents = new ArrayList<>();
         public Frame frame;
         public Chunk currentChunk;

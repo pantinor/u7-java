@@ -123,6 +123,8 @@ final class Usecode {
         private int menuReturn; // 0=CONVERSE, 1=string intrinsic, 2=index intrinsic
         private boolean menuPush;
         private int minimum, maximum, step, initial;
+        private final Object initialCaller;
+        private final int initialEvent;
         private Object speaker;
         private int faceFrame;
         private boolean bookMode, scrollMode, bookDisplayed, mapRequested;
@@ -132,6 +134,8 @@ final class Usecode {
         Session(int function, Object caller, int event, byte[] flags, World world) {
             this.world = world;
             this.flags = flags;
+            initialCaller = caller;
+            initialEvent = event;
             speaker = caller;
             try {
                 call(function, caller, event);
@@ -277,7 +281,14 @@ final class Usecode {
             }
         }
 
+        void interrupted() {
+            if (initialEvent == EGG_PROXIMITY && initialCaller instanceof GameData.ObjectEntry) {
+                EggActivation.retry((GameData.ObjectEntry) initialCaller);
+            }
+        }
+
         private void fail(RuntimeException ex) {
+            interrupted();
             Frame f = frames.peek();
             error = (ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage())
                     + (f == null ? "" : String.format(" (Usecode %04X:%04X)", f.fun.id, f.ip));
@@ -556,6 +567,10 @@ final class Usecode {
                                 && count == 4 && integer(args[0]) == -357 && integer(args[1]) == Spellbook.SHAPE
                                 && world instanceof UsecodeWorld) {
                             var books = ((UsecodeWorld) world).merchantBooks();
+                            if (UsecodeTrace.ENABLED) {
+                                UsecodeTrace.intrinsic(UsecodeTrace.location(f.fun.id, f.ip - 4, f.event, f.caller),
+                                        id, books.size() > 1 ? Wait.SPELLBOOK : books.size());
+                            }
                             if (books.size() > 1) {
                                 purchaseSpell = integer(f.locals[1]);
                                 purchaseBooks = List.copyOf(books);
@@ -565,7 +580,22 @@ final class Usecode {
                             }
                             break;
                         }
-                        Object result = intrinsic(id, args, op == 0x38);
+                        Object result;
+                        if (UsecodeTrace.ENABLED) {
+                            String previous = UsecodeTrace.site();
+                            UsecodeTrace.set(UsecodeTrace.location(f.fun.id, f.ip - 4, f.event, f.caller));
+                            try {
+                                result = intrinsic(id, args, op == 0x38);
+                                UsecodeTrace.intrinsic(UsecodeTrace.site(), id, wait == Wait.DONE ? result : wait);
+                            } catch (RuntimeException ex) {
+                                UsecodeTrace.intrinsic(UsecodeTrace.site(), id, Wait.ERROR);
+                                throw ex;
+                            } finally {
+                                UsecodeTrace.set(previous);
+                            }
+                        } else {
+                            result = intrinsic(id, args, op == 0x38);
+                        }
                         if (result == Wait.TARGET) {
                             // The frame already points past the intrinsic. Resume with its return value.
                             menuPush = op == 0x38;
@@ -645,6 +675,10 @@ final class Usecode {
 
         private Object intrinsic(int id, Object[] args, boolean returns) {
             switch (id) {
+                case 0x91:
+                    speaker = initialCaller;
+                    faceFrame = 0;
+                    return 0;
                 case 0x03:
                     speaker = args[0];
                     faceFrame = integer(args[1]);

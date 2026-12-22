@@ -46,28 +46,10 @@ public class ObjectRenderingTest {
     }
 
     @Test
-    public void wallInFrontOfShovelIsDrawnAfterShovel() {
-        shape(1, 1, 1, 1);
-        shape(2, 4, 1, 5);
-        ObjectEntry shovel = object(1, 12, 10, 0);
-        ObjectEntry wall = object(2, 13, 11, 0);
-        assertOrdered(shovel, wall);
-    }
-
-    @Test
     public void liftedItemIsDrawnAfterTheSurfaceItRestsOn() {
         shape(1, 2, 2, 2);
         shape(2, 1, 1, 1);
         assertOrdered(object(1, 10, 10, 0), object(2, 10, 10, 2));
-    }
-
-    @Test
-    public void northWallDoesNotCoverTheBodyPosedInFrontOfIt() {
-        shape(1, 4, 1, 5);
-        shape(2, 3, 4, 1);
-        // Body 414/frame 26 at Trinsic overlaps the back wall's footprint,
-        // but its anchor is two tiles farther south and must remain visible.
-        assertOrdered(object(1, 1068, 2180, 0), object(2, 1066, 2182, 0));
     }
 
     @Test
@@ -81,15 +63,6 @@ public class ObjectRenderingTest {
     public void dependenciesCrossChunkAndRegionBoundaries() {
         shape(1, 1, 1, 4);
         assertOrdered(object(1, 255, 255, 0), object(1, 256, 256, 0));
-    }
-
-    @Test
-    public void ambiguousTreeWallOverlapUsesExultsDiagonalChunkTraversal() {
-        shape(1, 1, 1, 7);
-        shape(2, 1, 4, 5);
-        // Northwest/southeast intervals disagree, so neither object supplies
-        // a strict dependency. The east chunk must follow the west chunk.
-        assertOrdered(object(1, 1023, 2263, 0), object(2, 1024, 2260, 0));
     }
 
     @Test

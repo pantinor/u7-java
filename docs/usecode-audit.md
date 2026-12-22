@@ -1,14 +1,44 @@
 # Black Gate usecode audit
 
-**The port decodes the entire installed usecode program. Both endings currently fail.** Direct Java probes reproduced failures in the encounter's blocking speech and both calls to the endgame action. Other scripts miss the events that would start them, including the regeneration ring and nine gate triggers.
+**All 147 intrinsic IDs in the installed program now have Java dispatch.** The final encounter resumes after the Guardian's text and both ending actions work in a restored world. Full playthrough verification remains open.
 
 Usecode is the game's compiled scripting language. A **function** contains a script. An **event** tells it why it was called. The port's usecode virtual machine (VM) executes each instruction, or **opcode**. When the script needs the engine to move the party or play speech, it calls a numbered service called an **intrinsic**. An **egg** is a world trigger that can start a script when its conditions are met.
 
-This audit covers Java revision `6f49b42` and `D:/ultima/ULTIMA7/STATIC`. The `IDENTITY` member of `INITGAME.DAT` is `FORGE`, which [Exult identifies as The Black Gate with Forge of Virtue][identity]. The reference is the clean local checkout of [exult/exult at 2326d68][exult]. I compared source behavior and ran Java probes. I did not play through the story or execute Exult side by side.
+The original audit covers Java revision `6f49b42` and `D:/ultima/ULTIMA7/STATIC`. The `IDENTITY` member of `INITGAME.DAT` is `FORGE`, which [Exult identifies as The Black Gate with Forge of Virtue][identity]. The reference is the clean local checkout of [exult/exult at 2326d68][exult]. The comparisons use Exult source and Java probes. They do not include a full playthrough or a side-by-side Exult run.
 
 See the [complete inventory](usecode-inventory.md) for the hash, all opcodes, intrinsic counts, missing call sites and recovered scheduled commands. Function IDs, action IDs and code offsets below are hexadecimal. Shape numbers, event numbers and map coordinates are decimal.
 
-## What is implemented
+## Implementation follow-up
+
+The [regenerated inventory](usecode-inventory.md) counts 15 session IDs and 132 world IDs. The following changes apply to the original findings below. No installed data files were modified.
+
+| Priority | Java behavior and verification | Remaining limits |
+|---|---|---|
+| 1. Endgame | Speech calls retain the track. Original functions `0940` and `0941` call `0614` for text. Voice eggs and scheduled speech use the same track selection. [Restored-world checks](../src/test/java/ultima7/GameDataTest.java) interrupt and retry `0608`, advance its dialogue, enter `06DC` and use the wand with a controlled gate target. | Interrupted eggs rearm on the next crossing. Earlier world mutations are retained. Both endings show a message on the menu. Digitized speech, ending movies and credits remain outside this implementation. |
+| 2. Progression | The Java probe checks isolated crossings of all 19 installed type-5 gate records. Nine now enter egg dispatch and ten stay with Moongates. Flag `0134` is live. The three Trinsic winches require `003D`. Death runs `060E` event 4, treats `83` like Exult, then runs event 2 to restart or recover at (836, 1733). | Crossing checks establish routing. Individual puzzle solutions and the direct travel effects in `0824` still need gameplay checks. |
+| 3. Equipment and trade | Ring 298 schedules and cancels regeneration on ready, replacement, removal and transfer. `2C` allocates in party order, with no partial delivery on insufficient capacity. The real `08F8` routine charges once. Eating owned ground food invokes `08FA`, guard dialogue `0625` and, on surrender, the delayed jail move to (420, 295). | Guard calls reuse local guards or spawn shape 946 and start the dialogue directly. Exult's approach, witness and reinforcement behavior is more detailed. Invisibility and protection remain slot-derived. |
+| 4. Views and magic | The orrery uses `94` and `4F` to show a temporary remote view. `92` follows a target until reset. [Spell checks](../src/test/java/ultima7/WorldMagicTest.java) cast all 14 previously blocked spells and exercise three weapon callbacks. Time Stop holds actor simulation and game time for 25 seconds while player input and scheduled usecode remain active. | All 72 entries are enabled. Field placement, prompts, mana and representative effects are checked. Damage balance, camera egg activation and all timing variations still need playtesting. |
+| 5. Tracing | The [cumulative trace](usecode-trace.csv) combines the original 469-test baseline with 22 [opt-in scenarios](../src/test/java/ultima7/UsecodeScheduleAudit.java). All 156 sites were reached. Commands ran at 154 sites with zero traced errors. | Two calls supplied invalid targets. One helper needed a synthetic caller. Isolated script execution does not establish normal gameplay reachability. |
+
+### Follow-up on the 105 unvisited sites
+
+The baseline reached 51 sites and observed commands at 48. The probes reached all 105 remaining sites. Of those, 102 ran commands through game functions with controlled inputs, two rejected their target and one ran with a synthetic caller. The probes also let both field expiry timers finish and exercised an awake companion during recovery, covering the three previously queued sites.
+
+| Priority | Evidence |
+|---|---|
+| Penumbra | At `062D+0073` the Avatar walked to ground wool, picked it up, targeted a spinning wheel and produced thread (654). The optional loom scenario consumes thread, so save a spindle for the door. |
+| Quest spells and tools | Unlock Magic changed door frame 11 to 8 after its delay. Dispel Field removed a field. Under a magic storm, `0667+00D4` and `066A+00AD` left both targets intact and produced the failure effect. Telekinesis activated controls 787 and 788. The wand branch at `0303+0074` destroyed loose blackrock without triggering an ending. |
+| Recovery and optional activities | Recovery exercised awake and sleeping companions at `060E+039B` and `060E+0427`. Other probes covered dungeon triggers, tools, buckets, games, Carrocio, the Black Sword, golems and Isle of Fire travel. At `06A3` the frame-7 trigger and frame-0 monster egg share a tile. Command `48` hatched the expected creatures. |
+| Invalid targets | `063E+0117` passes 86 during the punishment scene with the Avatar as caller. `067A+012A` uses an unset object local when Delayed Blast fails during a magic storm. Both yield no target under [Exult's object lookup](https://github.com/exult/exult/blob/2326d68dceb10839f2c63f01493736df2953e840/usecode/ucinternal.cc#L503-L534). [Exult skips null targets](https://github.com/exult/exult/blob/2326d68dceb10839f2c63f01493736df2953e840/usecode/ucinternal.cc#L1503-L1506). Java records zero schedules for these calls. |
+| Isolated helper | No direct caller or original map trigger was found for `0930+0009`. A temporary in-memory caller supplied an object and a frame command. The original helper queued it and the frame changed on the next update. |
+
+The scenarios use the installed scripts, shape data and fresh flag copies on controlled terrain. Some invoke an event directly. The CSV's `probes` column names the scenarios that reached each site. Blank entries came from the baseline alone. A command count shows dispatch, not completion of every callback. A subsequent combined run passed 491 tests and reached 155 sites, missing `0825+00C2` from the baseline. Keep the original trace when comparing runs with variable paths.
+
+For the branch-sensitive comparison, `061C+0058` exercises repeat and finish. Java matches [Exult's counter reset and infinite count of 255](https://github.com/exult/exult/blob/2326d68dceb10839f2c63f01493736df2953e840/usecode/ucsched.cc#L371-L432). Java still treats finish as a marker and lacks the full [purge behavior][purge]. The observed `0642+00A1` path uses explicit-event command `80`. Command `55` now consumes the optional zero following a low function number, as in [Exult's callback dispatch](https://github.com/exult/exult/blob/2326d68dceb10839f2c63f01493736df2953e840/usecode/ucsched.cc#L570-L620). The special faded-screen retry remains open.
+
+## Original findings at revision `6f49b42`
+
+The counts, failures and recommendations from here through **Recommended order** describe the baseline before the five changes above.
 
 | Layer | Finding for this installation |
 |---|---|
@@ -121,12 +151,18 @@ mvn test
 node tools/usecode-audit.mjs D:/ultima/ULTIMA7/STATIC D:/work/exult
 node tools/usecode-audit.mjs D:/ultima/ULTIMA7/STATIC D:/work/exult --functions > target/usecode-functions.csv
 javac --release 13 -proc:none -cp target/classes -d target/audit-classes tools/UsecodeDataAudit.java
-java -cp "target/classes;target/audit-classes" ultima7.UsecodeDataAudit D:/ultima/ULTIMA7/STATIC
+java -cp "target/classes;target/audit-classes;$HOME/.m2/repository/com/badlogicgames/gdx/gdx/1.14.0/gdx-1.14.0.jar" ultima7.UsecodeDataAudit D:/ultima/ULTIMA7/STATIC
+mvn "-Dultima7.traceUsecode=true" test *> target/usecode.log
+mvn "-Dtest=UsecodeScheduleAudit" "-Dultima7.traceUsecode=true" test *> target/probes.log
+Get-Content target/usecode.log,target/probes.log | Set-Content target/cumulative.log
+node tools/usecode-audit.mjs D:/ultima/ULTIMA7/STATIC D:/work/exult --trace target/cumulative.log > target/usecode-trace.csv
 ```
 
 - [The scanner](../tools/usecode-audit.mjs) reads the raw file before the training patch and identifies dispatch via Java switch labels and ranges. Review its patterns if dispatch is refactored. The CSV has one row per function, including callees, flags, direct and transitive missing actions, and unscanned schedules. Blank gap columns mean no missing case was found along those static call edges.
 - [The Java probe](../tools/UsecodeDataAudit.java) uses the project's loaders, VM and world, with frame slots in place of pixels and no terrain, rendering, live simulation or ticking. It invokes selected events directly, uses synthetic items for the viewer, crystal ball, wand, gate target and ring, and changes flags only on in-memory copies. It reports current failures without treating those failures as expected behavior for future implementations.
-- The full offline Maven run passed **471 tests, zero failures, errors or skips**. Some existing [conversation][conversationtest], [reading][readingtest] and [sign][signtest] fixtures use sibling `GAMEDAT/FLAGINIT`, which differed from the archive in six bytes here. The audit probes start with `STATIC/INITGAME.DAT`. The [existing gate test][gatetest] checks ten destinations, leaving the other nine outside its assertions.
+- The follow-up offline Maven run passed 469 tests with no failures, errors or skips. The original run passed 471. Five development or duplicate tests were removed and three new spell and recovery tests were added. Existing integration tests now also check a companion purchase, resurrection with a fallen companion, guard surrender and both endings.
+- Some existing [conversation][conversationtest], [reading][readingtest] and [sign][signtest] fixtures use sibling `GAMEDAT/FLAGINIT`, which differed from the archive in six bytes here. The audit probes start with `STATIC/INITGAME.DAT`. The [gate test][gatetest] checks ten direct destinations and the Java probe checks the other nine routes.
+- The optional JVM property `-Dultima7.traceUsecode=true` also works during gameplay. The trace goes to standard error and reports function + opcode offset in hex, event and caller shape in decimal, intrinsic or scheduled command and result. Scheduled indices are array offsets. The CSV counts calls and successful schedules, then lists distinct observed commands in hex. Empty command cells mean none were observed.
 - The scanner targets the 16-bit BG format. [Exult also accepts extended records][extended]. No extended records were present here. Serpent Isle, mods, patch overlays, exhaustive conversation paths, media playback and full-game equivalence are outside this result.
 
 [vm]: ../src/main/java/ultima7/Usecode.java
