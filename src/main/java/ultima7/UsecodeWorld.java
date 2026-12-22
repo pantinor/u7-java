@@ -226,7 +226,6 @@ final class UsecodeWorld implements Usecode.World {
         int[] stats = properties.get(target);
         boolean drained = stats[5] > 0;
         stats[5] = 0;
-        // Exult's is_spell is bit 0 of READY.DAT, independent of spellbook contents.
         for (ObjectEntry item : inventory.find(List.of(target), -1, -1, -1)) {
             GameData.ShapeRecord shape = inventory.record(item);
             if (shape != null && shape.readySpell) {
@@ -349,21 +348,26 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     int eatToFull(ObjectEntry member) {
-        if (member == null || member.npc == null || member != avatar && !isParty(member) || !canEat(member)) return 0;
+        if (member == null || member.npc == null || member != avatar && !isParty(member) || !canEat(member)) {
+            return 0;
+        }
         int[] stats = properties.get(member);
         int eaten = 0;
         for (ObjectEntry item : partyFood()) {
-            if (stats[9] >= 31) break;
+            if (stats[9] >= 31) {
+                break;
+            }
             ObjectEntry source = item.owner;
             int before = stats[9];
             feed(item, member, true);
-            // Only credit a portion that actually left its bag or inventory.
             if (item.owner != null || source.contents.stream().anyMatch(o -> o == item)) {
                 stats[9] = before;
                 break;
             }
             eaten++;
-            if (stats[9] <= before) break;
+            if (stats[9] <= before) {
+                break;
+            }
         }
         return eaten;
     }
@@ -526,6 +530,51 @@ final class UsecodeWorld implements Usecode.World {
             return null;
         }
         return scripts.creatures.spawnNear(center, shape, side, split);
+    }
+
+    private static final int[][] ORRERY_OFFSETS = {
+        {2, -3, 3, -3, 1, -6, 6, -2, 7, -1, 8, 1, -4, 8, 9, -2},
+        {3, -1, 4, -1, -5, -3, 3, 6, 7, 2, 4, 7, -8, 4, 8, 5},
+        {3, 1, 3, 2, -3, 4, -5, 4, 2, 7, -2, 8, -9, 1, 2, 9},
+        {1, 3, 1, 4, 4, 3, -5, -3, -4, 6, -7, 4, -9, -1, -4, 9},
+        {-2, 3, -2, 4, 5, -2, 5, -4, -7, 2, -8, 1, -8, -4, -8, 6},
+        {-4, 1, -5, 1, -5, -3, 6, 3, -7, -2, -7, -4, -7, -6, -10, 1},
+        {-4, 9, -5, -1, -3, 4, -3, 6, -6, -4, -5, -6, -7, -6, -10, -2},
+        {-4, 2, -4, -3, 4, 3, -6, 1, -5, -5, -3, -7, -4, -8, -8, -6},
+        {-3, -3, -3, -4, 5, -2, -3, -5, -1, -7, 0, -8, -1, -9, -5, -9},
+        {0, -4, 0, -5, 1, -6, 1, -6, 1, -7, 1, -8, 1, -9, -1, -10},};
+
+    private void setOrrery(List<Object> position, int state) {
+        if (scripts == null || position.size() < 3 || state < 0 || state >= ORRERY_OFFSETS.length) {
+            return;
+        }
+        int tx = integer(position.get(0)), ty = integer(position.get(1)), lift = integer(position.get(2));
+        ObjectEntry britannia = null;
+        int closest = Integer.MAX_VALUE;
+        for (Object item : nearby(null, tx, ty, 765, 24, 0, -359, -359)) {
+            ObjectEntry globe = (ObjectEntry) item;
+            int distance = Math.max(Math.abs(x(globe) - tx), Math.abs(y(globe) - ty));
+            if (distance < closest) {
+                britannia = globe;
+                closest = distance;
+            }
+        }
+        if (britannia == null) {
+            return;
+        }
+        for (Object item : nearby(britannia, 988, 24, 0)) {
+            ObjectEntry planet = (ObjectEntry) item;
+            if (planet.frameIndex <= 7) {
+                remove(planet);
+            }
+        }
+        int[] offsets = ORRERY_OFFSETS[state];
+        for (int frame = 0; frame < 8; frame++) {
+            ObjectEntry planet = inventory.create(988, 0, frame);
+            if (planet != null && scripts.placeSpawn(planet, tx + offsets[2 * frame], ty + offsets[2 * frame + 1], lift)) {
+                objects.add(planet);
+            }
+        }
     }
 
     void temporaryEffect(int shape, int frame, int x, int y, int z, int ticks) {
@@ -820,11 +869,9 @@ final class UsecodeWorld implements Usecode.World {
             }
             if (isDead(target)) {
                 if (scripts != null && target.shapeIndex == 506) {
-                    // BG death.c runs Hook's death script on the Avatar.
                     scripts.enqueue(avatar, 506, Usecode.INTERNAL);
                 } else if (scripts != null && target.shapeIndex == 504
                         && inventory.count(List.of(target), 797, 241, 4) > 0) {
-                    // Exult identifies Dracothraxus by the scroll. The script may remove him.
                     scripts.dragonDeath(target);
                     if (target.currentChunk == null) {
                         return previous - remaining;
@@ -1469,6 +1516,9 @@ final class UsecodeWorld implements Usecode.World {
                 return bool(avatar != null && avatar.shapeIndex == 989);
             case 0x62:
                 return bool(scripts != null && scripts.inside());
+            case 0x63:
+                setOrrery(list(args[0]), value);
+                return 0;
             case 0x65:
                 return timers.containsKey(integer(args[0])) ? gameMinutes() / 60 - timers.get(integer(args[0])).intValue() : random.nextInt(13);
             case 0x66:
@@ -1653,17 +1703,24 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     void dismissCompanion(ObjectEntry member) {
-        if (member == null || member == avatar || member.npc == null || !isParty(member) || isDead(member)) return;
-        if (scripts != null) scripts.halt(member);
+        if (member == null || member == avatar || member.npc == null || !isParty(member) || isDead(member)) {
+            return;
+        }
+        if (scripts != null) {
+            scripts.halt(member);
+        }
         oppressors.remove(member);
         oppressors.values().removeIf(other -> other == member);
-        if (member.npc.guarded) guardMember(avatar);
+        if (member.npc.guarded) {
+            guardMember(avatar);
+        }
         leaveParty(member);
-        if (simulation != null) simulation.sendHome(member);
+        if (simulation != null) {
+            simulation.sendHome(member);
+        }
     }
 
     private void leaveParty(ObjectEntry member) {
-        // Invisible NPCs lose their visible silhouette when they leave the party.
         if (member != avatar && member.npc != null && isParty(member)) {
             Inventory gear = inventoryFor(member);
             for (ObjectEntry item : member.contents) {

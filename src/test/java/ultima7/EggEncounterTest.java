@@ -218,6 +218,43 @@ public class EggEncounterTest {
         }
     }
 
+    private ObjectEntry[] orrery() {
+        ObjectEntry[] frames = new ObjectEntry[9];
+        for (int cy = 1408 / 16; cy <= 1430 / 16; cy++) {
+            for (int cx = 2880 / 16; cx <= 2902 / 16; cx++) {
+                for (ObjectEntry item : map.chunkAt(cx, cy).objects) {
+                    if (item.shapeIndex != 988) continue;
+                    assertNull(frames[item.frameIndex], "Duplicate orrery frame " + item.frameIndex);
+                    frames[item.frameIndex] = item;
+                }
+            }
+        }
+        for (ObjectEntry item : frames) assertNotNull(item);
+        return frames;
+    }
+
+    private void checkOrrery() {
+        ObjectEntry sun = orrery()[8];
+        enter(2881, 1424);
+        ObjectEntry[] first = orrery();
+        assertSame(first[8], sun);
+        assertEquals(x(first[0]), 2893);
+        assertEquals(y(first[0]), 1417);
+        var center = java.util.List.of(2891, 1420, 0);
+        for (int state = 1; state <= 9; state++) {
+            world.intrinsic(0x63, new Object[]{center, state}, null);
+            assertSame(orrery()[8], sun);
+        }
+        ObjectEntry[] aligned = orrery();
+        assertEquals(x(aligned[7]), 2890);
+        assertEquals(y(aligned[7]), 1410);
+        world.intrinsic(0x63, new Object[]{center, 10}, null);
+        assertSame(orrery()[7], aligned[7]);
+        enter(2800, 1424);
+        enter(2881, 1424);
+        assertEquals(x(orrery()[0]), 2893);
+    }
+
     @Test public void originalEncountersAndSave() throws Exception {
         GdxNativesLoader.load();
         var graphics = Gdx.graphics;
@@ -231,6 +268,7 @@ public class EggEncounterTest {
             game.flags[0x3b] = 1;
             bind(game);
             for (var member : world.partyMembers()) if (member != avatar) world.setFlag(member, 6, false);
+            checkOrrery();
             enter(2051, 918);
             var lead = spawned(915, 2051, 918);
             enter(511, 1354);

@@ -63,7 +63,6 @@ final class IndexedSurface {
                 if (color == GameData.Palette.TRANSPARENT_INDEX) {
                     continue;
                 }
-                // Exult paints invisible party silhouettes with XFORM.TBL entry zero.
                 if (invisible || translucent && color >= FIRST_TRANSLUCENT) {
                     int table = invisible ? 0 : 254 - color;
                     Xform transform = table < transforms.size() ? transforms.get(table) : null;

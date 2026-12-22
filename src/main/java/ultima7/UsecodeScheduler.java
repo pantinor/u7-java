@@ -661,7 +661,6 @@ final class UsecodeScheduler {
     }
 
     private void checkEggs(int hour, boolean landing) {
-        // Exult activates eggs at the moving barge's anchor, including its lift.
         if (!landing && world.barges.driving()) {
             eggs.update(world.barges.vehicle(), true, hour, false);
             return;
@@ -686,7 +685,6 @@ final class UsecodeScheduler {
             checkEggs(hour, false);
         }
         if (arriving) {
-            // Exult checks destination eggs without recursively firing another teleport.
             checkEggs(hour, true);
             arriving = false;
         }
@@ -755,7 +753,6 @@ final class UsecodeScheduler {
         saved.nextProximity = nextProximity;
         saved.cursor = proximityIndex;
         eggs.capture(saved, visited);
-        // Like Exult's per-object saves, only persist work for objects in this snapshot.
         for (Event e : events) {
             if (!visited.get(e.caller.objectId) || (e.caster != null && !visited.get(e.caster.objectId))) continue;
             saved.events.add(new int[]{SaveGame.id(e.caller, visited), e.function, e.event, SaveGame.id(e.caster, visited)});

@@ -292,7 +292,6 @@ final class CombatControls {
         }
         if (order != null && order.target != null) return false;
         if (direction == null && order != null) {
-            // Like Exult, aim the centre of the hull at the destination.
             int dx = order.x - (x(b) - b.bargeWidth / 2), dy = order.y - (y(b) - b.bargeHeight / 2);
             if (order.magic != null || dx == 0 && dy == 0) {
                 orders.remove(avatar);

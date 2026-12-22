@@ -18,6 +18,8 @@ final class EggActivation {
     private static final int TELEPORT = 7, PATH_SHAPE = 275, PATH_FRAME = 6, LINK_RANGE = 256;
     private static final int MONSTER = 1, MUSIC = 2, USECODE = 5, WEATHER = 8, NIGHT = 0x80, RESET = 0x8000;
     private static final int MISSILE = 6, BUTTON = 10, PLACED = 6, EXTERNAL = 7;
+    private static final int ORRERY = 0x6e1;
+    private boolean firstAvatarUpdate = true;
     private final MonsterSpawner creatures;
     private final Map<ObjectEntry, Encounter> active = new IdentityHashMap<>();
     private double now;
@@ -318,14 +320,19 @@ final class EggActivation {
         this.hour = hour;
         Position old = previous.computeIfAbsent(actor, ignored -> new Position());
         int tx = x(actor), ty = y(actor);
-        if (old.x == tx && old.y == ty && old.lift == actor.tz) {
+        boolean initial = avatar && firstAvatarUpdate;
+        boolean moved = old.x != tx || old.y != ty || old.lift != actor.tz;
+        if (!initial && !moved) {
             return;
         }
         if (avatar) {
+            firstAvatarUpdate = false;
+        }
+        if (avatar && moved) {
             creatures.unloadDistant(actor);
             unload(actor);
         }
-        if (avatar && loopingEgg != null && Math.max(Math.abs(tx - x(loopingEgg)), Math.abs(ty - y(loopingEgg)))
+        if (avatar && moved && loopingEgg != null && Math.max(Math.abs(tx - x(loopingEgg)), Math.abs(ty - y(loopingEgg)))
                 > ((loopingEgg.egg.typeWord >>> 10) & 31) + 1) {
             scripts.endLoop(loopingEgg.egg.data1 & 255);
             loopingEgg = null;
@@ -353,7 +360,13 @@ final class EggActivation {
                     if (arriving && (type == TELEPORT || type == MUSIC)) {
                         continue;
                     }
-                    if (crossed(egg, actor, avatar, old) && trigger(egg, false)) {
+                    // Refresh the display on room entry, including a save loaded inside.
+                    if (avatar && type == USECODE && data.data2 == ORRERY && data.criteria() == 0
+                            && cached(tx - x(egg), ty - y(egg))
+                            && (initial || !cached(old.x - x(egg), old.y - y(egg)))) {
+                        clearHatched(egg);
+                        trigger(egg, false);
+                    } else if (moved && crossed(egg, actor, avatar, old) && trigger(egg, false)) {
                         return;
                     }
                 }

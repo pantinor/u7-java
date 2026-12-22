@@ -1311,7 +1311,6 @@ public class GameScreen extends InputAdapter implements Screen {
                 selectTarget(ItemInteraction.target(target));
             } else {
                 float tile = TILE_DIM * unitScale;
-                // Exult projects a click on empty space onto the ground plane.
                 int x = (int) Math.floor(mouseWorld.x / tile);
                 int y = (int) Math.floor(MAP_TILE_HEIGHT - mouseWorld.y / tile);
                 if (x >= 0 && x < GameData.MAP_TILE_WIDTH && y >= 0 && y < GameData.MAP_TILE_HEIGHT) {
