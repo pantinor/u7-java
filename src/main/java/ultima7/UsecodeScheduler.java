@@ -547,7 +547,7 @@ final class UsecodeScheduler {
         if (world.scriptedCombat() != null) {
             world.scriptedCombat().cancel(object);
         }
-        events.removeIf(event -> event.caller == object);
+        events.removeIf(event -> event.caller == object || event.caster == object);
         scripts.removeIf(script -> script.motion.actor == object);
         if (running != null && running.motion.actor == object) {
             running.cancelled = true;
@@ -755,17 +755,20 @@ final class UsecodeScheduler {
         saved.nextProximity = nextProximity;
         saved.cursor = proximityIndex;
         eggs.capture(saved, visited);
+        // Like Exult's per-object saves, only persist work for objects in this snapshot.
         for (Event e : events) {
+            if (!visited.get(e.caller.objectId) || (e.caster != null && !visited.get(e.caster.objectId))) continue;
             saved.events.add(new int[]{SaveGame.id(e.caller, visited), e.function, e.event, SaveGame.id(e.caster, visited)});
         }
         scripts.stream().sorted(Comparator.comparingLong(s -> s.order)).forEach(s -> {
+            if (!visited.get(s.motion.actor.objectId)) return;
             SaveGame.Task task = new SaveGame.Task();
             task.target = SaveGame.id(s.motion.actor, visited);
             task.ip = s.ip;
             task.due = s.due;
             task.protectedScript = s.protectedScript;
             task.commands = SaveGame.Value.of(s.commands, visited);
-            saved.tasks.add(task);
+            if (task.commands != null) saved.tasks.add(task);
         });
     }
 

@@ -68,13 +68,20 @@ final class SaveGame {
         static Value of(Object value, BitSet visited) {
             Value v = new Value();
             if (value instanceof ObjectEntry) {
+                if (!visited.get(((ObjectEntry) value).objectId)) {
+                    return null;
+                }
                 v.reference = id((ObjectEntry) value, visited);
             } else if (value instanceof String) {
                 v.text = (String) value;
             } else if (value instanceof List) {
                 v.items = new ArrayList<>();
                 for (Object child : (List<?>) value) {
-                    v.items.add(of(child, visited));
+                    Value operand = of(child, visited);
+                    if (operand == null) {
+                        return null;
+                    }
+                    v.items.add(operand);
                 }
             } else if (value instanceof Number) {
                 v.number = ((Number) value).intValue();

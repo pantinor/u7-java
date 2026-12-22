@@ -19,7 +19,6 @@ final class MonsterSpawner {
     private final WorldCollision map;
     private final UsecodeWorld world;
     private final Map<ObjectEntry, List<ObjectEntry>> encounters = new IdentityHashMap<>();
-    // Summons and split creatures have no source egg and cannot keep one hatched.
     private final List<ObjectEntry> independent = new ArrayList<>();
     private final Random random = new Random();
 
@@ -95,14 +94,18 @@ final class MonsterSpawner {
 
     ObjectEntry spawnNear(ObjectEntry center, int shape, int side, boolean split) {
         ShapeRecord record = map.record(shape);
-        if (record == null || !record.isNpc() || record.monster == null || record.frames == null) return null;
+        if (record == null || !record.isNpc() || record.monster == null || record.frames == null) {
+            return null;
+        }
         MonsterData info = record.monster;
         ObjectEntry entry = new ObjectEntry();
         entry.shapeIndex = shape;
         entry.npc = actor(world.nextCreatureId(), shape, 0, x(center), y(center), center.tz, null, info);
         ActorMotion motion = new ActorMotion(map, entry);
         int size = Math.max(record.get3dXtiles(0), record.get3dYtiles(0));
-        if (!motion.frame(0) || !place(center, entry, motion, split ? size : 5)) return null;
+        if (!motion.frame(0) || !place(center, entry, motion, split ? size : 5)) {
+            return null;
+        }
         if (split) {
             int[] stats = world.actorProperties(center);
             System.arraycopy(stats, 0, entry.npc.properties, 0, stats.length);
@@ -147,7 +150,9 @@ final class MonsterSpawner {
                             break;
                         }
                     }
-                    if (entry.npc.spawnEgg == null && !map.canSeeActorFrom(entry, egg, limit, tx, ty, lift)) continue;
+                    if (entry.npc.spawnEgg == null && !map.canSeeActorFrom(entry, egg, limit, tx, ty, lift)) {
+                        continue;
+                    }
                     if (!occupied && motion.move(tx, ty, lift)) {
                         return true;
                     }
@@ -168,7 +173,9 @@ final class MonsterSpawner {
     void unloadDistant(ObjectEntry avatar) {
         for (int i = independent.size() - 1; i >= 0; i--) {
             ObjectEntry creature = independent.get(i);
-            if (!world.isParty(creature) && !near(avatar, creature)) world.remove(creature);
+            if (!world.isParty(creature) && !near(avatar, creature)) {
+                world.despawn(creature);
+            }
         }
         Iterator<Map.Entry<ObjectEntry, List<ObjectEntry>>> it = encounters.entrySet().iterator();
         while (it.hasNext()) {
@@ -185,7 +192,7 @@ final class MonsterSpawner {
             for (int i = group.size() - 1; i >= 0; i--) {
                 ObjectEntry creature = group.get(i);
                 if (!world.isParty(creature) && !near(avatar, creature)) {
-                    world.remove(creature);
+                    world.despawn(creature);
                 }
             }
             if (!group.isEmpty()) {

@@ -1,9 +1,11 @@
 package ultima7;
 
 import java.io.IOException;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import com.badlogic.gdx.Files;
 import com.badlogic.gdx.Game;
+import com.badlogic.gdx.Preferences;
 import com.badlogic.gdx.ScreenAdapter;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
@@ -14,6 +16,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
+import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
@@ -49,7 +52,8 @@ public class Ultima7 extends Game {
     }
 
     private GameData game;
-    private final GameMusic music = new GameMusic(GameDataLoader.STATIC_DIR);
+    private GameMusic music;
+    private Preferences settings;
 
     @Override
     public void create() {
@@ -61,17 +65,25 @@ public class Ultima7 extends Game {
         ASSETS.finishLoading();
         SKIN = ASSETS.get("skin/uiskin.json", Skin.class);
 
+        settings = Gdx.app.getPreferences("ultima7");
+        Path directory = GameDataLoader.STATIC_DIR;
+        try {
+            directory = Path.of(settings.getString("staticDirectory", directory.toString()));
+        } catch (InvalidPathException ignored) {
+            // Keep the default editable if the stored path is invalid on this system.
+        }
+        music = new GameMusic(directory);
         music.menu();
-        setScreen(new StartScreen(this::startGame, new Stage(new ScreenViewport()), SKIN, ASSETS.get("data/ankh.png", Texture.class)));
+        setScreen(new StartScreen(this::startGame, directory, new Stage(new ScreenViewport()), SKIN,
+                ASSETS.get("data/ankh.png", Texture.class)));
     }
 
-    private void startGame(Path path) throws IOException {
-        Path root = GameDataLoader.STATIC_DIR;
+    private void startGame(Path root, Path path) throws IOException {
         SaveGame saved = path == null ? null : SaveGame.read(path);
         GameData loaded = saved == null ? GameDataLoader.newGame(root) : GameDataLoader.savedGame(root, saved);
         GameScreen screen;
         try {
-            screen = new GameScreen(loaded, music, saved, this::startGame);
+            screen = new GameScreen(loaded, music, saved, save -> startGame(root, save));
         } catch (RuntimeException failure) {
             loaded.dispose();
             throw failure;
@@ -79,8 +91,16 @@ public class Ultima7 extends Game {
         com.badlogic.gdx.Screen previous = getScreen();
         GameData old = game;
         music.stop();
+        music.setDirectory(root);
         game = loaded;
         setScreen(screen);
+        if (old == null) {
+            try {
+                settings.putString("staticDirectory", root.toString()).flush();
+            } catch (RuntimeException failure) {
+                Gdx.app.error("StartScreen", "Could not remember the STATIC directory", failure);
+            }
+        }
         previous.dispose();
         if (old != null) {
             old.dispose();
@@ -89,16 +109,24 @@ public class Ultima7 extends Game {
 
     static final class StartScreen extends ScreenAdapter {
 
-        private final SaveGameDialog.Load startGame;
+        @FunctionalInterface
+        interface Start {
+            void open(Path directory, Path save) throws IOException;
+        }
+
+        private final Start startGame;
+        private final TextField directory;
+        private Path requestedDirectory;
         private SaveGameDialog saves;
         private final Stage stage;
         private final Label message;
         private boolean requested;
         private boolean loading;
 
-        StartScreen(SaveGameDialog.Load startGame, Stage stage, Skin skin, Texture ankh) {
+        StartScreen(Start startGame, Path initialDirectory, Stage stage, Skin skin, Texture ankh) {
             this.startGame = startGame;
             this.stage = stage;
+            //this.stage.setDebugAll(true);
             Table menu = new Table();
             menu.setFillParent(true);
             menu.pad(20);
@@ -115,6 +143,16 @@ public class Ultima7 extends Game {
             ornament.add(new Image(skin.newDrawable("white", gold))).size(96, 1);
             menu.add(ornament).padBottom(32).row();
 
+            Table location = new Table();
+            Label label = new Label("Ultima VII STATIC directory", skin, "default-16");
+            label.setColor(gold);
+            location.add(label).left().padBottom(6).row();
+            directory = new TextField(initialDirectory.toString(), skin, "default-16");
+            directory.setName("start-static-directory");
+            directory.setOnlyFontChars(false);
+            location.add(directory).growX().height(40);
+            menu.add(location).growX().maxWidth(320).padBottom(24).row();
+
             message = new Label("", skin);
             message.setName("start-message");
             message.setWrap(true);
@@ -124,6 +162,8 @@ public class Ultima7 extends Game {
             start.addListener(new ChangeListener() {
                 @Override
                 public void changed(ChangeEvent event, Actor actor) {
+                    requestedDirectory = selectedDirectory();
+                    if (requestedDirectory == null) return;
                     message.setText("Loading Britannia...");
                     requested = true;
                 }
@@ -134,13 +174,34 @@ public class Ultima7 extends Game {
                 @Override
                 public void changed(ChangeEvent event, Actor actor) {
                     if (!requested && saves == null) {
-                        saves = new SaveGameDialog(stage, skin, startGame, null, false, () -> saves = null);
+                        Path root = selectedDirectory();
+                        if (root == null) return;
+                        saves = new SaveGameDialog(stage, skin, save -> startGame.open(root, save),
+                                null, false, () -> saves = null);
                     }
                 }
             });
             menu.add(start).width(320).height(56).padBottom(12).row();
             menu.add(load).width(320).height(56).row();
             menu.add(message).growX().maxWidth(520).height(60).padTop(8);
+        }
+
+        private Path selectedDirectory() {
+            String text = directory.getText().strip();
+            try {
+                Path root = Path.of(text);
+                if (!text.isEmpty() && java.nio.file.Files.isRegularFile(root.resolve("INITGAME.DAT"))) {
+                    message.setText("");
+                    stage.setKeyboardFocus(null);
+                    return root;
+                }
+                message.setText("Choose the Ultima VII STATIC folder containing INITGAME.DAT.");
+            } catch (InvalidPathException invalid) {
+                message.setText("Enter a valid path to the Ultima VII STATIC folder.");
+            }
+            stage.setKeyboardFocus(directory);
+            directory.selectAll();
+            return null;
         }
 
         @Override
@@ -157,7 +218,7 @@ public class Ultima7 extends Game {
         public void render(float delta) {
             if (loading) {
                 try {
-                    startGame.open(null);
+                    startGame.open(requestedDirectory, null);
                     return;
                 } catch (Exception failure) {
                     Gdx.app.error("StartScreen", "New game failed", failure);

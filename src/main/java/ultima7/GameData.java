@@ -30,6 +30,7 @@ public final class GameData implements Disposable {
     final Path staticDir;
     final byte[] flags;
     private Texture whitePixel;
+    Texture overview;
 
     GameData() {
         this(GameDataLoader.STATIC_DIR, new byte[0]);
@@ -58,6 +59,10 @@ public final class GameData implements Disposable {
             }
         }
         records.clear();
+        if (overview != null) {
+            overview.dispose();
+            overview = null;
+        }
         if (whitePixel != null) {
             whitePixel.dispose();
             whitePixel = null;

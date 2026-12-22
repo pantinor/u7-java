@@ -198,6 +198,25 @@ public class WorldMagicTest {
         }
     }
 
+    @Test public void igniteDetonatesPowderKegOnImpactEvenWithLowStrength() throws Exception {
+        try (Scene s = new Scene(SpellCatalog.IGNITE, 30)) {
+            s.stat(0, -12); // Strength 6 can only roll 1–2 damage against the keg's 4 HP.
+            var keg = item(s, 704);
+            Equipment.load(GameDataLoader.STATIC_DIR, s.f.data.records);
+            assertTrue(s.scripts.place(keg, 11, 9, 0));
+            int[] blasts = {0};
+            s.f.sim.combat.onSound(id -> { if (id == 9) blasts[0]++; });
+            assertNull(s.magic.cast(SpellCatalog.IGNITE, keg));
+            advance(s, 0);
+            assertNotNull(keg.currentChunk);
+            assertEquals(blasts[0], 0);
+            for (int i = 0; i < 30; i++) s.f.sim.combat.animate(.1, s.f.sim, s.f.data.collision);
+            advance(s, 40);
+            assertNull(keg.currentChunk);
+            assertEquals(blasts[0], 1);
+        }
+    }
+
     @Test public void utilityMissiles() throws Exception {
         for (int spell : new int[]{2, 6, 22, 65}) {
             try (Scene s = new Scene(spell, 30)) {

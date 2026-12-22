@@ -1,6 +1,7 @@
 package ultima7;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.scenes.scene2d.Actor;
@@ -24,21 +25,18 @@ import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.TimeUtils;
-import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.IntBuffer;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import ultima7.GameData.Frame;
-import ultima7.GameData.ShapeRecord;
+import static ultima7.GameData.*;
 
 final class GoToDialog extends Dialog {
 
+    private static final int MAP_SIZE = 820;
     private final TextField xField;
     private final TextField yField;
     private final Label error;
@@ -80,7 +78,7 @@ final class GoToDialog extends Dialog {
         xField = field("goto-x", x, fieldStyle);
         yField = field("goto-y", y, fieldStyle);
         CheckBox.CheckBoxStyle radioStyle = skin.get("radio", CheckBox.CheckBoxStyle.class);
-        
+
         choices.setMinCheckCount(0);
         choices.setMaxCheckCount(1);
         destinationInfo = new Label("Manual coordinates use ground level (Z=0).", labelStyle);
@@ -109,14 +107,14 @@ final class GoToDialog extends Dialog {
         coordinates.add(new Label("Y", labelStyle)).padLeft(20);
         coordinates.add(yField).width(120).height(36);
         controls.add(coordinates).colspan(2).left().row();
-        
+
         sextant = new Label(sextantCoordinates(x, y), labelStyle);
         sextant.setName("goto-sextant");
         controls.add(sextant).colspan(2).left().row();
-        
+
         controls.add(new Label("Moongates", labelStyle)).left();
         controls.add(new Label("Cheat destinations", labelStyle)).left().row();
-        
+
         moonList = controls.add(destinationList(skin, radioStyle, choices, GoToDestination.Group.MOONGATE)).growY().minHeight(80).top();
         cheatList = controls.add(destinationList(skin, radioStyle, choices, GoToDestination.Group.CHEAT)).growY().minHeight(80).top();
         controls.row();
@@ -124,11 +122,7 @@ final class GoToDialog extends Dialog {
         controls.row();
         errorCell = controls.add(error).colspan(2).height(30);
         controls.top();
-        try {
-            map = new GoToMap(game.dayPalette(), game.staticDir.resolve("SPRITES.VGA"), skin, x, y, this::selectMapPoint);
-        } catch (IOException exception) {
-            throw new IllegalStateException("Unable to load the goto map", exception);
-        }
+        map = new GoToMap(WorldOverview.texture(game), skin, x, y, this::selectMapPoint);
         CheckBox encounters = new CheckBox(" Show combat encounters", skin);
         encounters.setName("goto-encounters");
         encounters.addListener(new ChangeListener() {
@@ -138,7 +132,7 @@ final class GoToDialog extends Dialog {
             }
         });
         body.add(controls).growY();
-        body.add(map).grow().minWidth(0).minHeight(0).padLeft(16);
+        body.add(map).grow().minSize(0).maxSize(MAP_SIZE).padLeft(16);
         getContentTable().add(body).grow();
         TextButton.TextButtonStyle buttonStyle = skin.get(TextButton.TextButtonStyle.class);
         TextButton go = new TextButton("Teleport", buttonStyle);
@@ -159,7 +153,7 @@ final class GoToDialog extends Dialog {
         });
         Table footer = getButtonTable();
         getCell(footer).growX();
-        footer.add().expandX().uniformX().padLeft(12);
+        footer.add(map.zoomControls(skin)).expandX().uniformX().left().padLeft(12);
         footer.add(go).size(130, 36).pad(6);
         footer.add(cancel).size(130, 36).pad(6);
         footer.add(encounters).expandX().uniformX().right().padRight(12);
@@ -301,11 +295,14 @@ final class GoToDialog extends Dialog {
         xField.setText(Integer.toString(x));
         yField.setText(Integer.toString(y));
         updatingFields = false;
-        updateMapTarget();
+        // Keep the clicked point under the pointer for the second click of a double-click.
+        sextant.setText(sextantCoordinates(x, y));
+        map.mark(x, y);
         destinationInfo.setText("Map: " + x + ", " + y + ", Z=0.");
         error.setText("");
         if (getStage() != null) {
             getStage().setKeyboardFocus(map);
+            getStage().setScrollFocus(map);
         }
         if (activate) {
             submit();
@@ -331,7 +328,9 @@ final class GoToDialog extends Dialog {
             return;
         }
         boolean board = selected == GoToDestination.CHEAT_MAGIC_CARPET;
-        if (board && carpet == null) return;
+        if (board && carpet == null) {
+            return;
+        }
         if (!teleport.to(x, y, board ? carpet[2] : selected == null ? 0 : selected.lift, board)) {
             error.setText("Not enough available Magic Carpet seats for the party.");
             return;
@@ -351,7 +350,6 @@ final class GoToDialog extends Dialog {
         }
         dismissed = true;
         hide(null);
-        map.dispose();
         closed.run();
     }
 
@@ -428,18 +426,22 @@ final class GoToDialog extends Dialog {
     }
 
     static int encounterColor(GameData.EggData egg) {
-        if ((egg.typeWord & EggActivation.ONCE) != 0) return 0x00ffffff;
+        if ((egg.typeWord & EggActivation.ONCE) != 0) {
+            return 0x00ffffff;
+        }
         return egg.probability >= 100 ? 0xff0000ff : 0x39ff14ff;
     }
 
     private static final class EncounterOverlay extends Actor {
+
         private static final class Point {
+
             final float x, y;
             final int color;
 
             Point(GameData.ObjectEntry object) {
-                x = (float) WorldMapProjection.mapX(ActorMotion.x(object));
-                y = (float) WorldMapProjection.mapY(ActorMotion.y(object));
+                x = ActorMotion.x(object) + .5f;
+                y = ActorMotion.y(object) + .5f;
                 color = encounterColor(object.egg);
             }
         }
@@ -456,14 +458,20 @@ final class GoToDialog extends Dialog {
             for (int cy = 0; cy < GameData.MAP_TILE_HEIGHT / GameData.TILES_PER_CHUNK; cy++) {
                 for (int cx = 0; cx < GameData.MAP_TILE_WIDTH / GameData.TILES_PER_CHUNK; cx++) {
                     GameData.Chunk chunk = GameData.chunkAt(game.regions, cx, cy);
-                    if (chunk == null) continue;
+                    if (chunk == null) {
+                        continue;
+                    }
                     for (GameData.ObjectEntry object : chunk.objects) {
                         GameData.EggData egg = object.egg;
-                        if (egg == null || egg.type() != 1 || egg.probability == 0 || (egg.data1 & 0xfc) == 0) continue;
+                        if (egg == null || egg.type() != 1 || egg.probability == 0 || (egg.data1 & 0xfc) == 0) {
+                            continue;
+                        }
                         int id = egg.data2 & 1023;
                         ShapeRecord shape = id < game.records.size() ? game.records.get(id) : null;
                         if (shape == null || !shape.isNpc() || shape.monster == null
-                                || !CombatAI.enemies(CombatAI.GOOD, MonsterSpawner.alignment(egg, shape.monster))) continue;
+                                || !CombatAI.enemies(CombatAI.GOOD, MonsterSpawner.alignment(egg, shape.monster))) {
+                            continue;
+                        }
                         points.add(new Point(object));
                     }
                 }
@@ -491,52 +499,124 @@ final class GoToDialog extends Dialog {
         }
     }
 
-    private static final class GoToMap extends WidgetGroup implements Disposable {
+    private static final class WorldOverview {
+
+        private WorldOverview() {
+        }
+
+        static Texture texture(GameData game) {
+            if (game.overview != null) {
+                return game.overview;
+            }
+            Pixmap pixels = new Pixmap(MAP_TILE_WIDTH, MAP_TILE_HEIGHT, Pixmap.Format.RGBA8888);
+            try {
+                render(game, pixels);
+                Texture texture = new Texture(pixels, true);
+                texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+                game.overview = texture;
+                return texture;
+            } finally {
+                pixels.dispose();
+            }
+        }
+
+        private static void render(GameData game, Pixmap pixels) {
+            // Average each distinct 8x8 ground tile once, rather than compositing a
+            // 24576 x 24576 scene or sampling one noisy pixel from each frame.
+            int[][] colors = new int[game.records.size()][];
+            for (ShapeRecord record : game.records) {
+                if (record == null || !record.isRawChunkBits() || record.frames == null) {
+                    continue;
+                }
+                colors[record.num] = new int[record.frames.length];
+                for (int i = 0; i < record.frames.length; i++) {
+                    colors[record.num][i] = average(record.frames[i], game.dayPalette());
+                }
+            }
+            IntBuffer ground = pixels.getPixels().order(ByteOrder.BIG_ENDIAN).asIntBuffer();
+            List<ObjectEntry> scenery = new ArrayList<>();
+            for (int cy = 0; cy < MAP_TILE_HEIGHT / TILES_PER_CHUNK; cy++) {
+                for (int cx = 0; cx < MAP_TILE_WIDTH / TILES_PER_CHUNK; cx++) {
+                    Chunk chunk = GameData.chunkAt(game.regions, cx, cy);
+                    if (chunk == null) {
+                        continue;
+                    }
+                    for (int y = 0; y < TILES_PER_CHUNK; y++) {
+                        int offset = (cy * TILES_PER_CHUNK + y) * MAP_TILE_WIDTH + cx * TILES_PER_CHUNK;
+                        for (int x = 0; x < TILES_PER_CHUNK; x++) {
+                            Shape tile = chunk.shapes[y][x];
+                            if (colors[tile.shapeIndex] == null) {
+                                // As in U7MapRenderer, borrow terrain under a scenery sprite.
+                                tile = chunk.shapes[y][x == 0 ? 1 : x - 1];
+                            }
+                            int[] frames = colors[tile.shapeIndex];
+                            ground.put(offset + x, frames != null && tile.frameIndex < frames.length
+                                    ? frames[tile.frameIndex] : 0x000000ff);
+                        }
+                    }
+                    for (ObjectEntry o : chunk.objects) {
+                        if (!o.hidden && o.owner == null && o.npc == null && o.egg == null && !o.corpse
+                                && !Shapes.isEditorMarker(o.shapeIndex) && !Shapes.isRoofOrMountain(o.shapeIndex)) {
+                            scenery.add(o);
+                        }
+                    }
+                }
+            }
+            // Draw floors before objects, then raised structures.
+            scenery.sort(Comparator.comparingInt((ObjectEntry o) -> o.tz)
+                    .thenComparingInt(o -> o.flat ? 0 : 1).thenComparingInt(ActorMotion::y));
+            for (ObjectEntry o : scenery) {
+                ShapeRecord record = game.records.get(o.shapeIndex);
+                if (record.frames.length == 0) {
+                    continue;
+                }
+                Frame f = record.frame(o.frameIndex);
+                int width = Math.round((float) f.width / TILE_DIM), height = Math.round((float) f.height / TILE_DIM);
+                if (width == 0 || height == 0) {
+                    continue;
+                }
+                int x = ActorMotion.x(o) + 1 - Math.round((f.xleft + 1f) / TILE_DIM + o.tz / 2f);
+                int y = ActorMotion.y(o) + 1 - Math.round((f.yabove + 1f) / TILE_DIM + o.tz / 2f);
+                pixels.drawPixmap(f.bi, 0, 0, f.width, f.height, x, y, width, height);
+            }
+        }
+
+        private static int average(Frame frame, Palette palette) {
+            int r = 0, g = 0, b = 0;
+            int size = frame.width * frame.height;
+            for (int i = 0; i < size; i++) {
+                int color = palette.rgb(frame.pixels.get(i) & 255);
+                r += color >>> 24;
+                g += color >>> 16 & 255;
+                b += color >>> 8 & 255;
+            }
+            return (r / size << 24) | (g / size << 16) | (b / size << 8) | 255;
+        }
+    }
+
+    private static final class GoToMap extends WidgetGroup {
 
         @FunctionalInterface
         interface Selection {
 
             void select(int x, int y, boolean teleport);
         }
-        private final Texture texture;
         private final Image image;
         private EncounterOverlay encounters;
         private final Group current, target;
-        private final int imageWidth, imageHeight, currentX, currentY;
+        private final int currentX, currentY;
         private int targetX, targetY;
+        private int centerX, centerY;
+        private int zoom = 1;
+        private final ButtonGroup<TextButton> zoomLevels = new ButtonGroup<>();
         private long lastClick;
         private float lastX, lastY;
 
-        GoToMap(GameData.Palette palette, Path file, Skin skin, int x, int y, Selection selection) throws IOException {
-            List<byte[]> entries = GameDataLoader.readFlex(ByteBuffer.wrap(Files.readAllBytes(file)).order(ByteOrder.LITTLE_ENDIAN));
-            if (entries.size() <= 22 || entries.get(22) == null) {
-                throw new IOException("SPRITES.VGA has no cloth map");
-            }
-            byte[] bytes = entries.get(22);
-            ShapeRecord record = new ShapeRecord(22, 0, bytes.length, bytes);
-            record.decodeFrames();
-            if (record.frames.length == 0) {
-                throw new IOException("Empty cloth map");
-            }
-            Frame frame = record.frames[0];
-            imageWidth = frame.width;
-            imageHeight = frame.height;
-            try {
-                for (int yy = 0; yy < imageHeight; yy++) {
-                    for (int xx = 0; xx < imageWidth; xx++) {
-                        frame.bi.drawPixel(xx, yy, palette.rgb(frame.pixels.get(yy * imageWidth + xx) & 255));
-                    }
-                }
-                texture = new Texture(frame.bi);
-            } finally {
-                for (Frame f : record.frames) {
-                    f.bi.dispose();
-                }
-            }
+        GoToMap(Texture texture, Skin skin, int x, int y, Selection selection) {
             currentX = x;
             currentY = y;
-            targetX = x;
-            targetY = y;
+            centerX = targetX = x;
+            centerY = targetY = y;
             setName("goto-map");
             setTouchable(Touchable.enabled);
             image = new Image(texture);
@@ -547,19 +627,46 @@ final class GoToDialog extends Dialog {
             target = marker(skin, new Color(0xe52d27ff), "goto-map-target");
             addActor(current);
             addActor(target);
+            addListener(new InputListener() {
+                @Override
+                public void enter(InputEvent event, float x, float y, int pointer, Actor fromActor) {
+                    getStage().setScrollFocus(GoToMap.this);
+                }
+
+                @Override
+                public void exit(InputEvent event, float x, float y, int pointer, Actor toActor) {
+                    Stage stage = getStage();
+                    // A button release also sends an exit for that touch pointer.
+                    if (pointer == -1 && stage != null && stage.getScrollFocus() == GoToMap.this) {
+                        stage.setScrollFocus(null);
+                    }
+                }
+
+                @Override
+                public boolean scrolled(InputEvent event, float x, float y, float amountX, float amountY) {
+                    if (amountY == 0) {
+                        return false;
+                    }
+                    int index = zoomLevels.getCheckedIndex() + (amountY < 0 ? 1 : -1);
+                    var buttons = zoomLevels.getButtons();
+                    if (index >= 0 && index < buttons.size) {
+                        buttons.get(index).setChecked(true);
+                    }
+                    return true;
+                }
+            });
             addListener(new ClickListener() {
                 @Override
                 public void clicked(InputEvent event, float x, float y) {
+                    validate();
                     if (x < image.getX() || x >= image.getRight() || y < image.getY() || y >= image.getTop()) {
                         lastClick = 0;
                         return;
                     }
-                    int tileX = WorldMapProjection.tileX((x - image.getX()) * imageWidth / image.getWidth());
-                    int tileY = WorldMapProjection.tileY((image.getTop() - y) * imageHeight / image.getHeight());
-                    if (tileX < 0 || tileY < 0) {
-                        lastClick = 0;
-                        return;
-                    }
+                    int tileX = Math.min(GameData.MAP_TILE_WIDTH - 1,
+                            (int) ((x - image.getX()) * GameData.MAP_TILE_WIDTH / image.getWidth()));
+                    int tileY = Math.min(GameData.MAP_TILE_HEIGHT - 1,
+                            (int) ((image.getTop() - y) * GameData.MAP_TILE_HEIGHT / image.getHeight()));
                     long now = TimeUtils.nanoTime();
                     float dx = x - lastX, dy = y - lastY;
                     boolean twice = lastClick != 0 && now - lastClick <= 350_000_000L && dx * dx + dy * dy <= 36;
@@ -571,12 +678,57 @@ final class GoToDialog extends Dialog {
             });
         }
 
+        Table zoomControls(Skin skin) {
+            Table controls = new Table();
+            controls.add(new Label("Zoom", skin, "default-16")).padRight(8);
+            TextButton.TextButtonStyle style = new TextButton.TextButtonStyle(skin.get(TextButton.TextButtonStyle.class));
+            style.checked = style.down;
+            style.checkedFontColor = new Color(0xffd679ff);
+            for (int level : new int[]{1, 2, 4, 8}) {
+                TextButton button = new TextButton(level + "x", style);
+                button.setName("goto-zoom-" + level);
+                zoomLevels.add(button);
+                button.addListener(new ChangeListener() {
+                    @Override
+                    public void changed(ChangeEvent event, Actor actor) {
+                        if (!button.isChecked()) {
+                            return;
+                        }
+                        zoom = level;
+                        if (target.isVisible()) {
+                            target(targetX, targetY);
+                        } else {
+                            invalidate();
+                        }
+                        validate();
+                    }
+                });
+                controls.add(button).size(46, 32).space(4);
+            }
+            return controls;
+        }
+
+        @Override
+        protected void drawChildren(Batch batch, float parentAlpha) {
+            batch.flush();
+            if (clipBegin(0, 0, getWidth(), getHeight())) {
+                try {
+                    super.drawChildren(batch, parentAlpha);
+                } finally {
+                    batch.flush();
+                    clipEnd();
+                }
+            }
+        }
+
         void showEncounters(GameData game, boolean show) {
             if (encounters == null && show) {
                 encounters = new EncounterOverlay(game, image);
                 addActorAfter(image, encounters);
             }
-            if (encounters != null) encounters.setVisible(show);
+            if (encounters != null) {
+                encounters.setVisible(show);
+            }
         }
 
         private Group marker(Skin skin, Color color, String name) {
@@ -589,6 +741,15 @@ final class GoToDialog extends Dialog {
         }
 
         void target(int x, int y) {
+            lastClick = 0;
+            mark(x, y);
+            if (target.isVisible()) {
+                centerX = x;
+                centerY = y;
+            }
+        }
+
+        void mark(int x, int y) {
             targetX = x;
             targetY = y;
             target.setVisible(x >= 0 && x < GameData.MAP_TILE_WIDTH && y >= 0 && y < GameData.MAP_TILE_HEIGHT);
@@ -597,8 +758,12 @@ final class GoToDialog extends Dialog {
 
         @Override
         public void layout() {
-            float scale = Math.min(getWidth() / imageWidth, getHeight() / imageHeight);
-            image.setBounds(Math.round((getWidth() - imageWidth * scale) / 2), Math.round((getHeight() - imageHeight * scale) / 2), imageWidth * scale, imageHeight * scale);
+            float fit = Math.min(getWidth() / GameData.MAP_TILE_WIDTH, getHeight() / GameData.MAP_TILE_HEIGHT);
+            float scale = fit * zoom;
+            float focusX = zoom == 1 ? GameData.MAP_TILE_WIDTH / 2f : centerX + .5f;
+            float focusY = zoom == 1 ? GameData.MAP_TILE_HEIGHT / 2f : centerY + .5f;
+            image.setBounds(getWidth() / 2 - focusX * scale, getHeight() / 2 - (GameData.MAP_TILE_HEIGHT - focusY) * scale,
+                    GameData.MAP_TILE_WIDTH * scale, GameData.MAP_TILE_HEIGHT * scale);
             place(current, currentX, currentY, scale);
             if (target.isVisible()) {
                 place(target, targetX, targetY, scale);
@@ -606,26 +771,21 @@ final class GoToDialog extends Dialog {
         }
 
         private void place(Group marker, int x, int y, float scale) {
-            float px = image.getX() + (float) (WorldMapProjection.mapX(x) * scale);
-            float py = image.getTop() - (float) (WorldMapProjection.mapY(y) * scale);
+            float px = image.getX() + (x + .5f) * scale;
+            float py = image.getTop() - (y + .5f) * scale;
             marker.setPosition(px, py);
-            marker.getChildren().get(0).setBounds(-2.5f * scale, -scale / 2, 5 * scale, scale);
-            marker.getChildren().get(1).setBounds(-scale / 2, -2.5f * scale, scale, 5 * scale);
+            marker.getChildren().get(0).setBounds(-9, -1.5f, 18, 3);
+            marker.getChildren().get(1).setBounds(-1.5f, -9, 3, 18);
         }
 
         @Override
         public float getPrefWidth() {
-            return imageWidth * 3;
+            return MAP_SIZE;
         }
 
         @Override
         public float getPrefHeight() {
-            return imageHeight * 3;
-        }
-
-        @Override
-        public void dispose() {
-            texture.dispose();
+            return MAP_SIZE;
         }
     }
 }

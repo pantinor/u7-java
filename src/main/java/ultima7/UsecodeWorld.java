@@ -574,6 +574,14 @@ final class UsecodeWorld implements Usecode.World {
         remove(object);
     }
 
+    // Unloading a temporary creature also retires the items it still carries.
+    void despawn(ObjectEntry object) {
+        for (ObjectEntry child : new ArrayList<>(object.contents)) {
+            despawn(child);
+        }
+        remove(object);
+    }
+
     void remove(ObjectEntry object) {
         if (scripts != null) {
             scripts.forgetObject(object);

@@ -33,11 +33,19 @@ public class EggEncounterTest {
     }
 
     private void bind(GameData game) throws Exception {
+        bind(game, false);
+    }
+
+    private void bind(GameData game, boolean advanceText) throws Exception {
         map = new WorldCollision(game.regions, game.records);
         world = new UsecodeWorld(game.regions, game.records);
         sim = new NpcSimulation(map, NpcSchedules.load(game.staticDir.resolve("SCHEDULE.DAT")), world);
         scripts = new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")), game.flags, world, map,
-                (actor, session) -> fail("Unexpected dialogue"), line -> {});
+                (actor, session) -> {
+                    if (!advanceText) fail("Unexpected dialogue");
+                    while (session.waiting() == Usecode.Wait.TEXT) session.advance();
+                    assertEquals(session.waiting(), Usecode.Wait.DONE);
+                }, line -> {});
         avatar = world.actor(-356);
     }
 
@@ -109,6 +117,104 @@ public class EggEncounterTest {
             assertTrue(new ActorMotion(map, avatar).move(90, 90, 0));
             scripts.update(1, 12);
             assertEquals(sim.combat.projectiles.size(), 2);
+        }
+    }
+
+    @Test public void despawnRetiresNestedScriptsAndKeepsTransferredItems() throws Exception {
+        try (var f = new NpcSimulationTest.Fixture(24, 24, NpcSimulation.WAIT, NpcSimulationTest.timetable(new int[0][]))) {
+            bind(f);
+            var creature = f.data.object(100, 12, 12, 0);
+            var bag = new ObjectEntry();
+            var scroll = new ObjectEntry();
+            var kept = new ObjectEntry();
+            creature.contents.add(bag);
+            bag.owner = creature;
+            bag.contents.add(scroll);
+            scroll.owner = bag;
+            bag.contents.add(kept);
+            kept.owner = bag;
+            scripts.schedule(scroll, java.util.List.of(0x23, 0x55, 1), 10);
+            scripts.schedule(kept, java.util.List.of(0x23, 0x55, 1), 10);
+            scripts.enqueue(scroll, 1, Usecode.INTERNAL);
+            scripts.enqueue(avatar, 1, Usecode.INTERNAL, scroll);
+            Inventory.detach(kept);
+            avatar.contents.add(kept);
+            kept.owner = avatar;
+            world.despawn(creature);
+            assertNull(scroll.owner);
+            assertFalse(scripts.scheduled(scroll));
+            assertTrue(scripts.scheduled(kept));
+
+            var visited = new java.util.BitSet();
+            visited.set(avatar.objectId = 1);
+            visited.set(kept.objectId = 2);
+            visited.set(scroll.objectId = 3); // Verify cancellation independently of the save filter.
+            var saved = new SaveGame.Scripts();
+            scripts.capture(saved, visited);
+            assertTrue(saved.events.isEmpty());
+            assertEquals(saved.tasks.size(), 1);
+            assertEquals(saved.tasks.get(0).target, kept.objectId);
+
+            visited.clear(scroll.objectId);
+            scripts.schedule(scroll, java.util.List.of(0x55, 1), 10);
+            scripts.schedule(avatar, java.util.List.of(0x23, java.util.List.of(scroll)), 10);
+            scripts.enqueue(scroll, 1, Usecode.INTERNAL);
+            scripts.enqueue(avatar, 1, Usecode.INTERNAL, scroll);
+            scripts.enqueue(kept, 1, Usecode.INTERNAL);
+            saved = new SaveGame.Scripts();
+            scripts.capture(saved, visited);
+            assertEquals(saved.events.size(), 1);
+            assertEquals(saved.events.get(0)[0], kept.objectId);
+            assertEquals(saved.tasks.size(), 1);
+            assertEquals(saved.tasks.get(0).target, kept.objectId);
+        }
+    }
+
+    @Test public void isleOfFireGolemDespawnAndSave() throws Exception {
+        GdxNativesLoader.load();
+        var graphics = Gdx.graphics;
+        GL20 gl = Gdx.gl, gl20 = Gdx.gl20;
+        GameData game = null, copy = null;
+        Path path = Files.createTempFile("golem", ".sav");
+        try {
+            Gdx.graphics = new MockGraphics();
+            Gdx.gl = Gdx.gl20 = mock(GL20.class, withSettings().stubOnly());
+            game = GameDataLoader.newGame(Path.of(TestGameData.directory()));
+            bind(game, true);
+            var move = new PlayerMovement(map, 4, avatar);
+            move.setPosition(2464, 1709, 0);
+            sim.teleportCompanions();
+            ObjectEntry golem = null, scroll = null;
+            for (int ty = 1709; ty >= 1672; ty--) {
+                move.setPosition(2464, ty, 0);
+                for (int i = 0; i < 3; i++) sim.act(.05f);
+                if (ty == 1694) {
+                    golem = world.actors().stream().filter(o -> o.shapeIndex == 1015 && o.npc.spawnEgg != null
+                            && x(o.npc.spawnEgg) == 2485 && y(o.npc.spawnEgg) == 1738).findFirst().orElseThrow();
+                    scroll = golem.contents.stream().filter(o -> o.shapeIndex == 797 && o.quality == 244)
+                            .findFirst().orElseThrow();
+                    assertTrue(scripts.scheduled(scroll));
+                }
+            }
+            assertNull(golem.currentChunk);
+            assertTrue(golem.contents.isEmpty());
+            assertNull(scroll.owner);
+            assertFalse(scripts.scheduled(scroll));
+            SaveGame.capture(game, world, sim, scripts, "Golem", null).write(path);
+            var save = SaveGame.read(path);
+            copy = GameDataLoader.savedGame(game.staticDir, save);
+            bind(copy);
+            save.restore(world, sim, scripts);
+            assertEquals(x(avatar), 2464);
+            assertEquals(y(avatar), 1672);
+            SaveGame.capture(copy, world, sim, scripts, "Reloaded", null);
+        } finally {
+            if (copy != null) copy.dispose();
+            if (game != null) game.dispose();
+            Gdx.graphics = graphics;
+            Gdx.gl = gl;
+            Gdx.gl20 = gl20;
+            Files.deleteIfExists(path);
         }
     }
 

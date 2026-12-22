@@ -74,7 +74,7 @@ final class SpellCatalog {
         "Send sparks of many colors dancing through the air. The display is harmless to onlookers.",
         "Cast a brief glow around the party, enough to find your bearings in the dark.",
         "Return the party to Lord British's castle for healing and revival. This plea for aid can be used only once.",
-        "Send a spark to a flammable object. Use it to light a torch, candle or lamp from a distance.",
+        "Send a spark to light a torch, candle or lamp from a distance. A powder keg explodes on impact.",
         "Make a sudden clap of thunder echo across the land. The sound alone brings neither rain nor lightning.",
         // Circle 8
         "Conjure a serving of food for each member of the party. The food can be eaten now or saved for later.",

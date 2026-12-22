@@ -13,7 +13,7 @@ import javax.sound.midi.*;
 class GameMusic {
 
     private static final int MENU = 3;
-    private final Path directory;
+    private Path directory;
     private final ExecutorService audio = Executors.newSingleThreadExecutor(r -> new Thread(r, "Ultima MIDI"));
     private Sequencer player;
     private Synthesizer synth;
@@ -24,6 +24,10 @@ class GameMusic {
 
     GameMusic(Path directory) {
         this.directory = directory;
+    }
+
+    void setDirectory(Path directory) {
+        audio.execute(() -> this.directory = directory);
     }
 
     void menu() {

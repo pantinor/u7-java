@@ -219,6 +219,11 @@ final class ScriptedCombat {
     }
 
     void hitObject(ObjectEntry from, ObjectEntry target, CombatResolver.Stats attack) {
+        if (target.shapeIndex == KEG && attack.usecode == SpellCatalog.BASE + SpellCatalog.IGNITE) {
+            // Ignite lights the powder on impact regardless of the caster's Strength.
+            attack(world.hasCombatant(from) ? from : target, target, KEG);
+            return;
+        }
         int amount = combat.damage(attack.strength, attack.points, attack.type, target);
         damageObject(from, target, amount, attack.type);
         world.weaponHit(target, attack.usecode);
