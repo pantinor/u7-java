@@ -1,8 +1,17 @@
 package ultima7;
 
-import com.badlogic.gdx.*;
-import com.badlogic.gdx.graphics.*;
-import com.badlogic.gdx.scenes.scene2d.*;
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.InputAdapter;
+import com.badlogic.gdx.InputMultiplexer;
+import com.badlogic.gdx.InputProcessor;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.PixmapIO;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.*;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
@@ -10,227 +19,366 @@ import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 final class SaveGameDialog extends Table {
 
     interface Load {
-
         void open(Path path) throws IOException;
     }
 
     interface Save {
-
         void write(Path path, String name) throws IOException;
     }
 
+    private static final Color MUTED = new Color(0xbab2a4ff);
+    private static final Color WARNING = new Color(0xffaa97ff);
+    private static final Color INSET = new Color(0x191816ff);
+    private static final int ROW_HEIGHT = 50, ROW_GAP = 4;
+    private final Skin skin;
     private final Save writer;
     private final Load loader;
     private final Runnable closed;
     private final InputProcessor previous;
-    private final TextButton[] slots = new TextButton[SaveGame.SLOTS];
-    private final Label info, message;
+    private final byte[] currentMap;
+    private final Slot[] slots = new Slot[SaveGame.SLOTS];
+    private final Table actions = new Table(), prompt = new Table(), info = new Table();
+    private final Label message, question, placeholder;
     private final Image preview = new Image();
     private final TextField name;
-    private final TextButton save, load, delete, confirm, cancel, back;
+    private final TextButton load, delete, confirm;
     private Texture texture;
-    private int selected;
+    private boolean showingCurrentMap;
+    private Slot selected;
     private Runnable pending;
     private boolean busy;
 
-    SaveGameDialog(Stage stage, Skin skin, Load loader, Save writer, boolean saving, Runnable closed) {
+    SaveGameDialog(Stage stage, Skin skin, Load loader, Runnable closed) {
+        this(stage, skin, loader, null, null, false, closed);
+    }
+
+    SaveGameDialog(Stage stage, Skin skin, Load loader, Save writer, byte[] currentMap, boolean saving, Runnable closed) {
+        this.skin = skin;
         this.writer = writer;
         this.loader = loader;
+        this.currentMap = currentMap;
         this.closed = closed;
         previous = Gdx.input.getInputProcessor();
         setName("save-browser");
         setFillParent(true);
         setTouchable(Touchable.enabled);
-        setBackground(skin.newDrawable("white", new Color(0x303236ff)));
-        pad(20);
-        Table list = new Table();
-        int initial = 0;
-        for (int i = 0; i < slots.length; i++) {
-            final int slot = i;
-            slots[i] = button(skin, "", "save-slot-" + i, () -> select(slot));
-            slots[i].getLabel().setEllipsis(true);
-            slots[i].getLabel().setAlignment(Align.left);
-            list.add(slots[i]).growX().height(46).spaceBottom(5).row();
-            refresh(i);
-            if (initial == 0 && i > 0 && Files.exists(SaveGame.slot(i)) != saving) {
-                initial = i;
-            }
-        }
-        if (!saving && Files.exists(SaveGame.slot(0))) {
-            initial = 0;
-        }
-        ScrollPane scroll = new ScrollPane(list, skin);
-        scroll.setScrollingDisabled(true, false);
-        scroll.setFadeScrollBars(false);
-        Table right = new Table();
-        preview.setScaling(Scaling.fit);
-        right.add(preview).grow().minHeight(80).row();
-        info = new Label("", skin);
-        info.setAlignment(Align.center);
-        right.add(info).growX().height(100).row();
-        name = new TextField("", skin, "default-16");
-        name.setName("save-name");
-        name.setMaxLength(36);
-        name.setMessageText("Save name");
-        if (writer != null) {
-            right.add(name).growX().height(40).row();
-        }
-        Table body = new Table();
-        body.add(scroll).grow().minWidth(210).prefWidth(360).padRight(20);
-        body.add(right).grow().minWidth(210).prefWidth(480);
-        add(body).grow().maxWidth(1000).maxHeight(560).row();
-        message = new Label("", skin);
-        message.setAlignment(Align.center);
-        message.setWrap(true);
-        add(message).height(58).growX().row();
+        setBackground(skin.newDrawable("white", new Color(0x080706cf)));
+        pad(16);
 
-        save = button(skin, "Save", "save-write", this::write);
-        load = button(skin, "Load", "save-load", this::load);
-        delete = button(skin, "Delete", "save-delete", this::delete);
-        back = button(skin, "Back", "save-back", this::dismiss);
-        confirm = button(skin, "Confirm", "save-confirm", () -> {
-            Runnable action = pending;
-            clearPrompt();
-            if (action != null) {
-                action.run();
-            }
-        });
-        cancel = button(skin, "Cancel", "save-cancel", this::clearPrompt);
-        Table normal = new Table(), prompt = new Table();
-        normal.defaults().width(122).height(42).space(10);
+        ScrollPane scroll = slotList();
+        placeholder = label("", "medium24", MUTED);
+        name = nameField();
+        message = label("", "medium16", WARNING);
+        question = label("", "hud18", GameFrame.TEXT);
+        load = button("Load", "save-load", !saving, this::load);
+        delete = button("Delete", "save-delete", false, this::delete);
+        delete.getStyle().fontColor = WARNING;
+        confirm = button("", "save-confirm", true, this::confirm);
+        Table panel = new Table();
+        panel.setBackground(skin.newDrawable("white", GameFrame.PANEL));
+        panel.pad(24);
+        Label title = GameFrame.headingLabel(skin, saving ? "Save Game" : "Load Game");
+        panel.add(GameFrame.heading(skin, title)).growX().padBottom(18).row();
+
+        Table body = new Table();
+        body.add(scroll).minSize(0).grow().padRight(22);
+        body.add(previewPanel()).minSize(0).prefWidth(396).growY();
+        panel.add(body).grow().minSize(0).row();
         if (writer != null) {
-            normal.add(save);
+            Table edit = new Table();
+            edit.add(label("Save name", "hud18", GameFrame.GOLD)).padRight(16);
+            edit.add(name).height(42).growX();
+            panel.add(edit).growX().padTop(16).row();
         }
-        normal.add(load);
-        normal.add(delete);
-        normal.add(back);
-        prompt.defaults().width(130).height(42).space(10);
-        prompt.add(confirm);
-        prompt.add(cancel);
-        add(new Stack(normal, prompt));
-        select(initial);
+        panel.add(new Image(skin.newDrawable("white", new Color(0x685032ff)))).height(1).growX().pad(16, 0, 16, 0).row();
+        panel.add(footer(saving)).growX().height(44);
+        add(new Container<>(panel).background(skin.newDrawable("white", GameFrame.BRASS)).pad(1).fill())
+                .prefWidth(920).minSize(0);
+
+        select(initialSlot(saving));
         stage.addActor(this);
+        validate();
+        scroll.scrollTo(0, selected.getY(), 0, selected.getHeight());
+        scroll.updateVisualScroll();
+        stage.setKeyboardFocus(null);
         stage.setScrollFocus(scroll);
         Gdx.input.setInputProcessor(new InputMultiplexer(new InputAdapter() {
             @Override
             public boolean keyDown(int key) {
-                if (key != Input.Keys.ESCAPE) {
-                    return false;
-                }
-                if (pending != null) {
-                    clearPrompt();
-                } else {
-                    dismiss();
-                }
+                if (key != Input.Keys.ESCAPE) return false;
+                if (pending != null) clearPrompt();
+                else dismiss();
                 return true;
             }
         }, stage));
     }
 
-    private TextButton button(Skin skin, String text, String id, Runnable action) {
-        TextButton button = new TextButton(text, skin);
-        button.setName(id);
-        button.addListener(new ChangeListener() {
-            @Override
-            public void changed(ChangeEvent event, Actor actor) {
-                if (!busy && !button.isDisabled()) {
-                    action.run();
+    private Label label(String text, String font, Color color) {
+        return new Label(text, new Label.LabelStyle(skin.getFont(font), color));
+    }
+
+    private ScrollPane slotList() {
+        Table list = new Table().top();
+        Button.ButtonStyle style = new Button.ButtonStyle();
+        style.up = skin.newDrawable("white", new Color(0x32302cff));
+        style.over = skin.newDrawable("white", new Color(0x413c34ff));
+        style.checked = skin.newDrawable("white", new Color(0x51432eff));
+        style.down = skin.newDrawable("white", new Color(0x665238ff));
+        for (int i = 0; i < slots.length; i++) {
+            slots[i] = new Slot(i, style);
+            list.add(slots[i]).minWidth(0).growX().height(ROW_HEIGHT).spaceBottom(ROW_GAP).row();
+        }
+        ScrollPane pane = new ScrollPane(list, skin);
+        pane.setScrollingDisabled(true, false);
+        pane.setFadeScrollBars(false);
+        return pane;
+    }
+
+    private Slot initialSlot(boolean saving) {
+        for (Slot slot : slots) {
+            if (saving ? slot.index != 0 && !slot.occupied : slot.metadata != null) return slot;
+        }
+        return slots[0];
+    }
+
+    private final class Slot extends Button {
+        final int index;
+        final Path path;
+        final Label title, date;
+        final Cell<Label> dateCell;
+        final Image marker;
+        SaveGame.Metadata metadata;
+        boolean occupied;
+
+        Slot(int index, ButtonStyle style) {
+            super(style);
+            this.index = index;
+            path = SaveGame.slot(index);
+            setName("save-slot-" + index);
+            setProgrammaticChangeEvents(false);
+            marker = new Image(skin.newDrawable("white", GameFrame.GOLD));
+            add(marker).width(4).growY();
+            Label number = label(index == 0 ? "Quick" : String.format("%02d", index), "medium16", GameFrame.GOLD);
+            number.setAlignment(Align.center);
+            add(number).width(62);
+            add(new Image(skin.newDrawable("white", new Color(0x655c4bff)))).size(1, 28);
+            title = label("", "hud18", GameFrame.TEXT);
+            title.setEllipsis(true);
+            date = label("", "font16", MUTED);
+            date.setEllipsis(true);
+            Table text = new Table().left();
+            text.add(title).minWidth(0).growX().row();
+            dateCell = text.add(date).minWidth(0).growX();
+            add(text).minWidth(0).growX().pad(0, 14, 0, 14);
+            listen(this, () -> {
+                if (selected != this) select(this);
+                else setChecked(true);
+            });
+            refresh();
+        }
+
+        void refresh() {
+            metadata = null;
+            occupied = Files.exists(path);
+            if (occupied) {
+                try {
+                    metadata = SaveGame.metadata(path);
+                } catch (IOException | RuntimeException ignored) {
+                    // Keep damaged files selectable for deletion or overwriting.
                 }
             }
-        });
+            title.setText(metadata != null ? metadata.name : occupied ? "Unreadable save" : "Empty slot");
+            title.setColor(metadata != null ? Color.WHITE : occupied ? WARNING : MUTED);
+            date.setText(metadata == null ? "" : metadata.savedAt);
+            dateCell.height(metadata == null ? 0 : 18);
+        }
+
+        void highlight(boolean active) {
+            setChecked(active);
+            marker.setVisible(active);
+        }
+
+        String description() {
+            return index == 0 ? "the quick save" : "slot " + index;
+        }
+    }
+
+    private Table previewPanel() {
+        Table right = new Table();
+        preview.setScaling(Scaling.fit);
+        preview.setName("save-preview");
+        placeholder.setAlignment(Align.center);
+        Table mat = new Table();
+        mat.setBackground(skin.newDrawable("white", INSET));
+        mat.add(new Stack(preview, placeholder)).minSize(0).grow().pad(5);
+        right.add(new Container<>(mat).background(skin.newDrawable("white", GameFrame.BRASS)).pad(1).fill())
+                .minSize(0).prefSize(396).grow().row();
+        info.setBackground(skin.newDrawable("white", new Color(0x32302cff)));
+        info.pad(12, 16, 12, 16);
+        right.add(info).minWidth(0).growX().height(124).padTop(16);
+        return right;
+    }
+
+    private TextField nameField() {
+        var style = new TextField.TextFieldStyle(skin.get("default-16", TextField.TextFieldStyle.class));
+        style.font = skin.getFont("hud18");
+        style.fontColor = GameFrame.TEXT;
+        style.messageFontColor = MUTED;
+        style.background = skin.newDrawable("textfield", new Color(0x5e594fff));
+        style.background.setPadding(3, 12, 3, 12);
+        style.focusedBackground = skin.newDrawable("textfield", new Color(0x9b805aff));
+        style.focusedBackground.setPadding(style.background);
+        TextField field = new TextField("", style);
+        field.setName("save-name");
+        field.setMaxLength(36);
+        return field;
+    }
+
+    private Stack footer(boolean saving) {
+        actions.defaults().height(44);
+        actions.add(button("Back", "save-back", false, this::dismiss)).width(110).padRight(10);
+        actions.add(delete).width(110);
+        message.setWrap(true);
+        message.setAlignment(Align.center);
+        actions.add(message).minWidth(0).growX().pad(0, 12, 0, 12);
+        if (writer != null && !saving) actions.add(button("Save", "save-write", false, this::write)).width(126).padRight(10);
+        actions.add(load).width(126);
+        if (saving) actions.add(button("Save", "save-write", true, this::write)).width(126).padLeft(10);
+
+        prompt.defaults().height(44);
+        question.setWrap(true);
+        prompt.add(question).growX().minWidth(0).padRight(12);
+        prompt.add(button("Cancel", "save-cancel", false, this::clearPrompt)).width(114).padRight(10);
+        prompt.add(confirm).width(140);
+        return new Stack(actions, prompt);
+    }
+
+    private TextButton button(String text, String id, boolean primary, Runnable action) {
+        var style = new TextButton.TextButtonStyle();
+        style.font = skin.getFont("hud18");
+        style.up = skin.newDrawable("default-round", new Color(primary ? 0x655c9aff : 0x605b55ff));
+        style.over = skin.newDrawable("default-round", new Color(primary ? 0x867fc4ff : 0x817261ff));
+        style.down = skin.newDrawable("default-round-down", new Color(0x49413aff));
+        style.disabled = skin.newDrawable("default-round", new Color(0x44423eff));
+        style.fontColor = primary ? GameFrame.GOLD : GameFrame.TEXT;
+        style.overFontColor = Color.WHITE;
+        style.disabledFontColor = new Color(0x918b81ff);
+        TextButton button = new TextButton(text, style);
+        button.setName(id);
+        listen(button, action);
         return button;
     }
 
-    private void refresh(int slot) {
-        Path path = SaveGame.slot(slot);
-        String title = "Empty";
-        if (Files.exists(path)) {
-            try {
-                title = SaveGame.metadata(path).name;
-            } catch (Exception e) {
-                title = "Unreadable save";
+    private void listen(Button button, Runnable action) {
+        button.addListener(new ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                if (!busy && !button.isDisabled()) action.run();
             }
-        }
-        slots[slot].setText((slot == 0 ? "Quick   " : "0" + slot + "    ") + title);
+        });
     }
 
-    private void select(int slot) {
-        selected = slot;
+    private void select(Slot slot) {
         clearPrompt();
-        for (int i = 0; i < slots.length; i++) {
-            slots[i].setColor(i == slot ? Color.GOLD : Color.WHITE);
+        for (Slot row : slots) row.highlight(row == slot);
+        selected = slot;
+        SaveGame.Metadata data = slot.metadata;
+        delete.setDisabled(!slot.occupied);
+        load.setDisabled(data == null);
+        name.setText(data == null ? "" : data.name);
+        name.setMessageText(defaultName());
+        info.clearChildren();
+        if (data != null) {
+            detail("Location", data.location);
+            detail("Game time", "Day " + (data.minutes / 1440 + 1) + "     " + GameScreen.clockText(data.minutes, WorldWeather.CLEAR));
+            detail("Party size", Integer.toString(data.partySize));
+        } else if (slot.occupied) {
+            info.add(label("Unreadable save", "hud18", WARNING)).row();
+            info.add(label("Damaged file or unsupported format.", "medium16", MUTED)).padTop(6);
+        } else {
+            info.add(label(writer == null ? "Empty slot" : "Current game", "hud18", GameFrame.GOLD)).row();
+            info.add(label(writer == null ? "Select a saved game to load." : "Save to " + slot.description() + ".",
+                    "medium16", MUTED)).padTop(6);
         }
+        showPreview(slot);
+    }
+
+    private void detail(String key, String value) {
+        info.add(label(key, "hud18", MUTED)).left().expandY();
+        Label text = label(value, "hud18", GameFrame.TEXT);
+        text.setEllipsis(true);
+        text.setAlignment(Align.right);
+        info.add(text).growX().minWidth(0).padLeft(8).row();
+    }
+
+    private void showPreview(Slot slot) {
+        if (!slot.occupied && showingCurrentMap) return;
         releasePreview();
-        Path path = SaveGame.slot(slot);
-        boolean exists = Files.exists(path);
-        delete.setDisabled(!exists);
-        load.setDisabled(!exists);
-        name.setText("");
-        info.setText(exists ? "" : "Empty slot");
-        if (!exists) {
-            return;
-        }
+        placeholder.setText(slot.occupied ? "Preview unavailable" : "No saved game");
+        if (slot.occupied && slot.metadata == null) return;
         try {
-            SaveGame.Metadata m = SaveGame.metadata(path);
-            name.setText(m.name);
-            info.setText(String.format("%s\n%s\nDay %d   %02d:%02d      Party of %d", m.savedAt, m.location,
-                    m.minutes / 1440 + 1, m.minutes / 60 % 24, m.minutes % 60, m.partySize));
-        } catch (Exception e) {
-            load.setDisabled(true);
-            message.setText("This slot is damaged or uses another save format.");
-            return;
-        }
-        try {
-            byte[] bytes = SaveGame.preview(path);
-            if (bytes == null) {
-                return;
-            }
-            java.nio.ByteBuffer header = java.nio.ByteBuffer.wrap(bytes);
+            byte[] bytes = slot.occupied ? SaveGame.preview(slot.path) : currentMap;
+            if (bytes == null || bytes.length < 24) return;
             // Earlier saves contain a full-window 384 x 240 preview.
+            ByteBuffer header = ByteBuffer.wrap(bytes);
             int height = header.getInt(20);
-            if (header.getInt(16) != 384 || (height != 384 && height != 240)) {
-                return;
-            }
+            if (header.getInt(16) != 384 || (height != 384 && height != 240)) return;
             Pixmap image = new Pixmap(bytes, 0, bytes.length);
             try {
                 texture = new Texture(image);
+                showingCurrentMap = !slot.occupied;
                 preview.setDrawable(new TextureRegionDrawable(texture));
+                placeholder.setText("");
             } finally {
                 image.dispose();
             }
-        } catch (Exception e) {
-            message.setText("Preview unavailable.");
+        } catch (IOException | RuntimeException ignored) {
+            // A missing or invalid screenshot does not prevent loading the save.
         }
     }
 
-    private void ask(String question, Runnable action) {
-        message.setText(question);
+    private void ask(String text, String actionName, Runnable action) {
+        question.setText(text);
+        confirm.setText(actionName);
         pending = action;
-        load.getParent().setVisible(false);
-        confirm.getParent().setVisible(true);
+        actions.setVisible(false);
+        prompt.setVisible(true);
         name.setDisabled(true);
+        getStage().setKeyboardFocus(null);
+    }
+
+    private void confirm() {
+        Runnable action = pending;
+        clearPrompt();
+        if (action != null) action.run();
     }
 
     private void clearPrompt() {
         pending = null;
         message.setText("");
-        load.getParent().setVisible(true);
-        confirm.getParent().setVisible(false);
+        actions.setVisible(true);
+        prompt.setVisible(false);
         name.setDisabled(false);
     }
 
+    private String defaultName() {
+        return selected.index == 0 ? "Quick Save" : "Save " + selected.index;
+    }
+
     private void write() {
-        Path path = SaveGame.slot(selected);
+        Path path = selected.path;
         String title = name.getText().trim();
+        String saveName = title.isEmpty() ? defaultName() : title;
         Runnable commit = () -> {
             try {
-                writer.write(path, title.isEmpty() ? (selected == 0 ? "Quick Save" : "Save " + selected) : title);
+                writer.write(path, saveName);
                 dismiss();
             } catch (Exception e) {
                 Gdx.app.error("Save", "Write failed", e);
@@ -238,14 +386,14 @@ final class SaveGameDialog extends Table {
             }
         };
         if (Files.exists(path)) {
-            ask("Overwrite the selected save?", commit);
+            ask("Overwrite " + selected.description() + "?", "Overwrite", commit);
         } else {
             commit.run();
         }
     }
 
     private void load() {
-        Path path = SaveGame.slot(selected);
+        Path path = selected.path;
         Runnable open = () -> {
             busy = true;
             message.setText("Loading Britannia...");
@@ -262,16 +410,16 @@ final class SaveGameDialog extends Table {
         if (writer == null) {
             open.run();
         } else {
-            ask("Load this save and discard unsaved progress?", open);
+            ask("Load " + selected.description() + " and discard unsaved progress?", "Load", open);
         }
     }
 
     private void delete() {
-        Path path = SaveGame.slot(selected);
-        ask("Permanently delete the selected save?", () -> {
+        Path path = selected.path;
+        ask("Permanently delete " + selected.description() + "?", "Delete", () -> {
             try {
                 Files.delete(path);
-                refresh(selected);
+                selected.refresh();
                 select(selected);
             } catch (IOException e) {
                 message.setText("Could not delete this save.");
@@ -280,6 +428,7 @@ final class SaveGameDialog extends Table {
     }
 
     private void releasePreview() {
+        showingCurrentMap = false;
         preview.setDrawable(null);
         if (texture != null) {
             texture.dispose();

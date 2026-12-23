@@ -279,8 +279,8 @@ public class GameDataTest {
             when(batch.getTransformMatrix()).thenReturn(new Matrix4());
             when(batch.getColor()).thenReturn(new com.badlogic.gdx.graphics.Color(1, 1, 1, 1));
             Stage stage = new Stage(new ScreenViewport(), batch);
-            Ultima7.StartScreen.Start start = mock(Ultima7.StartScreen.Start.class);
-            Ultima7.StartScreen menu = new Ultima7.StartScreen(start, GameDataLoader.STATIC_DIR, stage, skin, splash);
+            StartScreen.Start start = mock(StartScreen.Start.class);
+            StartScreen menu = new StartScreen(start, GameDataLoader.STATIC_DIR, stage, skin, splash, "");
             Path directory = java.nio.file.Files.createTempDirectory("Ultima VII STATIC ");
             try (var f = new NpcSimulationTest.Fixture(10, 10, 15, NpcSimulationTest.timetable(new int[0][]))) {
                 menu.show();
@@ -291,6 +291,12 @@ public class GameDataTest {
                 assertSame(((TextureRegionDrawable) background.getDrawable()).getRegion().getTexture(), splash);
                 Label title = stage.getRoot().findActor("start-title");
                 Label subtitle = stage.getRoot().findActor("start-subtitle");
+                assertSame(title.getStyle().font, skin.getFont("splashTitle"));
+                assertSame(subtitle.getStyle().font, skin.getFont("splashSubtitle"));
+                assertSame(stage.getRoot().<Label>findActor("start-directory-label").getStyle().font, skin.getFont("medium24"));
+                for (String id : List.of("start-new-game", "load-existing-game")) {
+                    assertSame(stage.getRoot().<TextButton>findActor(id).getStyle().font, skin.getFont("medium24"));
+                }
                 assertTrue(title.getY() > splash.getHeight() - 216, "Keep title above the jewel");
                 assertTrue(subtitle.getTop() < splash.getHeight() - 275, "Keep subtitle below the jewel");
                 for (String name : List.of("start-static-directory", "start-new-game", "load-existing-game", "start-message")) {
@@ -352,21 +358,30 @@ public class GameDataTest {
                 click(stage.getRoot().findActor("load-existing-game"));
                 menu.render(0);
                 assertNotNull(stage.getRoot().findActor("save-browser"));
+                assertNull(stage.getRoot().findActor("save-write"), "The title screen only loads games");
+                assertNull(stage.getRoot().findActor("save-name"));
                 click(stage.getRoot().findActor("save-back"));
                 assertNull(stage.getRoot().findActor("save-browser"));
                 menu.resize(800, 600);
                 menu.render(0);
                 SaveGameDialog.Save writer = mock(SaveGameDialog.Save.class);
-                SaveGameDialog browser = new SaveGameDialog(stage, skin, path -> fail(), writer, true, () -> {});
+                SaveGameDialog browser = new SaveGameDialog(stage, skin, path -> fail(), writer, null, true, () -> {});
                 menu.render(0);
                 assertEquals(browser.getWidth(), 800f);
                 assertEquals(browser.getHeight(), 600f);
                 click(browser.findActor("save-slot-1"));
                 com.badlogic.gdx.scenes.scene2d.ui.TextField field = browser.findActor("save-name");
                 field.setText("Trinsic");
+                click(browser.findActor("save-slot-1"));
+                assertEquals(field.getText(), "Trinsic", "Reselecting the same slot keeps the edit");
                 click(browser.findActor("save-write"));
                 if (java.nio.file.Files.exists(SaveGame.slot(1))) {
                     verifyNoInteractions(writer);
+                    assertTrue(field.isDisabled());
+                    click(browser.findActor("save-cancel"));
+                    assertFalse(field.isDisabled());
+                    verifyNoInteractions(writer);
+                    click(browser.findActor("save-write"));
                     click(browser.findActor("save-confirm"));
                 }
                 verify(writer).write(SaveGame.slot(1), "Trinsic");
@@ -378,6 +393,16 @@ public class GameDataTest {
                 menu.render(0);
                 verify(start).open(directory, null);
                 menu.dispose();
+
+                Stage nextStage = new Stage(new ScreenViewport(), batch);
+                StartScreen returned = new StartScreen(start, directory, nextStage, skin, splash, "Britannia is saved.");
+                try {
+                    Label nextTitle = nextStage.getRoot().findActor("start-title");
+                    assertSame(nextTitle.getStyle().font, title.getStyle().font);
+                    assertEquals(nextStage.getRoot().<Label>findActor("start-message").getText().toString(), "Britannia is saved.");
+                } finally {
+                    returned.dispose();
+                }
             } finally {
                 java.nio.file.Files.deleteIfExists(directory.resolve("INITGAME.DAT"));
                 java.nio.file.Files.deleteIfExists(directory);
@@ -1243,11 +1268,18 @@ public class GameDataTest {
             assertEquals(availability.getText().toString(), "Ready to cast");
             dialog.keyDown(com.badlogic.gdx.Input.Keys.PAGE_DOWN);
             dialog.keyDown(com.badlogic.gdx.Input.Keys.PAGE_UP);
+            int[] beforeCancel = magic.counts(avatar);
             dialog.keyDown(com.badlogic.gdx.Input.Keys.ENTER);
             dialog.validate();
-            assertNotNull(dialog.findActor("spell-target-1"));
+            var avatarTarget = dialog.findActor("spell-target-0");
+            var companionTarget = dialog.findActor("spell-target-1");
+            assertEquals(avatarTarget.getY(), companionTarget.getY());
+            assertTrue(avatarTarget.getRight() < companionTarget.getX());
+            assertSame(companionTarget.hit(30, 42, true), companionTarget, "Portrait selects the target");
+            assertSame(companionTarget.hit(140, 42, true), companionTarget, "Health bar selects the target");
             dialog.keyDown(com.badlogic.gdx.Input.Keys.ESCAPE);
             assertEquals(world.actorProperties(avatar)[5], mana);
+            assertEquals(magic.counts(avatar), beforeCancel);
             assertNull(dialog.findActor("spell-target-1"));
             click(dialog.findActor("spell-reagents"));
             dialog.validate();
@@ -1264,6 +1296,7 @@ public class GameDataTest {
             int[] before = magic.counts(avatar);
             dialog.keyDown(com.badlogic.gdx.Input.Keys.ENTER);
             dialog.validate();
+            assertEquals(dialog.<Label>findActor("spell-condition-1").getText().toString(), "Poisoned");
             click(dialog.findActor("spell-target-1"));
             assertNull(dialog.getStage());
             assertEquals(world.actorProperties(avatar)[5], mana - 1);
@@ -1337,6 +1370,22 @@ public class GameDataTest {
                 ConversationPanel panel = new ConversationPanel(game.dayPalette(), skin, stage, game.staticDir, scripts, world);
                 try {
                     stage.addActor(panel);
+                    panel.fit(GameFrame.panelBounds(1456, 912, 32, 80, Ultima7.MAP_VIEWPORT_DIM));
+                    panel.act(0);
+                    PartyOverview overview = panel.findActor("party-overview");
+                    assertEquals(overview.getChildren().size, world.partyMembers().size());
+                    Label condition = overview.findActor("party-condition-0");
+                    ObjectEntry leader = world.actor(-356);
+                    world.setFlag(leader, StatusEffects.POISON, true);
+                    panel.act(.25f);
+                    assertEquals(condition.getText().toString(), "Poisoned");
+                    world.setFlag(leader, StatusEffects.POISON, false);
+                    world.setFlag(leader, 1, true);
+                    panel.act(.25f);
+                    assertEquals(condition.getText().toString(), "Asleep");
+                    world.setFlag(leader, 1, false);
+                    panel.act(.25f);
+                    assertEquals(condition.getText().toString(), "");
                     var sheet = new StatsDialog(skin, world, id -> panel.portraitTexture(id, 0), () -> {});
                     sheet.show(stage, null);
                     sheet.fit(stage);
@@ -1359,6 +1408,7 @@ public class GameDataTest {
                             0x1d,0,0, 0x39,5,0,1, 0x38,10,0,0, 0x12,0,0, 0x2f,0,0, 0x33, 0x25);
                     Usecode.Session session = new Usecode(menu).start(0x900, companion, game.flags, world);
                     panel.present(companion, session, true);
+                    assertNull(overview.getStage(), "Dialogue should have the whole panel");
                     assertEquals(session.waiting(), Usecode.Wait.CHOICE);
                     assertTrue(panel.findActor("conversation-close").isVisible());
                     assertNotNull(panel.findActor("conversation-choice-job"));
@@ -1373,6 +1423,7 @@ public class GameDataTest {
                     assertEquals(((Label) rows.getChildren().peek()).getText().toString(), "job");
                     assertEquals(session.waiting(), Usecode.Wait.DONE);
                     assertFalse(panel.isOpen());
+                    assertSame(overview.getStage(), stage);
 
                     Inventory carried = new Inventory(game.records, world.actor(-356));
                     for (int shape : new int[]{627, 340, 641}) {

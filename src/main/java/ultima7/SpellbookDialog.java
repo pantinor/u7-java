@@ -169,6 +169,11 @@ final class SpellbookDialog extends Dialog {
 
     private TextButton button(String text, String name, Runnable action) {
         TextButton button = new TextButton(text, skin);
+        onPress(button, name, action);
+        return button;
+    }
+
+    private void onPress(Button button, String name, Runnable action) {
         button.setName(name);
         button.addListener(new ChangeListener() {
             @Override
@@ -178,7 +183,6 @@ final class SpellbookDialog extends Dialog {
                 }
             }
         });
-        return button;
     }
 
     private Table spellRow(GameData.Frame frame, int id) {
@@ -337,26 +341,48 @@ final class SpellbookDialog extends Dialog {
         if (targeting && SpellCatalog.offensive(selected)) {
             showOpponents();
         } else if (targeting) {
-            details.add(heading("Choose a target")).padBottom(8).row();
-            boolean revive = selected == SpellCatalog.RESURRECT;
-            List<ObjectEntry> targets = revive ? magic.world.deadPartyNear(magic.inventory.holder) : magic.world.partyMembers();
-            if (targets.isEmpty()) {
-                status.setText("No fallen companions nearby. Place their body on the ground.");
-            }
-            for (ObjectEntry member : targets) {
-                TextButton target = button(member.npc.id == 0 ? "Avatar" : UsecodeWorld.name(member),
-                        "spell-target-" + member.npc.id, () -> commit(member));
-                target.setDisabled(!revive && magic.world.isDead(member));
-                details.add(target).growX().height(36).padBottom(4).row();
-            }
-            details.add(button("Cancel", "spell-cancel", () -> select(selected))).height(36).row();
-            status.setText("Esc cancels without spending mana or reagents.");
+            showPartyTargets();
         } else if (ingredients) {
             showSupplies();
         } else {
             showSpell(counts, stats, reason);
         }
         invalidateHierarchy();
+    }
+
+    private void showPartyTargets() {
+        details.add(heading("Choose a target for " + SpellCatalog.NAMES[selected])).padBottom(12).row();
+        boolean revive = selected == SpellCatalog.RESURRECT;
+        List<ObjectEntry> targets = revive ? magic.world.deadPartyNear(magic.inventory.holder) : magic.world.partyMembers();
+        Table grid = new Table().top();
+        grid.defaults().uniformX().growX().minWidth(0).height(86).space(8);
+        Button.ButtonStyle style = new Button.ButtonStyle();
+        style.up = skin.newDrawable("default-round", new Color(0x48453fff));
+        style.over = skin.newDrawable("default-round", new Color(0x82704eff));
+        style.down = skin.newDrawable("default-round-down", new Color(0x695331ff));
+        style.disabled = skin.newDrawable("default-round", new Color(0x30302fff));
+        for (ObjectEntry member : targets) {
+            Button target = new Button(style);
+            onPress(target, "spell-target-" + member.npc.id, () -> commit(member));
+            target.setDisabled(!revive && magic.world.isDead(member));
+            PartyOverview.Member card = new PartyOverview.Member(skin, member, portraits.apply(member.npc.id), selected);
+            card.update(magic.world);
+            target.pad(10);
+            target.add(card).grow().minWidth(0);
+            grid.add(target);
+            if (grid.getChildren().size % 2 == 0) grid.row();
+        }
+        if (targets.size() % 2 != 0) grid.add();
+        if (targets.size() > 8) {
+            ScrollPane scroll = new ScrollPane(grid, skin);
+            scroll.setScrollingDisabled(true, false);
+            details.add(scroll).grow().row();
+        } else {
+            details.add(grid).grow().row();
+        }
+        details.add(button("Cancel", "spell-cancel", () -> select(selected))).size(132, 36).padTop(12).row();
+        status.setText(targets.isEmpty() ? "No fallen companions nearby. Place their body on the ground."
+                : "Esc cancels without spending mana or reagents.");
     }
 
     private void showOpponents() {

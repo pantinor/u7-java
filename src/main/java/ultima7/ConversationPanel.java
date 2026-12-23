@@ -31,19 +31,26 @@ import ultima7.GameData.Frame;
 
 final class ConversationPanel extends Table implements Disposable {
 
-    private static final int TOPIC_BUTTON_HEIGHT = 34;
-    private static final int TOPIC_ROW_GAP = 5;
-    private static final int TOPIC_AREA_HEIGHT = 4 * (TOPIC_BUTTON_HEIGHT + TOPIC_ROW_GAP);
+    private static final int TOPIC_BUTTON_HEIGHT = 36;
+    private static final int TOPIC_GAP = 8;
+    private static final int TOPIC_AREA_HEIGHT = 4 * TOPIC_BUTTON_HEIGHT + 3 * TOPIC_GAP;
 
     private final Skin skin;
     private final Stage stage;
     private final UsecodeScheduler scripts;
     private final UsecodeWorld world;
     private final Table messages = new Table(), controls = new Table();
+    private final Table header = new Table(), overview = new Table();
+    private final Cell<Table> topRow;
+    private final PartyOverview party;
+    private final Label section, speakerName;
+    private final Image logPortrait = new Image();
     private final ScrollPane transcript, topics;
     private final Label state;
     private final Label advanceHint;
+    private final Cell<Label> hintRow;
     private final TextButton close;
+    private final TextButton.TextButtonStyle buttonStyle;
     private final GameData.Palette palette;
     private final ArrayDeque<String> announcements = new ArrayDeque<>();
     private final Image portrait = new Image();
@@ -66,19 +73,39 @@ final class ConversationPanel extends Table implements Disposable {
         this.palette = palette;
         faces = GameDataLoader.readFlex(ByteBuffer.wrap(Files.readAllBytes(staticDir.resolve("FACES.VGA"))).order(ByteOrder.LITTLE_ENDIAN));
         setName("conversation-panel");
-        pad(18);
+        pad(20);
         top();
         state = label("", "font14");
+        state.setColor(1, .58f, .5f, 1);
         state.setWrap(true);
-        Table header = new Table();
-        header.add(portrait).size(96, 96).padRight(16);
+        party = new PartyOverview(skin, world, id -> portraitTexture(id, 0));
+        overview.add(party).growX().minWidth(0).row();
+        section = GameFrame.headingLabel(skin, "");
+        overview.add(GameFrame.heading(skin, section)).growX().padTop(20).row();
+        logPortrait.setScaling(com.badlogic.gdx.utils.Scaling.fit);
+        overview.add(logPortrait).left();
+
+        header.add(portrait);
+        Table caption = new Table();
+        speakerName = GameFrame.headingLabel(skin, "");
+        caption.add(speakerName).left().row();
         advanceHint = label("Click the text or press Enter or Space", "medium16");
         advanceHint.setWrap(true);
-        header.add(advanceHint).growX().padRight(8);
+        hintRow = caption.add(advanceHint).growX();
+        header.add(caption).growX().padRight(8);
+        buttonStyle = new TextButton.TextButtonStyle(skin.get(TextButton.TextButtonStyle.class));
+        buttonStyle.font = skin.getFont("hud18");
+        buttonStyle.fontColor = GameFrame.TEXT;
+        buttonStyle.overFontColor = GameFrame.GOLD;
+        buttonStyle.up = skin.newDrawable("default-round", new Color(0x58534dff));
+        buttonStyle.over = skin.newDrawable("default-round", new Color(0x7a6a53ff));
+        buttonStyle.down = skin.newDrawable("default-round-down", new Color(0x4a4238ff));
         close = button("Close", this::close);
         close.setName("conversation-close");
-        header.add(close).width(72).right();
-        add(header).growX().padBottom(14);
+        header.add(close).size(86, 36).right();
+        header.row();
+        header.add(new Image(skin.newDrawable("white", GameFrame.BRASS))).colspan(3).height(1).growX().padTop(16);
+        topRow = add(overview).growX().minWidth(0).padBottom(16);
         row();
         messages.top().defaults().growX().left();
         messages.setTouchable(Touchable.enabled);
@@ -94,12 +121,12 @@ final class ConversationPanel extends Table implements Disposable {
         transcript.setScrollingDisabled(true, false);
         add(transcript).grow().minHeight(80);
         row();
-        controls.top().defaults().growX().padBottom(TOPIC_ROW_GAP);
+        controls.top().defaults().growX().space(TOPIC_GAP);
         topics = new ScrollPane(controls, skin);
         topics.setName("conversation-topics");
         topics.setFadeScrollBars(false);
         topics.setScrollingDisabled(true, false);
-        add(topics).growX().height(TOPIC_AREA_HEIGHT).padTop(10);
+        add(topics).growX();
         refresh();
     }
 
@@ -121,12 +148,63 @@ final class ConversationPanel extends Table implements Disposable {
         if (npc) {
             showPortrait(speaker, 0);
         }
+        updateHeader();
         invalidateHierarchy();
         scrollToLatest = true;
     }
 
     boolean isOpen() {
         return open;
+    }
+
+    String heading() {
+        if (!open) return "Party";
+        return target != null && target.npc != null ? "Conversation" : "Interaction";
+    }
+
+    private void updateHeader() {
+        if (open) {
+            topRow.setActor(header);
+            boolean hasPortrait = portrait.getDrawable() != null;
+            header.getCell(portrait).size(hasPortrait ? 96 : 0).padRight(hasPortrait ? 16 : 0);
+            hintRow.setActor(advanceHint.isVisible() ? advanceHint : null);
+            speakerName.setText(target != null && target.npc != null ? UsecodeWorld.name(target) : "");
+            return;
+        }
+        if (topRow.getActor() != overview) {
+            topRow.setActor(overview);
+            party.refresh();
+        }
+        boolean empty = !messages.hasChildren();
+        section.setText(empty ? "Shortcuts" : "Messages");
+        logPortrait.setDrawable(portrait.getDrawable());
+        boolean hasPortrait = logPortrait.getDrawable() != null;
+        overview.getCell(logPortrait).size(hasPortrait ? 72 : 0).padTop(hasPortrait ? 12 : 0);
+        if (empty) {
+            Table keys = new Table();
+            keys.defaults().spaceRight(12).spaceBottom(14);
+            shortcutRow(keys, "I", "Inventory", "Z", "Party stats");
+            shortcutRow(keys, "B", "Spellbook", "T", "Torch");
+            shortcutRow(keys, "E", "Open or close door", "Tab", "Highlight items");
+            shortcutRow(keys, "Space", "Pause", "P", "Area view");
+            shortcutRow(keys, "F2", "Save game", "F3", "Load game");
+            shortcutRow(keys, "F5", "Quick save", "F9", "Quick load");
+            messages.add(keys).growX();
+        }
+    }
+
+    private void shortcutRow(Table keys, String left, String action, String right, String other) {
+        shortcut(keys, left, action);
+        shortcut(keys, right, other);
+        keys.row();
+    }
+
+    private void shortcut(Table keys, String key, String action) {
+        Label cap = new Label(key, new Label.LabelStyle(skin.getFont("medium16"), GameFrame.GOLD));
+        cap.setAlignment(Align.center);
+        cap.getStyle().background = skin.newDrawable("default-round", new Color(0x615951ff));
+        keys.add(cap).size(56, 28);
+        keys.add(label(action, "hud18")).left().growX().uniformX();
     }
 
     void start(ObjectEntry actor) {
@@ -279,10 +357,9 @@ final class ConversationPanel extends Table implements Disposable {
         float limit = session != null && session.waiting() == Usecode.Wait.NUMBER
                 ? Math.min(210, Math.max(120, bounds.height * .3f))
                 : TOPIC_AREA_HEIGHT;
-        float height = session != null && session.waiting() == Usecode.Wait.CHOICE
-                ? TOPIC_AREA_HEIGHT : Math.min(limit, controls.getPrefHeight());
+        float height = Math.min(limit, controls.getPrefHeight());
         if (getCell(topics).getPrefHeight() != height) {
-            getCell(topics).height(height).padTop(height > 0 ? 10 : 0);
+            getCell(topics).height(height).padTop(height > 0 ? 16 : 0);
             invalidateHierarchy();
         }
     }
@@ -346,11 +423,11 @@ final class ConversationPanel extends Table implements Disposable {
     }
 
     private Label label(String text, String font) {
-        return new Label(text, new Label.LabelStyle(skin.getFont(font), new Color(0x302414ff)));
+        return new Label(text, new Label.LabelStyle(skin.getFont(font), GameFrame.TEXT));
     }
 
     private TextButton button(String text, Runnable action) {
-        TextButton button = new TextButton(text, skin);
+        TextButton button = new TextButton(text, buttonStyle);
         button.getLabel().setWrap(true);
         button.addListener(new ChangeListener() {
             @Override
@@ -363,6 +440,7 @@ final class ConversationPanel extends Table implements Disposable {
 
     private void message(String text) {
         Label body = label(text, text.startsWith("> ") ? "bold24" : "font24");
+        if (text.startsWith("> ")) body.setColor(GameFrame.GOLD);
         body.setWrap(true);
         body.setAlignment(Align.topLeft);
         messages.add(body).growX().padBottom(16);
@@ -428,7 +506,7 @@ final class ConversationPanel extends Table implements Disposable {
                         String shortcut = index < 9 ? (index + 1) + ". " : "";
                         TextButton option = button(shortcut + choice, () -> choose(choice));
                         option.setName("conversation-choice-" + choice);
-                        controls.add(option).growX().uniformX().minWidth(0).minHeight(TOPIC_BUTTON_HEIGHT).spaceRight(index % 2 == 0 ? 6 : 0);
+                        controls.add(option).growX().uniformX().minWidth(0).minHeight(TOPIC_BUTTON_HEIGHT);
                         if (++index % 2 == 0) {
                             controls.row();
                         }
@@ -469,6 +547,7 @@ final class ConversationPanel extends Table implements Disposable {
                     break;
             }
         }
+        updateHeader();
         invalidateHierarchy();
         scrollToLatest = true;
         topics.setScrollY(0);

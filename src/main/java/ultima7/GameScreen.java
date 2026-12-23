@@ -9,7 +9,6 @@ import com.badlogic.gdx.InputMultiplexer;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
@@ -53,7 +52,9 @@ public class GameScreen extends InputAdapter implements Screen {
     private final U7MapRenderer renderer;
     private final Batch batch;
     private final GameFrame frame;
-    private final Label clock = new Label("", Ultima7.SKIN, "hud");
+    private final Label clock = GameFrame.headingLabel(Ultima7.SKIN, "");
+    private final Label panelTitle = GameFrame.headingLabel(Ultima7.SKIN, "Party");
+    private final Table panelHeading = GameFrame.heading(Ultima7.SKIN, panelTitle);
     private int displayedMinute = -1, displayedWeather = -1;
     private static final String[] WEATHER_LABELS = {"", "Snow", "Storm", "Magical sparkles", "Fog", "Overcast", "Clouds"};
     private final Label characterName = new Label("", Ultima7.SKIN, "hud");
@@ -97,16 +98,23 @@ public class GameScreen extends InputAdapter implements Screen {
         }
         SpellCasting magic = aiming;
         aiming = null;
-        if (!(selection instanceof java.util.List)) return;
+        if (!(selection instanceof java.util.List)) {
+            return;
+        }
         var click = Usecode.list(selection);
         ObjectEntry item = click.get(0) instanceof ObjectEntry ? (ObjectEntry) click.get(0) : null;
         int x = Usecode.integer(click.get(1)), y = Usecode.integer(click.get(2)), z = Usecode.integer(click.get(3));
         if (tactics.paused()) {
-            if (item == null) tactics.queueTile(magic, aimedSpell, x, y, z);
-            else tactics.queueSpell(magic, aimedSpell, item);
+            if (item == null) {
+                tactics.queueTile(magic, aimedSpell, x, y, z);
+            } else {
+                tactics.queueSpell(magic, aimedSpell, item);
+            }
         } else {
             String error = item == null ? magic.castAt(aimedSpell, x, y, z) : magic.cast(aimedSpell, item);
-            if (error != null) log(error);
+            if (error != null) {
+                log(error);
+            }
         }
     }
     private final ObjectEntry avatar;
@@ -209,12 +217,12 @@ public class GameScreen extends InputAdapter implements Screen {
         batch = new SpriteBatch();
 
         stage = new Stage(viewport);
-        clock.setTouchable(Touchable.disabled);
-        clock.setAlignment(com.badlogic.gdx.utils.Align.center);
-        clock.setBounds(MAP_SCREEN_X, MAP_SCREEN_Y + MAP_VIEWPORT_DIM + 18, MAP_VIEWPORT_DIM, 46);
-        stage.addActor(clock);
+        Table clockHeading = GameFrame.heading(Ultima7.SKIN, clock);
+        clockHeading.setBounds(MAP_SCREEN_X, MAP_SCREEN_Y + MAP_VIEWPORT_DIM + 10, MAP_VIEWPORT_DIM, 52);
+        stage.addActor(clockHeading);
+        stage.addActor(panelHeading);
         torchStatus.setTouchable(Touchable.disabled);
-        torchStatus.setColor(Color.GOLD);
+        torchStatus.setColor(GameFrame.GOLD);
         torchStatus.setPosition(MAP_SCREEN_X + 12, MAP_SCREEN_Y + 12);
         torchStatus.setVisible(false);
         stage.addActor(torchStatus);
@@ -238,7 +246,7 @@ public class GameScreen extends InputAdapter implements Screen {
         npcSimulation.combat.onSound(id -> combatSounds.play(id, music.effectsVolume()));
         npcSimulation.combat.onImpact(this::showImpact);
         combatPanel.setTouchable(Touchable.disabled);
-        combatPanel.setBackground(Ultima7.SKIN.newDrawable("white", new Color(0x151614ec)));
+        combatPanel.setBackground(Ultima7.SKIN.newDrawable("white", new Color(0x262522f5)));
         combatMode.setAlignment(com.badlogic.gdx.utils.Align.center);
         combatPanel.add(combatMode).pad(4, 12, 4, 12);
         stage.addActor(combatPanel);
@@ -308,7 +316,9 @@ public class GameScreen extends InputAdapter implements Screen {
         BargeSystem boats = usecodeWorld.barges;
         ObjectEntry part = interfacePaused() || tactics.paused() || usecodeWorld.isDead(avatar) ? null : boats.shipControl();
         shipButton.setVisible(part != null);
-        if (part == null) return;
+        if (part == null) {
+            return;
+        }
         boolean seating = boats.boardingShip();
         shipButton.setDisabled(seating || scriptControlsAvatar());
         shipButton.setText(seating ? "Taking seats..." : part.shapeIndex == 781 ? "Lower plank (S)"
@@ -318,16 +328,23 @@ public class GameScreen extends InputAdapter implements Screen {
     private void useShip() {
         BargeSystem boats = usecodeWorld.barges;
         ObjectEntry part = boats.shipControl();
-        if (part == null || boats.boardingShip() || tactics.paused() || scriptControlsAvatar()) return;
+        if (part == null || boats.boardingShip() || tactics.paused() || scriptControlsAvatar()) {
+            return;
+        }
         movement.clearInput();
         tactics.cancel(avatar);
         if (part.shapeIndex == 150) {
-            if (!boats.walkAboard(part, tactics)) log("Walk across the gangplank onto the deck.");
+            if (!boats.walkAboard(part, tactics)) {
+                log("Walk across the gangplank onto the deck.");
+            }
             return;
         }
         String error = activateItem(inventory, part, ItemInteraction.Action.SCRIPT);
-        if (error != null) log(error);
-        else if (part.shapeIndex == 251 && boats.boardingShip()) log("Taking seats. Steer with the arrow keys or right-click.");
+        if (error != null) {
+            log(error);
+        } else if (part.shapeIndex == 251 && boats.boardingShip()) {
+            log("Taking seats. Steer with the arrow keys or right-click.");
+        }
     }
 
     static boolean recoveryShortcut(int key) {
@@ -380,7 +397,15 @@ public class GameScreen extends InputAdapter implements Screen {
     }
 
     private static Slider addVolumeSlider(Table control, Skin skin, String label, String name, float volume, java.util.function.Consumer<Float> change) {
-        Slider slider = new Slider(0, 100, 1, false, skin);
+        var style = new Slider.SliderStyle();
+        style.background = skin.newDrawable("white", new Color(0x534b40ff));
+        style.background.setMinHeight(4);
+        style.knobBefore = skin.newDrawable("white", GameFrame.BRASS);
+        style.knobBefore.setMinHeight(4);
+        style.knob = skin.newDrawable("white", GameFrame.GOLD);
+        style.knob.setMinWidth(8);
+        style.knob.setMinHeight(14);
+        Slider slider = new Slider(0, 100, 1, false, style);
         slider.setName(name);
         slider.setValue(Math.round(volume * 100));
         slider.addListener(new ChangeListener() {
@@ -389,7 +414,7 @@ public class GameScreen extends InputAdapter implements Screen {
                 change.accept(slider.getValue() / 100f);
             }
         });
-        control.add(new Label(label, skin, "hud16")).right().padRight(8);
+        control.add(new Label(label, new Label.LabelStyle(skin.getFont("medium16"), GameFrame.TEXT))).right().padRight(12);
         control.add(slider).minWidth(60).prefWidth(130).height(25);
         return slider;
     }
@@ -407,7 +432,9 @@ public class GameScreen extends InputAdapter implements Screen {
         characterName.setName("character-hover-name");
         characterName.setTouchable(Touchable.disabled);
         Label.LabelStyle hoverStyle = new Label.LabelStyle(characterName.getStyle());
-        hoverStyle.background = Ultima7.SKIN.newDrawable("default-round", new Color(0xfcf5bdff));
+        hoverStyle.fontColor = GameFrame.GOLD;
+        hoverStyle.background = Ultima7.SKIN.newDrawable("white", new Color(0x211f1df5));
+        hoverStyle.background.setPadding(5, 10, 5, 10);
         characterName.setStyle(hoverStyle);
         characterName.setVisible(false);
         stage.addActor(characterName);
@@ -545,11 +572,6 @@ public class GameScreen extends InputAdapter implements Screen {
             return;
         }
 
-        if (saves != null) {
-            stage.act(delta);
-            stage.draw();
-            return;
-        }
         // A conversation owns the transcript until it closes.
         while (!conversation.isOpen() && !progressNotices.isEmpty()) {
             log(progressNotices.removeFirst());
@@ -613,12 +635,16 @@ public class GameScreen extends InputAdapter implements Screen {
         renderer.selectActors(interfacePaused() || tactics.member == avatar ? null : tactics.member, interfacePaused() ? null : tactics.target);
         renderer.render(Gdx.input.isKeyPressed(Keys.TAB) && !worldPaused());
         updateMapHover(Gdx.input.getX(), Gdx.input.getY());
-        conversation.fit(GameFrame.panelBounds(viewport.getWorldWidth(), viewport.getWorldHeight(), MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM));
+        Rectangle panel = GameFrame.panelBounds(viewport.getWorldWidth(), viewport.getWorldHeight(), MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM);
+        conversation.fit(panel);
+        panelTitle.setText(conversation.heading());
+        panelHeading.setVisible(conversation.isVisible());
+        panelHeading.setBounds(panel.x, panel.y + panel.height + 10, panel.width, 52);
 
         batch.setProjectionMatrix(stage.getCamera().combined);
         batch.begin();
 
-        frame.draw(batch, viewport.getWorldWidth(), viewport.getWorldHeight(), MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM);
+        frame.draw(batch, viewport.getWorldWidth(), viewport.getWorldHeight(), MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM, panel);
         spellSprites.draw(batch, npcSimulation.elapsedSeconds(), POINTER_X - mapPixelCoords.x, POINTER_Y - mapPixelCoords.y,
                 unitScale, MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM);
         drawCombat();
@@ -660,7 +686,9 @@ public class GameScreen extends InputAdapter implements Screen {
 
     @Override
     public boolean keyDown(int keycode) {
-        if (conversation.choosingBook()) return conversation.keyDown(keycode);
+        if (conversation.choosingBook()) {
+            return conversation.keyDown(keycode);
+        }
         if (inventoryDialog != null && inventoryDialog.searching() && partyChoice == null
                 && reading == null && sign == null && clothMap == null) {
             return inventoryDialog.searchKey(keycode);
@@ -674,8 +702,11 @@ public class GameScreen extends InputAdapter implements Screen {
                 selectTarget(0);
             } else if (keycode == Keys.I && !inventoryKeyHeld) {
                 inventoryKeyHeld = true;
-                if (inventoryDialog == null) openInventory();
-                else dismissInventory();
+                if (inventoryDialog == null) {
+                    openInventory();
+                } else {
+                    dismissInventory();
+                }
             }
             return true;
         }
@@ -769,7 +800,9 @@ public class GameScreen extends InputAdapter implements Screen {
             return true;
         }
         if (keycode == Keys.S && !interfacePaused() && shipButton.isVisible()) {
-            if (!shipKeyHeld) useShip();
+            if (!shipKeyHeld) {
+                useShip();
+            }
             shipKeyHeld = true;
             return true;
         }
@@ -845,15 +878,21 @@ public class GameScreen extends InputAdapter implements Screen {
         if (direction == null) {
             return false;
         }
-        if (!usecodeWorld.onDeck(avatar) || tactics.order(avatar) != null) tactics.cancel(avatar);
+        if (!usecodeWorld.onDeck(avatar) || tactics.order(avatar) != null) {
+            tactics.cancel(avatar);
+        }
         movement.press(direction);
         return true;
     }
 
     @Override
     public boolean keyUp(int keycode) {
-        if (keycode == Keys.S) shipKeyHeld = false;
-        if (keycode == Keys.T) torchHeld = false;
+        if (keycode == Keys.S) {
+            shipKeyHeld = false;
+        }
+        if (keycode == Keys.T) {
+            torchHeld = false;
+        }
         if (keycode == Keys.SPACE) {
             pauseHeld = false;
         }
@@ -927,7 +966,9 @@ public class GameScreen extends InputAdapter implements Screen {
         goTo = new GoToDialog(game, Ultima7.SKIN, movement.getX(), movement.getY(),
                 npcSimulation.carpetDestination(), (x, y, lift, boardCarpet) -> {
             if (boardCarpet) {
-                if (!npcSimulation.teleportToCarpet()) return false;
+                if (!npcSimulation.teleportToCarpet()) {
+                    return false;
+                }
                 movement.syncFromScript();
             } else {
                 movement.clearInput();
@@ -1067,7 +1108,6 @@ public class GameScreen extends InputAdapter implements Screen {
         inventoryDialog.open(stage);
     }
 
-
     private String dropAtMapPoint(Inventory source, ObjectEntry item, float uiX, float uiY, boolean fromMap) {
         if (uiX < MAP_SCREEN_X || uiX >= MAP_SCREEN_X + MAP_VIEWPORT_DIM
                 || uiY < MAP_SCREEN_Y || uiY >= MAP_SCREEN_Y + MAP_VIEWPORT_DIM) {
@@ -1156,7 +1196,9 @@ public class GameScreen extends InputAdapter implements Screen {
                 openSpellbook(item);
                 break;
             case FOOD:
-                if (!carried && !collision.canReach(avatar, item)) return "Move closer to " + itemNames.name(item) + ".";
+                if (!carried && !collision.canReach(avatar, item)) {
+                    return "Move closer to " + itemNames.name(item) + ".";
+                }
                 openPartyChoice(item);
                 break;
             case TORCH:
@@ -1165,7 +1207,9 @@ public class GameScreen extends InputAdapter implements Screen {
                 openClothMap();
                 break;
             case UNLOCK:
-                if (!usecodeWorld.unlock(item)) return item.shapeIndex == 522 ? "Chest is locked." : "That container is sealed.";
+                if (!usecodeWorld.unlock(item)) {
+                    return item.shapeIndex == 522 ? "Chest is locked." : "That container is sealed.";
+                }
                 break;
             case CONTAINER:
                 openInventory(item);
@@ -1173,15 +1217,21 @@ public class GameScreen extends InputAdapter implements Screen {
             case WINCH:
                 return portcullises.activate(item, movement.getX(), movement.getY(), movement.getLift(), movement.getHeight()).message;
             case SWITCH:
-                if (!scripts.activateWallControl(item)) return "Move closer to the switch or lever.";
+                if (!scripts.activateWallControl(item)) {
+                    return "Move closer to the switch or lever.";
+                }
                 break;
             case DOOR:
-                if (!collision.canReachControl(avatar, item)) return "Move closer to the door.";
+                if (!collision.canReachControl(avatar, item)) {
+                    return "Move closer to the door.";
+                }
                 return doors.toggle(item, movement.getX(), movement.getY(), movement.getLift(), movement.getHeight()).message;
             case READ:
             case SCRIPT:
             case BED:
-                if (!scripts.hasItemScript(item)) return "No use action for " + itemNames.name(item) + ".";
+                if (!scripts.hasItemScript(item)) {
+                    return "No use action for " + itemNames.name(item) + ".";
+                }
                 if (!carried && action == ItemInteraction.Action.SCRIPT && item.shapeIndex != 292
                         && item.shapeIndex != 873 && !collision.canReach(avatar, item)
                         && !(BargeSystem.control(item.shapeIndex) && usecodeWorld.barges.under(item) != null
@@ -1193,7 +1243,9 @@ public class GameScreen extends InputAdapter implements Screen {
                 for (int n = 0; n < 32 && session.waiting() == Usecode.Wait.TEXT; n++) {
                     session.advance();
                 }
-                if (session.waiting() == Usecode.Wait.ERROR) return session.error();
+                if (session.waiting() == Usecode.Wait.ERROR) {
+                    return session.error();
+                }
                 if (session.mapRequested()) {
                     openClothMap();
                 } else if (session.waiting() == Usecode.Wait.BOOK || session.waiting() == Usecode.Wait.SIGN) {
@@ -1272,7 +1324,10 @@ public class GameScreen extends InputAdapter implements Screen {
     private void updateMousePosition(int screenX, int screenY) {
         mouseUi.set(screenX, screenY);
         viewport.unproject(mouseUi);
-        mouseInMap = usecodeWorld.cameraActor == null && !conversation.choosingBook() && spellbook == null && partyChoice == null && stats == null && (targeting() || !scriptControlsAvatar()) && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
+        mouseInMap = saves == null && usecodeWorld.cameraActor == null && !conversation.choosingBook()
+                && spellbook == null && partyChoice == null && stats == null && (targeting() || !scriptControlsAvatar())
+                && goTo == null && inventoryDialog == null && clothMap == null && reading == null && sign == null
+                && !peek.isVisible() && mouseUi.x >= MAP_SCREEN_X && mouseUi.x < MAP_SCREEN_X + MAP_VIEWPORT_DIM
                 && mouseUi.y >= MAP_SCREEN_Y && mouseUi.y < MAP_SCREEN_Y + MAP_VIEWPORT_DIM
                 && !(shipButton.isVisible() && shipButton.hit(mouseUi.x - shipButton.getX(), mouseUi.y - shipButton.getY(), true) != null);
     }
@@ -1317,14 +1372,18 @@ public class GameScreen extends InputAdapter implements Screen {
 
     @Override
     public boolean mouseMoved(int screenX, int screenY) {
-        if (conversation.choosingBook()) return false;
+        if (conversation.choosingBook()) {
+            return false;
+        }
         updateMousePosition(screenX, screenY);
         return mouseInMap;
     }
 
     @Override
     public boolean touchDown(int screenX, int screenY, int pointer, int button) {
-        if (conversation.choosingBook()) return false;
+        if (conversation.choosingBook()) {
+            return false;
+        }
         if (reading != null || sign != null) {
             return false;
         }
@@ -1338,9 +1397,13 @@ public class GameScreen extends InputAdapter implements Screen {
                 selectTarget(0);
                 return true;
             }
-            if (inventoryDialog != null) return false;
+            if (inventoryDialog != null) {
+                return false;
+            }
             ObjectEntry target = objectAt(screenX, screenY);
-            if (!mouseInMap || button != Buttons.LEFT) return false;
+            if (!mouseInMap || button != Buttons.LEFT) {
+                return false;
+            }
             if (target != null) {
                 selectTarget(ItemInteraction.target(target));
             } else {
@@ -1408,7 +1471,9 @@ public class GameScreen extends InputAdapter implements Screen {
                 cancelDrag();
                 movement.clearInput();
                 String message = activateItem(inventory, clicked, ItemInteraction.action(inventory, clicked, false, false));
-                if (message != null) log(message);
+                if (message != null) {
+                    log(message);
+                }
                 return true;
             }
             if (canStartDrag(clicked)) {
@@ -1654,7 +1719,9 @@ public class GameScreen extends InputAdapter implements Screen {
             float w = f == null ? 5 : f.width * unitScale, h = f == null ? 5 : f.height * unitScale;
             float left = x - w / 2, bottom = y - h / 2;
             if (left < MAP_SCREEN_X || bottom < MAP_SCREEN_Y || left + w > MAP_SCREEN_X + MAP_VIEWPORT_DIM
-                    || bottom + h > MAP_SCREEN_Y + MAP_VIEWPORT_DIM) continue;
+                    || bottom + h > MAP_SCREEN_Y + MAP_VIEWPORT_DIM) {
+                continue;
+            }
             if (f != null && f.texture != null) {
                 batch.draw(f.texture, left, bottom, w, h);
             } else {
@@ -1783,7 +1850,7 @@ public class GameScreen extends InputAdapter implements Screen {
                 return;
             }
             if (recoveryLoad(key)) {
-                saves = new SaveGameDialog(stage, Ultima7.SKIN, loader, null, false, () -> saves = null);
+                saves = new SaveGameDialog(stage, Ultima7.SKIN, loader, () -> saves = null);
                 return;
             }
             byte[] picture = SaveGameDialog.screenshot(renderer);
@@ -1794,79 +1861,11 @@ public class GameScreen extends InputAdapter implements Screen {
             if (key == Keys.F5) {
                 writer.write(SaveGame.slot(0), "Quick Save");
             } else {
-                saves = new SaveGameDialog(stage, Ultima7.SKIN, loader, writer, key == Keys.F2, () -> saves = null);
+                saves = new SaveGameDialog(stage, Ultima7.SKIN, loader, writer, picture, key == Keys.F2, () -> saves = null);
             }
         } catch (Exception e) {
             Gdx.app.error("Saved games", "Operation failed", e);
             log(key == Keys.F9 ? "No readable quick save." : "Could not save game.");
-        }
-    }
-
-    private static final class GameFrame {
-
-        private static final int BORDER = 18;
-        private static final int RIGHT_MARGIN = 14;
-        private static final int TOP_MARGIN = 46;
-        private static final Color BACKGROUND = new Color(0xfcf5bdff);
-        private static final Color OUTER_GOLD = new Color(0xeea000ff);
-        private static final Color MIDDLE_GOLD = new Color(0xffd21aff);
-        private static final Color INNER_GOLD = new Color(0xffe05aff);
-        private final Texture pixel;
-
-        GameFrame(Texture pixel) {
-            this.pixel = pixel;
-        }
-
-        static Rectangle panelBounds(float width, float height, int mapX, int mapY, int mapSize) {
-            float x = mapX + mapSize + BORDER - 6;
-            float y = mapY - BORDER;
-            return new Rectangle(x + BORDER, y + BORDER,
-                    Math.max(0, width - RIGHT_MARGIN - x - BORDER * 2),
-                    Math.max(0, height - TOP_MARGIN - y - BORDER * 2));
-        }
-
-        void draw(Batch batch, float width, float height, int mapX, int mapY, int mapSize) {
-            float savedColor = batch.getPackedColor();
-            try {
-
-                fill(batch, 0, 0, width, mapY, BACKGROUND);
-                fill(batch, 0, mapY + mapSize, width, height - mapY - mapSize, BACKGROUND);
-                fill(batch, 0, mapY, mapX, mapSize, BACKGROUND);
-                fill(batch, mapX + mapSize, mapY, width - mapX - mapSize, mapSize, BACKGROUND);
-
-                border(batch, mapX - BORDER, mapY - BORDER, mapSize + BORDER * 2, mapSize + BORDER * 2);
-
-                float panelX = mapX + mapSize + BORDER - 6;
-                float panelY = mapY - BORDER;
-                float panelWidth = width - RIGHT_MARGIN - panelX;
-                float panelHeight = height - TOP_MARGIN - panelY;
-                if (panelWidth > BORDER * 2 && panelHeight > BORDER * 2) {
-                    border(batch, panelX, panelY, panelWidth, panelHeight);
-                }
-            } finally {
-                batch.setPackedColor(savedColor);
-            }
-        }
-
-        private void border(Batch batch, float x, float y, float width, float height) {
-            stroke(batch, x, y, width, height, OUTER_GOLD);
-            stroke(batch, x + 6, y + 6, width - 12, height - 12, MIDDLE_GOLD);
-            stroke(batch, x + 12, y + 12, width - 24, height - 24, INNER_GOLD);
-        }
-
-        private void stroke(Batch batch, float x, float y, float width, float height, Color color) {
-            fill(batch, x, y, width, 6, color);
-            fill(batch, x, y + height - 6, width, 6, color);
-            fill(batch, x, y + 6, 6, height - 12, color);
-            fill(batch, x + width - 6, y + 6, 6, height - 12, color);
-        }
-
-        private void fill(Batch batch, float x, float y, float width, float height, Color color) {
-            if (width <= 0 || height <= 0) {
-                return;
-            }
-            batch.setColor(color);
-            batch.draw(pixel, x, y, width, height);
         }
     }
 

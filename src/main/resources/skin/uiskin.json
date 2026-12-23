@@ -61,12 +61,14 @@
             "minFilter": "Linear",
             "size": 24
         },
-        "splashMenu": {
-            "file": "fonts/ultima.ttf",
+        "splashSubtitle": {
+            "file": "fonts/Cinzel.ttf",
             "magFilter": "Linear",
             "minFilter": "Linear",
-            "size": 27,
-            "spaceX": 1
+            "size": 36,
+            "characters": " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+            "borderWidth": 1.5,
+            "shadowOffsetY": 2
         },
         "hud18": {
             "file": "fonts/AlegreyaSans-Regular.ttf",
