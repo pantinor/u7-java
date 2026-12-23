@@ -161,8 +161,8 @@ final class ConversationPanel extends Table implements Disposable {
         }
     }
 
-    boolean pendingText() {
-        return automatic && session != null && session.waiting() == Usecode.Wait.TEXT;
+    boolean requiresResponse() {
+        return session != null && (session.arrestPending() || automatic && session.waiting() == Usecode.Wait.TEXT);
     }
 
     void present(ObjectEntry actor, Usecode.Session session, boolean automatic) {
@@ -229,6 +229,9 @@ final class ConversationPanel extends Table implements Disposable {
     }
 
     void close() {
+        if (requiresResponse()) {
+            return;
+        }
         if (choosingBook()) {
             pickBook(-1);
             return;
@@ -313,7 +316,7 @@ final class ConversationPanel extends Table implements Disposable {
             else if (key >= Keys.NUM_1 && key <= Keys.NUM_9) pickBook(key - Keys.NUM_1);
             return true;
         }
-        if (key == Keys.ESCAPE && !pendingText()) {
+        if (key == Keys.ESCAPE) {
             close();
             return true;
         }
@@ -396,7 +399,7 @@ final class ConversationPanel extends Table implements Disposable {
         portrait.setDrawable(null);
         state.setText("");
         advanceHint.setVisible(session != null && session.waiting() == Usecode.Wait.TEXT);
-        close.setVisible(open && !pendingText());
+        close.setVisible(open && !requiresResponse());
         if (open && session == null) {
             message("This character has no conversation script.");
         } else if (open) {

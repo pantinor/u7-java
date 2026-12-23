@@ -61,6 +61,13 @@
             "minFilter": "Linear",
             "size": 24
         },
+        "splashMenu": {
+            "file": "fonts/ultima.ttf",
+            "magFilter": "Linear",
+            "minFilter": "Linear",
+            "size": 27,
+            "spaceX": 1
+        },
         "hud18": {
             "file": "fonts/AlegreyaSans-Regular.ttf",
             "magFilter": "Linear",

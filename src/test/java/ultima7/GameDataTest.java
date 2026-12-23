@@ -289,6 +289,10 @@ public class GameDataTest {
                 menu.render(0);
                 Image background = stage.getRoot().findActor("start-splash");
                 assertSame(((TextureRegionDrawable) background.getDrawable()).getRegion().getTexture(), splash);
+                Label title = stage.getRoot().findActor("start-title");
+                Label subtitle = stage.getRoot().findActor("start-subtitle");
+                assertTrue(title.getY() > splash.getHeight() - 216, "Keep title above the jewel");
+                assertTrue(subtitle.getTop() < splash.getHeight() - 275, "Keep subtitle below the jewel");
                 for (String name : List.of("start-static-directory", "start-new-game", "load-existing-game", "start-message")) {
                     Actor control = stage.getRoot().findActor(name);
                     Vector2 lower = control.localToActorCoordinates(background, new Vector2());
@@ -1007,19 +1011,38 @@ public class GameDataTest {
         assertFalse(world.isDead(fallen));
         assertTrue(CombatAI.distance(avatar, fallen) < 10);
 
-        // Submit to arrest outside Trinsic, without gold for the optional bribe.
+        // Compare the same owned food script in Skara Brae and Paws.
         var pending = new Usecode.Session[1];
-        var guards = new UsecodeScheduler(code, game.flags, world, new WorldCollision(game.regions, game.records),
+        var guardMap = new WorldCollision(game.regions, game.records);
+        var guards = new UsecodeScheduler(code, game.flags, world, guardMap,
                 (actor, session) -> pending[0] = session, message -> assertFalse(message.contains("failed"), message));
         var members = world.partyMembers();
         inventory.remove(members, inventory.count(members, 644, -1, -1), 644, -1, -1);
         world.setFlag(avatar, 1, false);
-        world.actorProperties(avatar)[9] = 0;
+        var motion = new ActorMotion(guardMap, avatar);
+        assertTrue(motion.move(330, 1627, 0));
+        int before = world.actors().size();
+        ObjectEntry meal = inventory.create(377, 0, 0);
+        assertTrue(guards.place(meal, 331, 1627, 0));
+        world.intrinsic(0x21, new Object[]{avatar, 9, -31}, avatar);
+        world.feed(meal, avatar);
+        assertNull(meal.currentChunk);
+        world.intrinsic(0x7c, new Object[0], avatar);
+        assertEquals(world.actors().size(), before, "Neither guard intrinsic should spawn a guard here");
+        guards.update(0, 12);
+        assertNull(pending[0], "No arrest in Skara Brae");
+
+        // Paws supports arrests, but attack_avatar alone does not create reinforcements.
+        assertTrue(motion.move(836, 1733, 0));
+        before = world.actors().size();
+        world.intrinsic(0x7c, new Object[0], avatar);
+        assertEquals(world.actors().size(), before);
+        world.intrinsic(0x21, new Object[]{avatar, 9, -31}, avatar);
         ObjectEntry food = inventory.create(377, 0, 0);
         assertTrue(guards.place(food, 837, 1733, 1));
         world.feed(food, avatar);
         guards.update(0, 12);
-        assertNotNull(pending[0], "Eating owned food must summon a guard");
+        assertNotNull(pending[0], "Eating owned food in Paws must summon a guard");
         OriginalConversationTest.settle(pending[0]);
         assertTrue(pending[0].choices().contains("Yes"), pending[0].choices().toString());
         pending[0].choose("Yes");
@@ -1257,6 +1280,42 @@ public class GameDataTest {
         }
     }
 
+    private void checkArrestPanel(ConversationPanel panel, GameData game, UsecodeWorld world) throws Exception {
+        // Force the original guard script's bribe branch without spending party gold.
+        ObjectEntry guard = world.actor(-258);
+        var attacks = new java.util.ArrayList<Object>();
+        var arrest = new Usecode(game.staticDir.resolve("USECODE")).start(Usecode.ARREST, guard, game.flags,
+                (id, args, caller) -> {
+                    if (id == 0x18) return List.of(836, 1733, 0);
+                    if (id == 0x28) return 101;
+                    if (id == 0x10) return 1;
+                    if (id == 0x7c) {
+                        attacks.add(caller);
+                        return 0;
+                    }
+                    return world.intrinsic(id, args, caller);
+                });
+        panel.present(guard, arrest, true);
+        TextButton close = panel.findActor("conversation-close");
+        assertEquals(arrest.waiting(), Usecode.Wait.CHOICE, arrest.error());
+        assertFalse(close.isVisible());
+        panel.close();
+        assertTrue(panel.keyDown(com.badlogic.gdx.Input.Keys.ESCAPE));
+        assertTrue(panel.isOpen());
+        panel.keyDown(com.badlogic.gdx.Input.Keys.NUM_1 + arrest.choices().indexOf("Yes"));
+        for (int i = 0; i < 2; i++) {
+            assertEquals(arrest.waiting(), Usecode.Wait.NUMBER, arrest.error());
+            assertFalse(close.isVisible());
+            panel.close();
+            assertTrue(panel.keyDown(com.badlogic.gdx.Input.Keys.ESCAPE));
+            assertTrue(panel.isOpen());
+            panel.<com.badlogic.gdx.scenes.scene2d.ui.TextField>findActor("conversation-number").setText("0");
+            panel.keyDown(com.badlogic.gdx.Input.Keys.ENTER);
+        }
+        assertEquals(attacks.size(), 1);
+        assertFalse(panel.isOpen());
+    }
+
     private void checkPartyInventory(GameData game) throws Exception {
         com.badlogic.gdx.Input input = Gdx.input;
         com.badlogic.gdx.Files files = Gdx.files;
@@ -1294,12 +1353,14 @@ public class GameDataTest {
                     assertEquals(((Label) rows.getChildren().get(0)).getText().toString(), "Iolo: First");
                     assertEquals(((Label) rows.getChildren().get(1)).getText().toString(), "Petre: Second");
 
+                    checkArrestPanel(panel, game, world);
                     byte[] menu = UsecodeTest.function(0x900, 0, 1, "job\0Hello\0Welcome\0", new int[0],
                             0x1c,4,0, 0x33, 0x1c,10,0, 0x33,
                             0x1d,0,0, 0x39,5,0,1, 0x38,10,0,0, 0x12,0,0, 0x2f,0,0, 0x33, 0x25);
                     Usecode.Session session = new Usecode(menu).start(0x900, companion, game.flags, world);
                     panel.present(companion, session, true);
                     assertEquals(session.waiting(), Usecode.Wait.CHOICE);
+                    assertTrue(panel.findActor("conversation-close").isVisible());
                     assertNotNull(panel.findActor("conversation-choice-job"));
                     assertEquals(((Label) rows.getChildren().first()).getText().toString(), "Hello");
                     assertEquals(((Label) rows.getChildren().peek()).getText().toString(), "Welcome");

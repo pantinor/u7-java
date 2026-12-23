@@ -19,6 +19,7 @@ import java.util.Objects;
 final class Usecode {
 
     static final int NPC_PROXIMITY = 0, DOUBLE_CLICK = 1, INTERNAL = 2, EGG_PROXIMITY = 3, WEAPON = 4;
+    static final int ARREST = 0x625;
 
     interface World {
 
@@ -147,6 +148,12 @@ final class Usecode {
 
         Wait waiting() {
             return wait;
+        }
+
+        boolean arrestPending() {
+            // The prompts run in nested functions (090A for Yes/No, 084B for gold).
+            Frame root = frames.peekLast();
+            return root != null && root.fun.id == ARREST && initialEvent == DOUBLE_CLICK;
         }
 
         List<String> transcript() {

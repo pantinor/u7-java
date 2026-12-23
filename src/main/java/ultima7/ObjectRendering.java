@@ -14,7 +14,6 @@ import static ultima7.GameData.TILE_DIM;
 
 final class ObjectRendering {
 
-    // Exult's visible_frames: swap strike sets and bow/kneel, then try standing.
     private static final int[] ALTERNATE_POSE = {0, 0, 0, 0, 7, 8, 9, 4, 5, 6, 0, 12, 11, 0, 9, 3};
     private final IdentityHashMap<Frame, Frame> actorSprites = new IdentityHashMap<>();
     private final List<ShapeRecord> records;

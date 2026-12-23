@@ -136,6 +136,7 @@ public class Ultima7 extends Game {
         private SaveGameDialog saves;
         private final Stage stage;
         private final Group artwork = new Group();
+        private final SplashTitle title;
         private final Label message;
         private boolean requested;
         private boolean loading;
@@ -149,6 +150,7 @@ public class Ultima7 extends Game {
             background.setTouchable(Touchable.disabled);
             artwork.setSize(splash.getWidth(), splash.getHeight());
             artwork.addActor(background);
+            title = new SplashTitle(artwork);
             stage.addActor(artwork);
 
             // The gold frame spans (750, 607) to (1279, 910) from the top left of splash.png.
@@ -159,7 +161,8 @@ public class Ultima7 extends Game {
             artwork.addActor(menu);
 
             Color gold = new Color(0xffda91ff);
-            Label label = new Label("STATIC Directory", new Label.LabelStyle(skin.getFont("title24"), gold));
+            var menuFont = skin.getFont("splashMenu");
+            Label label = new Label("STATIC Directory", new Label.LabelStyle(menuFont, gold));
             Table heading = new Table();
             heading.add(new Image(skin.newDrawable("white", gold))).growX().height(1);
             heading.add(label).padLeft(16).padRight(16);
@@ -184,7 +187,7 @@ public class Ultima7 extends Game {
             message.setAlignment(Align.center);
 
             TextButton.TextButtonStyle button = new TextButton.TextButtonStyle();
-            button.font = skin.getFont("title24");
+            button.font = menuFont;
             button.fontColor = gold;
             button.overFontColor = Color.WHITE;
             button.up = skin.newDrawable("default-round", new Color(0x534e85ff));
@@ -284,6 +287,7 @@ public class Ultima7 extends Game {
             if (saves != null) {
                 saves.dispose();
             }
+            title.dispose();
             stage.dispose();
         }
     }

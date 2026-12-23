@@ -749,7 +749,7 @@ public class GameScreen extends InputAdapter implements Screen {
         if (conversation.isOpen() && npcSimulation.resting()) {
             return conversation.keyDown(keycode);
         }
-        if (conversation.pendingText()) {
+        if (conversation.requiresResponse()) {
             return conversation.keyDown(keycode);
         }
         if (!interfacePaused() && (!scriptControlsAvatar() || tactics.paused() || scripts.casting(avatar))) {

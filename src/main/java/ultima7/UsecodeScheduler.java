@@ -704,6 +704,14 @@ final class UsecodeScheduler {
         onArrival = listener;
     }
 
+    boolean guardsAvailable() {
+        if (avatar == null || avatar.currentChunk == null || (flags.length > 30 && flags[30] != 0)) {
+            return false;
+        }
+        int tx = x(avatar), ty = y(avatar);
+        return GuardDistrict.guarded(tx, ty) && new WorldVisibility(map).dungeonLiftAt(tx, ty) <= avatar.tz;
+    }
+
     boolean teleportParty(int tx, int ty, int lift) {
         return !arriving && relocate(avatar, tx, ty, lift, true);
     }

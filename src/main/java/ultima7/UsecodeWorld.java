@@ -32,7 +32,10 @@ final class UsecodeWorld implements Usecode.World {
     private NpcSimulation simulation;
     final WorldWeather weather = new WorldWeather();
     private UsecodeScheduler scripts;
-    enum Outcome { SAVED, LEFT, RESTART }
+
+    enum Outcome {
+        SAVED, LEFT, RESTART
+    }
     Outcome outcome;
     int speechTrack = -1;
     boolean recovering;
@@ -457,7 +460,9 @@ final class UsecodeWorld implements Usecode.World {
 
     void bindScripts(UsecodeScheduler scripts, WorldCollision map) {
         this.scripts = scripts;
-        for (ObjectEntry actor : actors.values()) actor.equipmentChanged = scripts::equipmentChanged;
+        for (ObjectEntry actor : actors.values()) {
+            actor.equipmentChanged = scripts::equipmentChanged;
+        }
         barges = new BargeSystem(this, map, objects);
     }
 
@@ -483,7 +488,9 @@ final class UsecodeWorld implements Usecode.World {
     void weaponHit(ObjectEntry attacker, ObjectEntry target, int function) {
         if (scripts != null && function > 0 && target.currentChunk != null) {
             ObjectEntry caster = function == SpellCatalog.BASE + SpellCatalog.DEATH_BOLT && isParty(attacker) ? attacker : null;
-            if (function == 0x66b || function == 0x672 || function == 0x67a) caster = attacker;
+            if (function == 0x66b || function == 0x672 || function == 0x67a) {
+                caster = attacker;
+            }
             scripts.enqueue(target, function, Usecode.WEAPON, caster);
         }
     }
@@ -526,28 +533,36 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     private void callGuards(boolean attack) {
-        if (scripts == null || avatar == null) return;
-        List<ObjectEntry> guards = new ArrayList<>();
+        if (scripts == null || !scripts.guardsAvailable()) {
+            return;
+        }
+        ObjectEntry nearest = null;
         for (ObjectEntry actor : actors.values()) {
             int shape = actor.shapeIndex;
-            if ((shape == 946 || shape == 394 || shape == 720 || shape == 806)
-                    && actor.currentChunk != null && !isParty(actor) && !isDead(actor)
-                    && Math.max(Math.abs(x(actor) - x(avatar)), Math.abs(y(actor) - y(avatar))) <= 30) {
-                guards.add(actor);
+            if (shape != 946 && shape != 394 && shape != 720 && shape != 806) {
+                continue;
             }
-        }
-        if (guards.isEmpty()) {
-            ObjectEntry guard = spawnNear(avatar, 946, CombatAI.NEUTRAL, false);
-            if (guard == null) return;
-            guards.add(guard);
+            if (actor == avatar || actor.hidden || actor.currentChunk == null || isParty(actor)
+                    || cannotAct(actor, false) || CombatAI.distance(actor, avatar) > 20) {
+                continue;
+            }
+            if (attack) {
+                setCreatureSide(actor, CombatAI.EVIL);
+                if (simulation != null) {
+                    simulation.setSchedule(actor, NpcSimulation.COMBAT);
+                }
+            } else if (nearest == null || CombatAI.distance(actor, avatar) < CombatAI.distance(nearest, avatar)) {
+                nearest = actor;
+            }
         }
         if (attack) {
-            for (ObjectEntry guard : guards) {
-                setCreatureSide(guard, CombatAI.EVIL);
-                if (simulation != null) simulation.setSchedule(guard, NpcSimulation.COMBAT);
-            }
-        } else {
-            scripts.enqueue(guards.get(0), 0x625, Usecode.DOUBLE_CLICK);
+            return;
+        }
+        if (nearest == null) {
+            nearest = spawnNear(avatar, 946, CombatAI.NEUTRAL, false);
+        }
+        if (nearest != null) {
+            scripts.enqueue(nearest, Usecode.ARREST, Usecode.DOUBLE_CLICK);
         }
     }
 
@@ -1165,9 +1180,9 @@ final class UsecodeWorld implements Usecode.World {
             case 0x73:
                 outcome = Outcome.RESTART;
                 return 0;
-            case 0x83: // Unknown in BG. Exult returns zero here too.
+            case 0x83: // Unknown
                 return 0;
-            case 0x70: // Unused Black Gate intrinsic.
+            case 0x70: // Unused
                 return 0;
             case 0x0e: {
                 final ObjectEntry center = object == null ? null : Inventory.outermost(object);
@@ -1390,8 +1405,6 @@ final class UsecodeWorld implements Usecode.World {
                     return nearby(null, integer(pos.get(0)), integer(pos.get(1)), value, integer(args[2]), mask,
                             pos.size() >= 4 ? integer(pos.get(3)) : -359, pos.size() >= 5 ? integer(pos.get(4)) : -359);
                 }
-                // A carried item's tx/ty are inventory positions. Search around its
-                // carrier (or the outermost world container), as in Exult.
                 return nearby(object == null ? null : Inventory.outermost(object), value, integer(args[2]), mask);
             case 0x37:
                 return bool(object != null && object.npc != null && isDead(object));
@@ -1817,8 +1830,6 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     private List<Object> nearby(ObjectEntry center, int tx, int ty, int shape, int distance, int mask, int quality, int frame) {
-        // BG uses a negative radius for the default search area (e.g. Trent's Soul Cage).
-        // Match Exult's find_nearby for both find_nearest and find_nearby.
         if (distance < 0) {
             distance = 24;
         }
@@ -1922,7 +1933,9 @@ final class UsecodeWorld implements Usecode.World {
         world.stoppedSeconds = stoppedSeconds;
         world.scriptOffset = scriptOffset;
         world.speechTrack = speechTrack;
-        if (cameraActor != null && visited.get(cameraActor.objectId)) world.cameraActor = cameraActor.objectId;
+        if (cameraActor != null && visited.get(cameraActor.objectId)) {
+            world.cameraActor = cameraActor.objectId;
+        }
         if (barges != null) {
             world.sailor = SaveGame.id(barges.sailor, visited);
         }
