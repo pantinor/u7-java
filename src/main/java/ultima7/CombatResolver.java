@@ -3,6 +3,7 @@ package ultima7;
 import java.util.Random;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
+import ultima7.Shapes.ShapeClass;
 
 final class CombatResolver {
 
@@ -38,7 +39,7 @@ final class CombatResolver {
             ShapeRecord body = inventory.record(actor);
             MonsterData monster = body == null ? null : body.monster;
             health = p[3];
-            human = body != null && body.getShapeClass() == Shapes.human;
+            human = body != null && body.getShapeClass() == ShapeClass.HUMAN;
             protectedActor = (flags & (1L << StatusEffects.PROTECTION)) != 0;
             powerImmunity = monster == null ? 0 : monster.powerImmunity;
             int protection = monster == null ? 0 : monster.armor;

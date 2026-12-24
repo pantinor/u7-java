@@ -261,7 +261,6 @@ final class Usecode {
         boolean selectSpellbook(int index) {
             if (wait != Wait.SPELLBOOK || index < -1 || index >= purchaseBooks.size()) return false;
             if (index == -1) {
-                // Both BG sale helpers return zero when the player declines.
                 ret(0, true);
             } else {
                 GameData.ObjectEntry book = purchaseBooks.get(index);
@@ -313,7 +312,7 @@ final class Usecode {
             }
             Frame parent = frames.peek();
             Frame frame = new Frame(function, caller, event);
-            // Object functions (< 0x800) reserve an extra, phantom itemref argument.
+
             int count = Math.max(0, function.args - (id < 0x800 ? 1 : 0));
             int available = parent == null ? 0 : stack.size() - parent.base;
             while (available++ < count) {
@@ -570,7 +569,7 @@ final class Usecode {
                         }
                         // BG spell vendors look up the first party book after confirmation
                         // and the price check. Leave teaching and payment to the original script.
-                        if (id == 0x29 && op == 0x38 && (f.fun.id == 0x923 || f.fun.id == 0x924)
+                        if (id == Intrinsic.FIND_OBJECT.id && op == 0x38 && (f.fun.id == 0x923 || f.fun.id == 0x924)
                                 && count == 4 && integer(args[0]) == -357 && integer(args[1]) == Spellbook.SHAPE
                                 && world instanceof UsecodeWorld) {
                             var books = ((UsecodeWorld) world).merchantBooks();
@@ -681,18 +680,19 @@ final class Usecode {
         }
 
         private Object intrinsic(int id, Object[] args, boolean returns) {
-            switch (id) {
-                case 0x91:
+            Intrinsic intrinsic = Intrinsic.fromId(id);
+            switch (intrinsic) {
+                case RESET_CONV_FACE:
                     speaker = initialCaller;
                     faceFrame = 0;
                     return 0;
-                case 0x03:
+                case SHOW_NPC_FACE:
                     speaker = args[0];
                     faceFrame = integer(args[1]);
                     return 0;
-                case 0x04:
+                case REMOVE_NPC_FACE:
                     return 0; // Portrait removal; transcript remains readable.
-                case 0x05:
+                case ADD_ANSWER:
                     for (Object v : list(args[0])) {
                         if (v instanceof String) {
                             answers.remove(v);
@@ -700,36 +700,36 @@ final class Usecode {
                         }
                     }
                     return 0;
-                case 0x06:
+                case REMOVE_ANSWER:
                     for (Object v : list(args[0])) {
                         answers.remove(v);
                     }
                     return 0;
-                case 0x07:
+                case PUSH_ANSWERS:
                     answerStack.push(new ArrayList<>(answers));
                     answers.clear();
                     return 0;
-                case 0x08:
+                case POP_ANSWERS:
                     if (!answerStack.isEmpty()) {
                         answers.clear();
                         answers.addAll(answerStack.pop());
                         choice = null;
                     }
                     return 0;
-                case 0x09:
+                case CLEAR_ANSWERS:
                     answers.clear();
                     return 0;
-                case 0x0a:
-                case 0x0b:
+                case SELECT_FROM_MENU:
+                case SELECT_FROM_MENU2:
                     choice = null;
                     if (answers.isEmpty()) {
-                        return id == 0x0a ? "" : 0;
+                        return intrinsic == Intrinsic.SELECT_FROM_MENU ? "" : 0;
                     }
-                    menuReturn = id == 0x0a ? 1 : 2;
+                    menuReturn = intrinsic == Intrinsic.SELECT_FROM_MENU ? 1 : 2;
                     menuPush = returns;
                     wait = Wait.CHOICE;
                     return 0;
-                case 0x0c:
+                case INPUT_NUMERIC_VALUE:
                     minimum = integer(args[0]);
                     maximum = integer(args[1]);
                     step = Math.max(1, integer(args[2]));
@@ -740,19 +740,19 @@ final class Usecode {
                     menuPush = returns;
                     wait = Wait.NUMBER;
                     return 0;
-                case 0x5e:
+                case GET_ARRAY_SIZE:
                     return args[0] instanceof List ? ((List<?>) args[0]).size() : 0;
-                case 0x55: {
+                case BOOK_MODE: {
                     Object item = first(args[0]);
                     scrollMode = item instanceof GameData.ObjectEntry && ((GameData.ObjectEntry) item).shapeIndex == 797;
                     bookMode = true;
                     return 0;
                 }
-                case 0x32:
+                case DISPLAY_RUNES:
                     sign = new SignText(integer(args[0]), args[1]);
                     wait = Wait.SIGN;
                     return 0;
-                case 0x48:
+                case DISPLAY_MAP:
                     mapRequested = true;
                     return 0;
                 default:

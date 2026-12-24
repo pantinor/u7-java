@@ -14,6 +14,7 @@ import org.testng.annotations.Test;
 import ultima7.GameData.Frame;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
+import ultima7.Shapes.ShapeClass;
 import static org.testng.Assert.*;
 
 public class NpcLoaderTest {
@@ -41,7 +42,7 @@ public class NpcLoaderTest {
     @Test public void nestedInventoryDoesNotBecomeMapObjectsOrShiftTheNextNpc() {
         CollisionTestWorld world = new CollisionTestWorld();
         world.shape(1, true, false, 1, 1, 4);
-        world.shape(2, false, false, 1, 1, 1).tfa[1] = Shapes.container;
+        world.shape(2, false, false, 1, 1, 1).tfa[1] = ShapeClass.CONTAINER.id;
         ByteBuffer data = ByteBuffer.allocate(400).order(ByteOrder.LITTLE_ENDIAN);
         data.putShort((short) 1).putShort((short) 1);
         actor(data, "Avatar", 100, 55, 166, 2, 1, 48, true, true, 18);

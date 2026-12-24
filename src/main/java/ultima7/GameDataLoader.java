@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.nio.charset.StandardCharsets;
 import ultima7.GameData.*;
+import ultima7.Shapes.ShapeClass;
 import static ultima7.GameData.CHUNKS_PER_REGION;
 import static ultima7.GameData.REGIONS_PER_AXIS;
 import static ultima7.GameData.TILES_PER_CHUNK;
@@ -340,19 +341,19 @@ final class GameDataLoader {
                 if (e.shapeIndex == 330) e.readStone(type, probability, e.quality);
                 e.tz = (bb.get() >> 4) & 0xf;
                 int data2 = read2(bb);
-                if (rec.getShapeClass() == Shapes.barge) {
+                if (rec.getShapeClass() == ShapeClass.BARGE) {
                     e.bargeWidth = type & 255;
                     e.bargeHeight = type >>> 8;
                 }
-                if (rec.getShapeClass() == Shapes.hatchable) {
+                if (rec.getShapeClass() == ShapeClass.HATCHABLE) {
                     e.egg = new EggData(type, probability, data1, data2);
                 }
             }
 
             chunk.objects.add(e);
 
-            if (len == 12 && e.egg == null && rec.getShapeClass() != Shapes.virtue_stone
-                    && rec.getShapeClass() != Shapes.barge && read2(bb, bb.position() - 8) != 0) {
+            if (len == 12 && e.egg == null && rec.getShapeClass() != ShapeClass.VIRTUE_STONE
+                    && rec.getShapeClass() != ShapeClass.BARGE && read2(bb, bb.position() - 8) != 0) {
                 e.contents.addAll(NpcLoader.readInventory(bb, records, 0));
                 for (ObjectEntry item : e.contents) {
                     item.owner = e;

@@ -11,6 +11,7 @@ import org.testng.annotations.Test;
 import ultima7.GameData.Frame;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
+import ultima7.Shapes.ShapeClass;
 import static org.testng.Assert.*;
 
 public class NpcSimulationTest {
@@ -34,7 +35,7 @@ public class NpcSimulationTest {
         Fixture(int x, int y, int type, byte[] timetable) {
             GdxNativesLoader.load();
             for (int cy = 0; cy < 8; cy++) for (int cx = 0; cx < 8; cx++) data.chunk(cx * 16, cy * 16);
-            ShapeRecord r = data.shape(100, true, false, 1, 1, 4); r.tfa[1] = Shapes.human;
+            ShapeRecord r = data.shape(100, true, false, 1, 1, 4); r.tfa[1] = ShapeClass.HUMAN.id;
             r.frames = new Frame[64];
             for (int i = 0; i < r.frames.length; i++) { r.frames[i] = new Frame(i, 0, 0, 0, 0); allocated.add(r.frames[i]); }
             avatar = person(0, 8, 8, 31); npc = person(1, x, y, type);
@@ -569,7 +570,7 @@ public class NpcSimulationTest {
         try (Fixture f = new Fixture(10, 12, 11, timetable(new int[][]{{2, 10, 10, 4}}))) {
             ShapeRecord closed = f.data.shape(270, true, false, 4, 1, 6);
             ShapeRecord open = f.data.shape(376, true, false, 1, 4, 6);
-            closed.tfa[1] = open.tfa[1] = (1 << 5) | Shapes.quality;
+            closed.tfa[1] = open.tfa[1] = (1 << 5) | ShapeClass.QUALITY.id;
             closed.frames = open.frames = f.data.records.get(100).frames;
             f.data.shape(101, true, false, 1, 1, 6);
             for (int x = 0; x < 128; x++) if (x < 9 || x > 12) f.data.object(101, x, 9, 0);

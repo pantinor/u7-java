@@ -6,6 +6,7 @@ import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
+import ultima7.Shapes.ShapeClass;
 import static org.testng.Assert.*;
 
 public class WorldVisibilityTest {
@@ -137,7 +138,7 @@ public class WorldVisibilityTest {
     public void mountainFacesAndOrdinaryRoofsDoNotCreateDungeonCoverage() {
         world.shape(195, true, false, 4, 4, 5);
         world.object(195, 16, 16, 0);
-        world.shape(156, true, false, 4, 4, 1).tfa[1] = Shapes.building;
+        world.shape(156, true, false, 4, 4, 1).tfa[1] = ShapeClass.BUILDING.id;
         world.object(156, 16, 16, 5);
         visibility.update(15, 15, 0);
         assertEquals(visibility.getDungeonLift(), 0);
@@ -170,7 +171,7 @@ public class WorldVisibilityTest {
 
     private ShapeRecord cap(int id, int xsize, int ysize) {
         ShapeRecord record = world.shape(id, true, false, xsize, ysize, 1);
-        record.tfa[1] = Shapes.building;
+        record.tfa[1] = ShapeClass.BUILDING.id;
         return record;
     }
 }

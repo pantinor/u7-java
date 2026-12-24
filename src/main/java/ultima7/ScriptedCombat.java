@@ -7,6 +7,7 @@ import java.util.List;
 import ultima7.GameData.Chunk;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
+import ultima7.Shapes.ShapeClass;
 import static ultima7.ActorMotion.x;
 import static ultima7.ActorMotion.y;
 import static ultima7.Usecode.integer;
@@ -38,7 +39,6 @@ final class ScriptedCombat {
         int weapon, tx, ty, tz;
     }
 
-    // set_to_attack only prepares the attack. The animation releases it at opcode 0x7a.
     boolean prepare(ObjectEntry actor, Object ref, int weapon, ObjectEntry caller) {
         if (!world.hasCombatant(actor) || !weapon(weapon)) {
             return false;
@@ -178,8 +178,7 @@ final class ScriptedCombat {
         }
     }
 
-    private boolean launch(ObjectEntry from, ObjectEntry target, int tx, int ty, int tz,
-            int weapon, int ammo, int sprite, int accuracy) {
+    private boolean launch(ObjectEntry from, ObjectEntry target, int tx, int ty, int tz, int weapon, int ammo, int sprite, int accuracy) {
         ShapeRecord info = map.record(weapon);
         CombatResolver.Stats actor = from.npc == null ? null : world.combatStats(from);
         ShapeRecord ammunition = map.record(ammo);
@@ -189,8 +188,6 @@ final class ScriptedCombat {
                 accuracy >= 0 ? accuracy : actor == null ? 0 : actor.combat + 6);
         if (weapon == KEG && target != null) {
             if (from == target && target.shapeIndex == KEG) {
-                // The lockpick script ignites a temporary keg, then unlocks the chest.
-                // Resolve its zero-distance impact on the next combat tick, after Usecode returns.
                 combat.projectiles.add(new Projectile(map, from, target, attack));
                 world.remove(target);
                 return true;
@@ -220,7 +217,6 @@ final class ScriptedCombat {
 
     void hitObject(ObjectEntry from, ObjectEntry target, CombatResolver.Stats attack) {
         if (target.shapeIndex == KEG && attack.usecode == SpellCatalog.BASE + SpellCatalog.IGNITE) {
-            // Ignite lights the powder on impact regardless of the caster's Strength.
             attack(world.hasCombatant(from) ? from : target, target, KEG);
             return;
         }
@@ -250,7 +246,6 @@ final class ScriptedCombat {
         return lost;
     }
 
-    // BG shape_info effective_hps. A keyed door's quality is never a durability counter.
     private int hp(ObjectEntry item) {
         int f = item.frameIndex & 31;
         switch (item.shapeIndex) {
@@ -266,7 +261,7 @@ final class ScriptedCombat {
                 return item.quality == 0 && f <= 6 && f % 4 <= 2 ? 6 : 0;
             default:
                 ShapeRecord info = map.record(item.shapeIndex);
-                return info != null && (info.getShapeClass() == 4 || info.getShapeClass() == Shapes.container)
+                return info != null && (info.getShapeClass() == ShapeClass.HAS_HP || info.getShapeClass() == ShapeClass.CONTAINER)
                         ? item.quality : 0;
         }
     }
@@ -342,7 +337,6 @@ final class ScriptedCombat {
         return paused;
     }
 
-    // Check only the active area. Snapshot candidates because fields can disappear on contact.
     void updateFields(double dt, ObjectEntry avatar) {
         fieldTimer -= dt;
         if (fieldTimer > 0 || avatar == null || avatar.currentChunk == null) {

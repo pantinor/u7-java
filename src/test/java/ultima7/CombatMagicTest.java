@@ -8,6 +8,7 @@ import org.testng.annotations.Test;
 import static org.testng.Assert.*;
 import ultima7.GameData.ObjectEntry;
 import ultima7.NpcSimulationTest.Fixture;
+import ultima7.Shapes.ShapeClass;
 
 public class CombatMagicTest {
     static final class Scene implements AutoCloseable {
@@ -21,8 +22,8 @@ public class CombatMagicTest {
         final CombatControls controls;
 
         Scene(int spell, int mana) throws Exception {
-            f.data.shape(761, false, false, 1, 1, 1).tfa[1] = Shapes.spellbook;
-            f.data.shape(842, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+            f.data.shape(761, false, false, 1, 1, 1).tfa[1] = ShapeClass.SPELLBOOK.id;
+            f.data.shape(842, false, false, 1, 1, 1).tfa[1] = ShapeClass.QUANTITY.id;
             for (int id : new int[]{72, 80, 280, 281, 408, 424, 443, 527, 540, 639, 807, 856}) {
                 f.data.shape(id, false, false, 1, 1, 1).frames = f.data.records.get(100).frames;
             }

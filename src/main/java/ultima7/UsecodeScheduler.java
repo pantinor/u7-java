@@ -437,9 +437,10 @@ final class UsecodeScheduler {
     // caster-specific queries. Party lists and story references still need the Avatar.
     private Object spellIntrinsic(int spell, ObjectEntry caster, int id, Object[] args, Object caller) {
         if (caster != null && caster != avatar && args.length > 0 && integer(args[0]) == -356) {
-            if (id == 0x87 || id == 0x18 && (spell == SpellCatalog.LOCATE || spell == SpellCatalog.REVEAL)
-                    || id == 0x1b && (spell == SpellCatalog.CONJURE || spell == SpellCatalog.DETECT_TRAP)
-                    || id == 0x20 && spell == SpellCatalog.DEATH_BOLT) {
+            if (id == Intrinsic.DIRECTION_FROM.id
+                    || id == Intrinsic.GET_OBJECT_POSITION.id && (spell == SpellCatalog.LOCATE || spell == SpellCatalog.REVEAL)
+                    || id == Intrinsic.GET_NPC_OBJECT.id && (spell == SpellCatalog.CONJURE || spell == SpellCatalog.DETECT_TRAP)
+                    || id == Intrinsic.GET_NPC_PROP.id && spell == SpellCatalog.DEATH_BOLT) {
                 args[0] = caster;
             }
         }
@@ -451,11 +452,11 @@ final class UsecodeScheduler {
         int event = automatic && caster == avatar && SpellCatalog.weaponEvent(spell)
                 ? Usecode.WEAPON : Usecode.DOUBLE_CLICK;
         Usecode.Session session = code.start(SpellCatalog.BASE + spell, caster, event, flags, (id, args, caller) -> {
-            if (id == 0x33 && tile != null) return tile;
-            if (id == 0x33 && target != null) {
+            if (id == Intrinsic.CLICK_ON_ITEM.id && tile != null) return tile;
+            if (id == Intrinsic.CLICK_ON_ITEM.id && target != null) {
                 return List.of(target, x(target), y(target), target.tz);
             }
-            if (id == 1 && world.actor(args[0]) == caster) {
+            if (id == Intrinsic.EXECUTE_USECODE_ARRAY.id && world.actor(args[0]) == caster) {
                 // The casting sequence ends in a gesture. Restore the standing pose
                 // and hold movement until the callback has run.
                 List<Object> commands = new java.util.ArrayList<>(Usecode.list(args[1]));
@@ -804,7 +805,7 @@ final class UsecodeScheduler {
                 int spell = e.function - SpellCatalog.BASE;
                 Usecode.World context = world;
                 if (e.event == Usecode.WEAPON) {
-                    context = (id, args, caller) -> id == 0x33 ? ItemInteraction.target(e.caller)
+                    context = (id, args, caller) -> id == Intrinsic.CLICK_ON_ITEM.id ? ItemInteraction.target(e.caller)
                             : spellIntrinsic(spell, e.caster, id, args, caller);
                 } else if (e.event == Usecode.INTERNAL && (spell == SpellCatalog.LOCATE || spell == SpellCatalog.CONJURE)) {
                     context = (id, args, caller) -> spellIntrinsic(spell, e.caller, id, args, caller);
@@ -876,13 +877,13 @@ final class UsecodeScheduler {
         });
     }
 
-    void restore(SaveGame save) {
+    void restore(SaveGame save, ObjectEntry[] objects) {
         partyTorch.restore(save);
         now = save.world.seconds + save.world.scriptOffset;
         nextProximity = save.scripts.nextProximity;
         proximityIndex = save.scripts.cursor;
         SaveGame.require(proximityIndex >= 0 && Double.isFinite(nextProximity), "Invalid proximity event");
-        eggs.restore(save);
+        eggs.restore(save, objects, avatar);
         for (int[] e : save.scripts.events) {
             SaveGame.require(e[0] != 0 && code.hasFunction(e[1]), "Invalid queued event");
             enqueue(save.object(e[0]), e[1], e[2], e.length > 3 ? save.object(e[3]) : null);

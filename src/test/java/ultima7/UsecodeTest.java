@@ -73,6 +73,15 @@ public class UsecodeTest {
         assertEquals(code.start(0x900, 0, flags, noWorld).transcript().get(0), "2");
     }
 
+    @Test public void unknownIntrinsicReachesWorldWithItsFullId() {
+        byte[] bytes = function(0x900, 0, 0, "", new int[0], 0x39,0x09,0x01,0,0x25);
+        int[] received = {-1};
+        Usecode.Session session = new Usecode(bytes).start(0x900, 123, new byte[4],
+                (id, args, caller) -> received[0] = id);
+        assertEquals(session.waiting(), Usecode.Wait.DONE);
+        assertEquals(received[0], 0x109); // Truncating to a byte would dispatch clear_answers.
+    }
+
     @Test public void unsupportedActionsAndRunawayScriptsStopWithoutFreezing() {
         Usecode.Session unsupported = new Usecode(function(0x900, 0, 0, "", new int[0],0x39,255,0,0,0x25))
                 .start(0x900, 0, new byte[4], noWorld);

@@ -81,7 +81,7 @@ final class StartScreen extends ScreenAdapter {
 
         Table menu = new Table();
 
-        menu.setBounds(841, artwork.getHeight() - 850, 346, 158);
+        menu.setBounds(841, artwork.getHeight() - 870, 346, 158);
 
         Table heading = new Table();
         var rule = skin.newDrawable("white", GOLD);
@@ -100,10 +100,8 @@ final class StartScreen extends ScreenAdapter {
         style.up = skin.newDrawable("default-round", new Color(0x624d43ff));
         style.over = skin.newDrawable("default-round", new Color(0x947357ff));
         style.down = skin.newDrawable("default-round-down", new Color(0x49392fff));
-        menu.add(button("New Game", "start-new-game", style, this::newGame))
-                .growX().uniformX().height(40).padRight(6);
-        menu.add(button("Load Game", "load-existing-game", style, this::loadGame))
-                .growX().uniformX().height(40).padLeft(6).row();
+        menu.add(button("New Game", "start-new-game", style, this::newGame)).growX().uniformX().height(40).padRight(6);
+        menu.add(button("Load Game", "load-existing-game", style, this::loadGame)).growX().uniformX().height(40).padLeft(6).row();
         menu.add(message).colspan(2).growX().height(38).padTop(4);
         return menu;
     }

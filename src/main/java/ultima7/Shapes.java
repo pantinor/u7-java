@@ -23,28 +23,53 @@ public class Shapes {
     }
 
     static boolean isRoofOrMountain(int sid) {
-        // Black Gate roofs, including broken, greenhouse and wagon roofs.
         if (sid == 156 || (sid >= 164 && sid <= 167) || (sid >= 169 && sid <= 176)
                 || sid == 223 || sid == 853 || sid == 891 || sid == 908 || sid == 954
                 || sid == 956 || sid == 962 || sid == 963 || sid == 966 || sid == 979) {
             return true;
         }
-        // Mountain faces can start at ground level, below the usual ceiling cutoff.
         return isDungeonCeiling(sid) || (sid >= 195 && sid <= 197) || sid == 395
                 || sid == 396 || sid == 931 || sid == 959;
     }
 
-    // TFA shape classes used by the engine
-    public static final int quality = 2;
-    public static final int quantity = 3;
-    public static final int container = 6;
-    public static final int hatchable = 7;
-    public static final int spellbook = 8;
-    public static final int barge = 9;
-    public static final int virtue_stone = 11;
-    public static final int monster = 12;
-    public static final int human = 13;
-    public static final int building = 14;
+    public enum ShapeClass {
+        UNUSABLE(0),
+        UNKNOWN_1(1),
+        QUALITY(2),
+        QUANTITY(3),
+        HAS_HP(4),
+        QUALITY_FLAGS(5),
+        CONTAINER(6),
+        HATCHABLE(7),
+        SPELLBOOK(8),
+        BARGE(9),
+        UNKNOWN_10(10),
+        VIRTUE_STONE(11),
+        MONSTER(12),
+        HUMAN(13),
+        BUILDING(14),
+        UNKNOWN_15(15),
+        UNKNOWN(-1);
+
+        public final int id;
+        private static final ShapeClass[] BY_ID = new ShapeClass[16];
+
+        static {
+            for (ShapeClass type : values()) {
+                if (type != UNKNOWN) {
+                    BY_ID[type.id] = type;
+                }
+            }
+        }
+
+        ShapeClass(int id) {
+            this.id = id;
+        }
+
+        public static ShapeClass fromId(int id) {
+            return id >= 0 && id < BY_ID.length ? BY_ID[id] : UNKNOWN;
+        }
+    }
 
     public static final Map<Integer, String> SHAPE_NAMES = new HashMap<>();
 

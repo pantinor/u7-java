@@ -13,14 +13,14 @@ const source = java('Usecode');
 const world = java('UsecodeWorld');
 const hex = (v, width = 2) => v.toString(16).toUpperCase().padStart(width, '0');
 const ids = values => [...values].sort((a,b) => a - b).map(id => hex(id, 4)).join(' ');
-const cases = (s, start, end) => {
+const dispatch = (s, start, end) => {
     const i = s.indexOf(start), j = s.indexOf(end, i);
     assert(i >= 0 && j > i, 'Inspect changed Java dispatch: ' + start);
-    return new Set([...s.slice(i, j).matchAll(/^\s*case (0x[\da-f]+):/gim)].map(m => Number(m[1])));
+    return s.slice(i, j);
 };
+const cases = (s, start, end) => new Set([...dispatch(s, start, end)
+    .matchAll(/^\s*case (0x[\da-f]+):/gim)].map(m => Number(m[1])));
 const vm = cases(source, 'switch (op)', 'default:');
-const session = cases(source, 'private Object intrinsic(', 'default:');
-const actions = cases(world, 'public Object intrinsic(', 'default:');
 const scheduler = java('UsecodeScheduler');
 const commands = cases(scheduler, 'switch (op)', 'default:');
 for (const [, lo, hi] of scheduler.matchAll(/op >= (0x[\da-f]+) && op <= (0x[\da-f]+)/gi)) {
@@ -28,6 +28,25 @@ for (const [, lo, hi] of scheduler.matchAll(/op >= (0x[\da-f]+) && op <= (0x[\da
 }
 const names = new Map([...read(exult, 'usecode/bgintrinsics.h')
     .matchAll(/USECODE_INTRINSIC_PTR\((\w+)\),\s*\/\/ (0x[\da-f]+)/gi)].map(m => [Number(m[2]), m[1]]));
+// Only dispatch labels count as handlers. The enum also describes unused slots.
+const intrinsicIds = new Map();
+for (const [, label, value] of java('BgIntrinsic').matchAll(/^\s*(\w+)\((0x[\da-f]+)\)/gim)) {
+    const id = Number(value);
+    const name = names.get(id)?.toUpperCase();
+    assert(name && (label === name || label === name + '_' + hex(id)), 'Check BG intrinsic ' + label);
+    intrinsicIds.set(label, id);
+}
+const handlers = s => {
+    const ids = new Set();
+    const body = dispatch(s, 'switch (intrinsic)', 'default:');
+    for (const [, label] of body.matchAll(/^\s*case (\w+):/gm)) {
+        assert(intrinsicIds.has(label), 'Unknown intrinsic label ' + label);
+        ids.add(intrinsicIds.get(label));
+    }
+    return ids;
+};
+const session = handlers(source);
+const actions = handlers(world);
 const opNames = new Map([...read(exult, 'usecode/opcodes.h')
     .matchAll(/UC_(\w+)\s*=\s*(0x[\da-f]+)/gi)].map(m => [Number(m[2]), m[1]]));
 const commandNames = new Map([...read(exult, 'usecode/ucscriptop.h')

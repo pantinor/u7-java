@@ -5,6 +5,7 @@ import org.testng.annotations.Test;
 import static org.testng.Assert.*;
 import ultima7.GameData.ObjectEntry;
 import ultima7.NpcSimulationTest.Fixture;
+import ultima7.Shapes.ShapeClass;
 
 public class RangedCombatTest {
     private Fixture encounter() throws IOException {
@@ -16,9 +17,9 @@ public class RangedCombatTest {
             f.data.shape(id, false, false, 1, 1, 1);
         }
         for (int id : new int[]{722, 723, 558, 560, 556, 568, 554}) {
-            f.data.records.get(id).tfa[1] = Shapes.quantity;
+            f.data.records.get(id).tfa[1] = ShapeClass.QUANTITY.id;
         }
-        f.data.records.get(630).tfa[1] = Shapes.quality;
+        f.data.records.get(630).tfa[1] = ShapeClass.QUALITY.id;
         Equipment.load(GameDataLoader.STATIC_DIR, f.data.records);
         return f;
     }

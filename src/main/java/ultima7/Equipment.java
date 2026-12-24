@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
+import ultima7.Shapes.ShapeClass;
 
 final class Equipment {
 
@@ -132,7 +133,7 @@ final class Equipment {
     }
 
     static int preferred(ObjectEntry item, ShapeRecord info) {
-        if (info == null || info.weight <= 0 || info.isNpc() || info.getShapeClass() == Shapes.hatchable) {
+        if (info == null || info.weight <= 0 || info.isNpc() || info.getShapeClass() == ShapeClass.HATCHABLE) {
             return -1;
         }
         if (item.shapeIndex == 801) {

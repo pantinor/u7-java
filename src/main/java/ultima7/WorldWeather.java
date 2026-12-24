@@ -57,6 +57,12 @@ final class WorldWeather {
         y = saved.weatherY;
     }
 
+    void discardDistantSparkles(ObjectEntry egg) {
+        if (type == SPARKLE && egg.egg.data1 == SPARKLE && egg.currentChunk != null && x == ActorMotion.x(egg) && y == ActorMotion.y(egg)) {
+            set(CLEAR, 0, 0, null);
+        }
+    }
+
     private int palette(int hour, boolean dungeon, int lights, boolean magic) {
         if (dungeon || hour < 5 || hour >= 20) {
             if (magic) {
@@ -100,8 +106,6 @@ final class WorldWeather {
         }
     }
 
-    // Work in native map pixels. Reconstruct positions from elapsed time so pausing
-    // freezes the effects and a saved game needs no particle list.
     void draw(Pixmap image, double seconds, boolean inside) {
         if (type == CLEAR || (inside && type != SPARKLE)) {
             return;
@@ -124,7 +128,6 @@ final class WorldWeather {
         }
         int count = type == STORM ? 210 : type == SNOW ? 125 : 55;
         for (int i = 0; i < count; i++) {
-            // Stable, scattered starting points avoid parallel bands of precipitation.
             int seed = i * 0x9e3779b9;
             seed ^= seed >>> 16;
             seed *= 0x85ebca6b;

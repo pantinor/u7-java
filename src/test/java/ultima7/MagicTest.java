@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.testng.annotations.Test;
 import ultima7.GameData.ObjectEntry;
+import ultima7.Shapes.ShapeClass;
 import static org.testng.Assert.*;
 
 public class MagicTest {
@@ -36,8 +37,8 @@ public class MagicTest {
 
     @Test public void combineAndPoolPreserveReagentFramesAndLocks() {
         try (var f = fixture()) {
-            f.data.shape(842, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
-            f.data.shape(522, false, false, 1, 1, 1).tfa[1] = Shapes.container;
+            f.data.shape(842, false, false, 1, 1, 1).tfa[1] = ShapeClass.QUANTITY.id;
+            f.data.shape(522, false, false, 1, 1, 1).tfa[1] = ShapeClass.CONTAINER.id;
             Inventory inventory = new Inventory(f.data.records, f.avatar);
             assertTrue(inventory.add(f.avatar, 8, 842, 0, 4));
             assertTrue(inventory.add(f.avatar, 5, 842, 0, 5));
@@ -63,8 +64,8 @@ public class MagicTest {
     @Test(dataProvider = "recoverySpells")
     public void originalRecoverySpell(int id) throws Exception {
         try (var f = fixture()) {
-            f.data.shape(761, false, false, 1, 1, 1).tfa[1] = Shapes.spellbook;
-            f.data.shape(842, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+            f.data.shape(761, false, false, 1, 1, 1).tfa[1] = ShapeClass.SPELLBOOK.id;
+            f.data.shape(842, false, false, 1, 1, 1).tfa[1] = ShapeClass.QUANTITY.id;
             f.data.shape(400, true, false, 1, 1, 3).frames = f.data.records.get(100).frames;
             List<String> lines = new ArrayList<>();
             byte[] flags = new byte[2048];
@@ -98,8 +99,8 @@ public class MagicTest {
     @Test public void originalSpellCallbacksAndCastingLimits() throws Exception {
         String directory = TestGameData.directory();
         try (var f = fixture()) {
-            f.data.shape(761, false, false, 1, 1, 1).tfa[1] = Shapes.spellbook;
-            f.data.shape(842, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+            f.data.shape(761, false, false, 1, 1, 1).tfa[1] = ShapeClass.SPELLBOOK.id;
+            f.data.shape(842, false, false, 1, 1, 1).tfa[1] = ShapeClass.QUANTITY.id;
             f.data.shape(377, false, false, 1, 1, 1).frames = f.data.records.get(100).frames;
             List<String> lines = new ArrayList<>();
             byte[] flags = new byte[2048];

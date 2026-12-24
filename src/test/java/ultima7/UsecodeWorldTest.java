@@ -3,9 +3,28 @@ package ultima7;
 import java.util.List;
 import org.testng.annotations.Test;
 import ultima7.GameData.ObjectEntry;
+import ultima7.Shapes.ShapeClass;
 import static org.testng.Assert.*;
 
 public class UsecodeWorldTest {
+    @Test public void intrinsicIdsRoundTripAndUnknownSlotsKeepTheirBehavior() {
+        for (Intrinsic intrinsic : Intrinsic.values()) {
+            assertSame(Intrinsic.fromId(intrinsic.id), intrinsic);
+        }
+        CollisionTestWorld data = new CollisionTestWorld();
+        UsecodeWorld world = new UsecodeWorld(data.regions, data.records);
+        assertEquals(world.intrinsic(0x70, new Object[0], null), 0);
+        assertEquals(world.intrinsic(0x83, new Object[0], null), 0);
+        for (int id : new int[]{0x4e, 0x64, 0xff, 0x170, -1}) {
+            try {
+                world.intrinsic(id, new Object[0], null);
+                fail("Unexpected handler for " + id);
+            } catch (UnsupportedOperationException error) {
+                assertEquals(error.getMessage(), String.format("Game action %02X is not implemented yet", id));
+            }
+        }
+    }
+
     private ObjectEntry person(CollisionTestWorld world, int id, int x, int y) {
         ObjectEntry o = new ObjectEntry(); o.shapeIndex = 100; o.tx = x; o.ty = y;
         o.npc = new NpcLoader.Npc(id, id == 0 ? "Avatar" : "Test_Person", x, y, 0, 100, 0, true, false, 0, 15);
@@ -61,9 +80,9 @@ public class UsecodeWorldTest {
         ObjectEntry avatar = person(data, 0, 1, 1);
         ObjectEntry joined = person(data, 1, 2, 2);
         ObjectEntry other = person(data, 2, 2, 2);
-        data.shape(644, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+        data.shape(644, false, false, 1, 1, 1).tfa[1] = ShapeClass.QUANTITY.id;
         data.records.get(644).weight = 1;
-        data.shape(801, false, false, 1, 1, 1).tfa[1] = Shapes.container;
+        data.shape(801, false, false, 1, 1, 1).tfa[1] = ShapeClass.CONTAINER.id;
         Inventory items = new Inventory(data.records, avatar);
         UsecodeWorld world = new UsecodeWorld(data.regions, items);
         world.intrinsic(0x1e, new Object[]{joined}, joined);
@@ -99,7 +118,7 @@ public class UsecodeWorldTest {
 
     @Test public void dialogueQueriesAndTransfersUseTheActualInventory() {
         CollisionTestWorld data = new CollisionTestWorld(); ObjectEntry avatar = person(data,0,1,1);
-        data.shape(644,false,false,1,1,1).tfa[1] = Shapes.quantity;
+        data.shape(644,false,false,1,1,1).tfa[1] = ShapeClass.QUANTITY.id;
         data.records.get(644).weight = 1;
         data.shape(377,false,false,1,1,1).weight = 1;
         UsecodeWorld w = new UsecodeWorld(data.regions, new Inventory(data.records,avatar));

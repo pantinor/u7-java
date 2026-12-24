@@ -13,6 +13,7 @@ import ultima7.GameData.Chunk;
 import ultima7.GameData.Frame;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
+import ultima7.Shapes.ShapeClass;
 import static org.testng.Assert.*;
 
 public class ObjectRenderingTest {
@@ -108,7 +109,7 @@ public class ObjectRenderingTest {
         shape(Shapes.EGG, 1, 1, 1);
         shape(Shapes.TRAP, 1, 1, 0);
         shape(157, 1, 1, 5);
-        records.get(157).tfa[1] = Shapes.hatchable;
+        records.get(157).tfa[1] = ShapeClass.HATCHABLE.id;
         ObjectEntry music = object(Shapes.EGG, 10, 10, 0);
         music.frameIndex = 2;
         ObjectEntry usecode = object(Shapes.EGG, 11, 10, 0);
@@ -126,7 +127,7 @@ public class ObjectRenderingTest {
         List<ObjectEntry> gates = new ArrayList<>();
         for (int shape : new int[]{305, 776, 777}) {
             shape(shape, 1, 1, 5);
-            records.get(shape).tfa[1] = Shapes.hatchable;
+            records.get(shape).tfa[1] = ShapeClass.HATCHABLE.id;
             gates.add(object(shape, 10 + gates.size(), 10, 0));
         }
         assertEquals(rendering.orderObjects(gates, 0, null).size(), 3);

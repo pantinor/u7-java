@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
+import ultima7.Shapes.ShapeClass;
 
 final class Inventory {
 
@@ -31,7 +32,7 @@ final class Inventory {
 
     int quantity(ObjectEntry item) {
         ShapeRecord shape = record(item);
-        return item == null ? 0 : shape != null && shape.getShapeClass() == Shapes.quantity ? Math.max(1, item.quality & 127) : 1;
+        return item == null ? 0 : shape != null && shape.getShapeClass() == ShapeClass.QUANTITY ? Math.max(1, item.quality & 127) : 1;
     }
 
     int weight(ObjectEntry item) {
@@ -52,7 +53,7 @@ final class Inventory {
 
     private boolean stackable(ObjectEntry item) {
         ShapeRecord shape = record(item);
-        return shape != null && shape.getShapeClass() == Shapes.quantity && item.inventorySlot < 0
+        return shape != null && shape.getShapeClass() == ShapeClass.QUANTITY && item.inventorySlot < 0
                 && item.contents.isEmpty() && !item.fixed && !insideLocked(item.owner);
     }
 
@@ -201,7 +202,7 @@ final class Inventory {
 
     static boolean movable(ObjectEntry item, ShapeRecord shape) {
         return item != null && !item.fixed && item.npc == null && item.egg == null && shape != null
-                && shape.weight > 0 && !shape.isNpc() && shape.getShapeClass() != Shapes.hatchable;
+                && shape.weight > 0 && !shape.isNpc() && shape.getShapeClass() != ShapeClass.HATCHABLE;
     }
 
     boolean canGrab(ObjectEntry item, WorldCollision collision) {
@@ -210,7 +211,7 @@ final class Inventory {
 
     boolean container(ObjectEntry item) {
         ShapeRecord info = record(item);
-        return item != null && item.npc == null && info != null && (item.corpse || info.getShapeClass() == Shapes.container);
+        return item != null && item.npc == null && info != null && (item.corpse || info.getShapeClass() == ShapeClass.CONTAINER);
     }
 
     ObjectEntry matchingKey(List<ObjectEntry> party, int quality) {
@@ -400,7 +401,7 @@ final class Inventory {
 
     boolean setQuantity(ObjectEntry item, int quantity) {
         ShapeRecord shape = record(item);
-        if (shape == null || shape.getShapeClass() != Shapes.quantity || quantity < 0 || quantity > MAX_STACK) {
+        if (shape == null || shape.getShapeClass() != ShapeClass.QUANTITY || quantity < 0 || quantity > MAX_STACK) {
             return false;
         }
         if (quantity == 0) {
@@ -437,7 +438,7 @@ final class Inventory {
     boolean matches(ObjectEntry item, int shape, int quality, int frame) {
         ShapeRecord info = record(item);
         return (shape < 0 || item.shapeIndex == shape) && (frame < 0 || item.frameIndex == frame)
-                && (quality < 0 || info != null && info.getShapeClass() == Shapes.quantity || item.quality == quality);
+                && (quality < 0 || info != null && info.getShapeClass() == ShapeClass.QUANTITY || item.quality == quality);
     }
 
     int count(List<ObjectEntry> roots, int shape, int quality, int frame) {
@@ -496,7 +497,7 @@ final class Inventory {
                     return List.of();
                 }
                 int units = 1;
-                if (record(item).getShapeClass() == Shapes.quantity) {
+                if (record(item).getShapeClass() == ShapeClass.QUANTITY) {
                     units = Math.min(count, MAX_STACK);
                     setQuantity(item, units);
                     while (units > 1 && weight(item) > room) {
@@ -542,8 +543,8 @@ final class Inventory {
             if (item == null) {
                 return false;
             }
-            int quantity = record(item).getShapeClass() == Shapes.quantity ? Math.min(MAX_STACK, count) : 1;
-            if (record(item).getShapeClass() == Shapes.quantity) {
+            int quantity = record(item).getShapeClass() == ShapeClass.QUANTITY ? Math.min(MAX_STACK, count) : 1;
+            if (record(item).getShapeClass() == ShapeClass.QUANTITY) {
                 setQuantity(item, quantity);
             }
             created.add(item);

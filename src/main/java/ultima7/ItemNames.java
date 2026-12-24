@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
+import ultima7.Shapes.ShapeClass;
 
 final class ItemNames {
 
@@ -52,7 +53,7 @@ final class ItemNames {
                 raw = "Item " + shape;
             }
         }
-        int quantity = shape >= 0 && shape < records.size() && records.get(shape).getShapeClass() == Shapes.quantity
+        int quantity = shape >= 0 && shape < records.size() && records.get(shape).getShapeClass() == ShapeClass.QUANTITY
                 ? Math.max(1, item.quality & 127) : 1;
         return format(raw, quantity);
     }

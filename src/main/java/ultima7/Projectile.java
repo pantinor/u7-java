@@ -3,8 +3,8 @@ package ultima7;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
 
-/** A shot keeps its launch stats and trajectory even if the shooter moves or dies. */
 final class Projectile {
+
     final ObjectEntry actor, item;
     ObjectEntry target;
     final CombatResolver.Stats attack;
@@ -25,7 +25,9 @@ final class Projectile {
         x = endX;
         y = endY;
         z = endZ;
-        if (target != null) aim(map, target);
+        if (target != null) {
+            aim(map, target);
+        }
         item = shot.release();
     }
 
@@ -77,7 +79,9 @@ final class Projectile {
             for (int i = 1; i <= steps; i++) {
                 float t = fraction * i / steps;
                 int tx = Math.round(x + dx * t), ty = Math.round(y + dy * t), tz = Math.round(z + dz * t);
-                if (tx == Math.round(x) && ty == Math.round(y) && tz == Math.round(z)) continue;
+                if (tx == Math.round(x) && ty == Math.round(y) && tz == Math.round(z)) {
+                    continue;
+                }
                 ObjectEntry contact = map.missileContact(actor, tx, ty, tz);
                 if (contact != null) {
                     target = contact;

@@ -5,6 +5,7 @@ import java.util.Random;
 import org.testng.annotations.Test;
 import ultima7.GameData.ObjectEntry;
 import ultima7.NpcSimulationTest.Fixture;
+import ultima7.Shapes.ShapeClass;
 import static org.testng.Assert.*;
 import static ultima7.ActorMotion.x;
 import static ultima7.ActorMotion.y;
@@ -22,7 +23,7 @@ public class MonsterAbilitiesTest {
         for (int i = 1; i < 1024; i++) {
             if (i == 100) continue;
             int kind = tfa[3*i+1] & 15;
-            boolean npc = kind == Shapes.monster || kind == Shapes.human;
+            boolean npc = kind == ShapeClass.MONSTER.id || kind == ShapeClass.HUMAN.id;
             var shape = f.data.shape(i, npc, false, 1, 1, npc ? 4 : 0);
             shape.tfa[1] = kind;
             shape.frames = f.data.records.get(100).frames;

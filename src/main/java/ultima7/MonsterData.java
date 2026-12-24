@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Random;
 import ultima7.GameData.ShapeRecord;
+import ultima7.Shapes.ShapeClass;
 
 final class MonsterData {
 
@@ -109,7 +110,7 @@ final class MonsterData {
             } else if (item.ammo == -2) {
                 inventory.addLoot(actor, 1, id, count, 0);
             } else {
-                if (item.getShapeClass() == Shapes.quantity) {
+                if (item.getShapeClass() == ShapeClass.QUANTITY) {
                     count = 1 + random.nextInt(count);
                 }
                 inventory.addLoot(actor, count, id, 0, 0);

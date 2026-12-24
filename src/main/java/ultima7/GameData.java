@@ -14,6 +14,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import ultima7.Shapes.ShapeClass;
 import static ultima7.GameDataLoader.read2;
 import static ultima7.GameDataLoader.read4;
 
@@ -561,18 +562,17 @@ public final class GameData implements Disposable {
             return (tfa[2] & (1 << 7)) != 0;
         }
 
-        public int getShapeClass() {
-            return (int) (tfa[1] & 15);
+        public ShapeClass getShapeClass() {
+            return ShapeClass.fromId(tfa[1] & 15);
         }
 
         public boolean isBuilding() {
-            int c = getShapeClass();
-            return c == Shapes.building;
+            return getShapeClass() == ShapeClass.BUILDING;
         }
 
         public boolean isNpc() {
-            int c = getShapeClass();
-            return c == Shapes.human || c == Shapes.monster;
+            ShapeClass c = getShapeClass();
+            return c == ShapeClass.HUMAN || c == ShapeClass.MONSTER;
         }
 
         public int get3dXtiles(int framenum) {

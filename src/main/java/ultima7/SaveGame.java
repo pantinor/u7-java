@@ -364,7 +364,7 @@ final class SaveGame {
     void restore(UsecodeWorld state, NpcSimulation simulation, UsecodeScheduler scheduler) {
         state.restore(this, objectFlags);
         simulation.restore(this);
-        scheduler.restore(this);
+        scheduler.restore(this, index);
     }
 
     private static Json json() {

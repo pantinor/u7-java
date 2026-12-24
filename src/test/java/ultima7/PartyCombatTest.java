@@ -5,6 +5,7 @@ import java.util.List;
 import org.testng.annotations.Test;
 import ultima7.GameData.ObjectEntry;
 import ultima7.NpcSimulationTest.Fixture;
+import ultima7.Shapes.ShapeClass;
 import static org.testng.Assert.*;
 
 public class PartyCombatTest {
@@ -30,9 +31,9 @@ public class PartyCombatTest {
 
         void equipBook(int id) throws Exception {
             var bookShape = f.data.shape(761, false, false, 1, 1, 1);
-            bookShape.tfa[1] = Shapes.spellbook;
+            bookShape.tfa[1] = ShapeClass.SPELLBOOK.id;
             bookShape.weight = 1;
-            f.data.shape(842, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+            f.data.shape(842, false, false, 1, 1, 1).tfa[1] = ShapeClass.QUANTITY.id;
             f.data.shape(856, false, false, 1, 1, 1).frames = map.record(100).frames;
             Equipment.load(GameDataLoader.STATIC_DIR, f.data.records);
             byte[] flags = new byte[2048];
@@ -127,7 +128,7 @@ public class PartyCombatTest {
     @Test public void bowQuiverAndFallback() throws Exception {
         try (Party p = new Party()) {
             for (int shape : new int[]{597, 599, 722}) p.f.data.shape(shape, false, false, 1, 1, 0).weight = 1;
-            p.map.record(722).tfa[1] = Shapes.quantity;
+            p.map.record(722).tfa[1] = ShapeClass.QUANTITY.id;
             Equipment.load(GameDataLoader.STATIC_DIR, p.f.data.records);
             for (int shape : new int[]{597, 599, 722}) p.inventory.addLoot(p.member, 1, shape, 0, 0);
             p.run(1);

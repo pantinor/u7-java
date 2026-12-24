@@ -34,6 +34,7 @@ import ultima7.GameData.Palette;
 import ultima7.GameData.ShapeRecord;
 import ultima7.GameData.Region;
 import ultima7.GameData.Shape;
+import ultima7.Shapes.ShapeClass;
 import static org.mockito.Mockito.*;
 import static org.testng.Assert.*;
 
@@ -42,6 +43,21 @@ public class GameDataTest {
     @BeforeClass
     public void loadNatives() {
         GdxNativesLoader.load();
+    }
+
+    @Test
+    public void shapeClassPreservesEveryLowNibbleAndIgnoresFlags() {
+        ShapeRecord record = new ShapeRecord(0, 0, 0, new byte[0]);
+        for (int value = 0; value < 256; value++) {
+            record.tfa[1] = value;
+            int id = value & 15;
+            assertEquals(record.getShapeClass().id, id);
+            assertEquals(record.isNpc(), id == 12 || id == 13);
+            assertEquals(record.isBuilding(), id == 14);
+        }
+        assertSame(ShapeClass.fromId(4), ShapeClass.HAS_HP);
+        assertSame(ShapeClass.fromId(-1), ShapeClass.UNKNOWN);
+        assertSame(ShapeClass.fromId(16), ShapeClass.UNKNOWN);
     }
 
     @Test
@@ -1808,7 +1824,7 @@ public class GameDataTest {
             assertEquals(objects.get(0).quality, 99);
             assertNull(objects.get(0).egg, "Twelve-byte non-egg entries must not become triggers");
             assertEquals(objects.get(1).quality, 7);
-            record.tfa[1] = Shapes.hatchable;
+            record.tfa[1] = ShapeClass.HATCHABLE.id;
             region.chunks[0][0].objects.clear();
             GameDataLoader.readIRegObjects(game.records, region, ByteBuffer.wrap(new byte[]{
                 12, 1, 2, 0, 0, 0x45, (byte) 0x80, 100, 7, 0x12, 0x20, (byte) 0xdb, 6
@@ -1831,7 +1847,7 @@ public class GameDataTest {
         GameData game = new GameData();
         ShapeRecord bag = record(0, new byte[64]);
         bag.frames = new Frame[]{new Frame(0, 8, 8)};
-        bag.tfa[1] = Shapes.container;
+        bag.tfa[1] = ShapeClass.CONTAINER.id;
         try {
             game.records.add(bag);
             Region region = new Region(0);
@@ -1969,7 +1985,7 @@ public class GameDataTest {
         floor.frames = new Frame[]{new Frame(0, 8, 8)};
         floor.frames[0].texture = mock(TextureRegion.class);
         ShapeRecord cap = world.shape(180, true, false, 2, 2, 1);
-        cap.tfa[1] = Shapes.building;
+        cap.tfa[1] = ShapeClass.BUILDING.id;
         ShapeRecord item = world.shape(1, false, false, 1, 1, 1);
         ShapeRecord roof = world.shape(156, false, false, 1, 1, 1);
         ShapeRecord mountain = world.shape(195, false, false, 1, 1, 1);

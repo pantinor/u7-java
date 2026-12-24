@@ -5,6 +5,7 @@ import java.util.Collections;
 import org.testng.annotations.Test;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
+import ultima7.Shapes.ShapeClass;
 import static org.testng.Assert.*;
 
 public class InventoryTest {
@@ -15,7 +16,7 @@ public class InventoryTest {
         Fixture() {
             world.shape(1, true, false, 1, 1, 4);
             world.shape(2, false, false, 1, 1, 1).weight = 10;
-            ShapeRecord coins = world.shape(3, false, false, 1, 1, 1); coins.tfa[1] = Shapes.quantity; coins.weight = 1;
+            ShapeRecord coins = world.shape(3, false, false, 1, 1, 1); coins.tfa[1] = ShapeClass.QUANTITY.id; coins.weight = 1;
             avatar = world.object(1, 10, 10, 0);
             avatar.npc = new NpcLoader.Npc(0,"Avatar",10,10,0,1,0,true,false,0,0);
             avatar.npc.properties[0] = 18;
@@ -68,7 +69,7 @@ public class InventoryTest {
         Fixture f = new Fixture();
         Inventory inv = f.inventory;
         ShapeRecord info = f.world.shape(842, false, false, 1, 1, 1);
-        info.tfa[1] = Shapes.quantity;
+        info.tfa[1] = ShapeClass.QUANTITY.id;
         info.weight = 1;
         ObjectEntry chest = f.world.object(2, 11, 11, 0);
         ObjectEntry existing = inv.create(842, 125, 0), other = inv.create(842, 2, 1);
@@ -92,10 +93,10 @@ public class InventoryTest {
         assertTrue(items.transfer(bag, f.avatar));
         assertTrue(items.transfer(pouch, bag));
         assertTrue(items.add(pouch, 5, 3, 0, 1));
-        f.world.shape(4, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+        f.world.shape(4, false, false, 1, 1, 1).tfa[1] = ShapeClass.QUANTITY.id;
         assertTrue(items.add(pouch, 7, 4, 0, 2));
         assertTrue(items.add(f.avatar, 9, 3, 0, 1));
-        f.world.shape(644, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+        f.world.shape(644, false, false, 1, 1, 1).tfa[1] = ShapeClass.QUANTITY.id;
         ObjectEntry otherMember = items.create(2, 0, 0);
         assertTrue(items.add(otherMember, 6, 3, 0, 1));
         assertTrue(items.add(f.avatar, 2, 644, 0, 0));
@@ -123,7 +124,7 @@ public class InventoryTest {
     @Test public void lockpicksCombineAcrossFramesAndRespectStackLimit() {
         Fixture f = new Fixture();
         ShapeRecord picks = f.world.shape(627, false, false, 1, 1, 1);
-        picks.tfa[1] = Shapes.quantity;
+        picks.tfa[1] = ShapeClass.QUANTITY.id;
         picks.weight = 1;
         picks.frames = new GameData.Frame[8];
         Inventory items = f.inventory;
@@ -143,7 +144,7 @@ public class InventoryTest {
     @Test public void coinArtworkTracksQuantityEvenWithAStaleFrame() {
         Fixture f = new Fixture();
         ShapeRecord gold = f.world.shape(644, false, false, 1, 1, 1);
-        gold.tfa[1] = Shapes.quantity;
+        gold.tfa[1] = ShapeClass.QUANTITY.id;
         gold.frames = new GameData.Frame[8];
         ObjectEntry coins = f.inventory.create(644, 21, 0);
         assertEquals(f.inventory.iconFrame(coins), 7);
@@ -172,9 +173,9 @@ public class InventoryTest {
 
     @Test public void poolingSkipsLockedGold() {
         Fixture f = new Fixture();
-        f.world.shape(644, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+        f.world.shape(644, false, false, 1, 1, 1).tfa[1] = ShapeClass.QUANTITY.id;
         f.world.records.get(644).weight = 1;
-        f.world.shape(522, false, false, 1, 1, 1).tfa[1] = Shapes.container;
+        f.world.shape(522, false, false, 1, 1, 1).tfa[1] = ShapeClass.CONTAINER.id;
         ObjectEntry companion = f.world.object(1, 11, 10, 0);
         assertTrue(f.inventory.add(companion, 1, 522, 0, 0));
         ObjectEntry chest = companion.contents.get(0);
@@ -188,7 +189,7 @@ public class InventoryTest {
 
     @Test public void poolingGoldSplitsDonorStackAtCapacity() {
         Fixture f = new Fixture();
-        f.world.shape(644, false, false, 1, 1, 1).tfa[1] = Shapes.quantity;
+        f.world.shape(644, false, false, 1, 1, 1).tfa[1] = ShapeClass.QUANTITY.id;
         f.world.records.get(644).weight = 1;
         ObjectEntry companion = f.world.object(1, 11, 10, 0);
         f.avatar.npc.properties[0] = 1;
@@ -265,7 +266,7 @@ public class InventoryTest {
     }
 
     @Test public void containerTransfersAreAtomicAndPreserveIdentityQuantitiesAndWeight() {
-        Fixture f = new Fixture(); f.world.records.get(2).tfa[1] = Shapes.container; f.world.records.get(2).volume = 10;
+        Fixture f = new Fixture(); f.world.records.get(2).tfa[1] = ShapeClass.CONTAINER.id; f.world.records.get(2).volume = 10;
         ObjectEntry bag = f.world.object(2,11,10,0), chest = f.world.object(2,12,10,0);
         assertNull(f.inventory.pickup(bag));
         ObjectEntry coins = f.inventory.create(3,17,0); assertTrue(f.inventory.transfer(coins,bag));
@@ -280,12 +281,12 @@ public class InventoryTest {
     }
 
     @Test public void fullLockedAndOverweightTransfersKeepOriginalOwnersAndReadySlots() {
-        Fixture f = new Fixture(); f.world.records.get(2).tfa[1] = Shapes.container; f.world.records.get(2).volume = 1;
+        Fixture f = new Fixture(); f.world.records.get(2).tfa[1] = ShapeClass.CONTAINER.id; f.world.records.get(2).volume = 1;
         f.world.records.get(3).volume = 2;
         ObjectEntry bag = f.world.object(2,11,10,0), coins = f.inventory.create(3,17,0);
         assertTrue(f.inventory.transfer(coins,f.avatar)); coins.inventorySlot = 11;
         assertNotNull(f.inventory.store(coins,bag)); assertSame(coins.owner,f.avatar); assertEquals(coins.inventorySlot,11);
-        f.world.shape(522,false,false,1,1,1).tfa[1] = Shapes.container;
+        f.world.shape(522,false,false,1,1,1).tfa[1] = ShapeClass.CONTAINER.id;
         ObjectEntry locked = f.world.object(522,12,10,0);
         assertNotNull(f.inventory.store(coins,locked)); assertSame(coins.owner,f.avatar);
         assertTrue(f.inventory.transfer(coins,locked));

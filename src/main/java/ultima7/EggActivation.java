@@ -18,7 +18,7 @@ final class EggActivation {
     private static final int TELEPORT = 7, PATH_SHAPE = 275, PATH_FRAME = 6, LINK_RANGE = 256;
     private static final int MONSTER = 1, MUSIC = 2, VOICE = 4, USECODE = 5, WEATHER = 8, NIGHT = 0x80, RESET = 0x8000;
     private static final int MISSILE = 6, BUTTON = 10, PLACED = 6, EXTERNAL = 7;
-    private static final int ORRERY = 0x6e1, ALAGNER_SCENE = 0x6c1, ALAGNER_GUARDIAN = 0x6d8;
+    private static final int MOONGATE_CLEANUP = 0x6e0, ORRERY = 0x6e1, ALAGNER_SCENE = 0x6c1, ALAGNER_GUARDIAN = 0x6d8;
     private boolean firstAvatarUpdate = true;
     private final MonsterSpawner creatures;
     private final Map<ObjectEntry, Encounter> active = new IdentityHashMap<>();
@@ -71,7 +71,7 @@ final class EggActivation {
             return teleport(egg);
         }
 
-        boolean local = data.type() == MONSTER || data.type() == BUTTON || data.type() == MISSILE
+        boolean local = data.type() == MONSTER || data.type() == BUTTON || data.type() == MISSILE || data.type() == WEATHER
                 || data.criteria() == EXTERNAL || data.criteria() == PLACED;
         if (local) {
             active.computeIfAbsent(egg, ignored -> new Encounter());
@@ -174,7 +174,6 @@ final class EggActivation {
         }
         int count = (data.data1 & 255) >>> 2;
         count = count > 1 ? 1 + random.nextInt(count) : 1;
-        // Black Gate eggspawn.c scatters groups, but forces a single item at the exact tile.
         int tx = x(egg), ty = y(egg);
         for (int attempts = 0; attempts < 100 && group.items.size() < count; attempts++) {
             if (count > 1) {
@@ -208,7 +207,6 @@ final class EggActivation {
             scripts.world.playSound(7);
         }
         int delay = egg.egg.data2 >>> 8;
-        // Missile eggs count standard animation ticks between shots.
         group.nextShot = delay > 0 && (egg.egg.typeWord & ONCE) == 0 ? now + delay * NpcSimulation.STEP_SECONDS : 0;
     }
 
@@ -248,13 +246,18 @@ final class EggActivation {
         }
     }
 
+    // Exult's Game_window::emulate_cache keeps a five-by-five square of chunks.
+    private static boolean inCache(ObjectEntry egg, ObjectEntry avatar) {
+        return egg.currentChunk != null && Math.abs(x(egg) / 16 - x(avatar) / 16) <= 2
+                && Math.abs(y(egg) / 16 - y(avatar) / 16) <= 2;
+    }
+
     private void unload(ObjectEntry avatar) {
         var entries = active.entrySet().iterator();
         while (entries.hasNext()) {
             var entry = entries.next();
             ObjectEntry egg = entry.getKey();
-            if (egg.currentChunk != null && Math.abs(x(egg) / 16 - x(avatar) / 16) <= 2
-                    && Math.abs(y(egg) / 16 - y(avatar) / 16) <= 2) {
+            if (inCache(egg, avatar)) {
                 continue;
             }
             for (ObjectEntry item : entry.getValue().items) {
@@ -321,7 +324,6 @@ final class EggActivation {
 
     private void hatchCreature(ObjectEntry egg, boolean success) {
         EggData data = egg.egg;
-        // A one-shot encounter is only spent if a creature was actually placed.
         if (creatures.hatch(egg, success) || (data.typeWord & ONCE) == 0) {
             markHatched(egg);
         }
@@ -353,7 +355,6 @@ final class EggActivation {
             scripts.endLoop(loopingEgg.egg.data1 & 255);
             loopingEgg = null;
         }
-        // Cached eggs span 64 tiles. The largest ordinary radius is 31 plus an exit ring.
         for (int cy = Math.max(0, ty - 32) / 16; cy <= (ty + 32) / 16; cy++) {
             for (int cx = Math.max(0, tx - 32) / 16; cx <= (tx + 32) / 16; cx++) {
                 Chunk chunk = map.chunkAt(cx, cy);
@@ -376,9 +377,7 @@ final class EggActivation {
                     if (arriving && (type == TELEPORT || type == MUSIC)) {
                         continue;
                     }
-                    // These scripts decide what to show on each visit. Alagner's scripts
-                    // remove their own triggers once the taunt or scene cleanup finishes.
-                    if (avatar && type == USECODE && (data.data2 == ORRERY
+                    if (avatar && type == USECODE && (data.data2 == MOONGATE_CLEANUP || data.data2 == ORRERY
                             || data.data2 == ALAGNER_SCENE || data.data2 == ALAGNER_GUARDIAN)) {
                         if (crossed(egg, actor, true, entryFrom) && !scripts.eggPending(egg)) {
                             clearHatched(egg);
@@ -404,7 +403,6 @@ final class EggActivation {
         int criteria = egg.egg.criteria();
         switch (criteria) {
             case 0:
-                // A cached monster egg can first become eligible inside the area (e.g. at dusk).
                 if (egg.egg.type() == MONSTER && (egg.egg.typeWord & HATCHED) == 0) {
                     return avatar && cached(dx, dy) && !creatures.attempted(egg) && !active.containsKey(egg);
                 }
@@ -429,7 +427,7 @@ final class EggActivation {
                  h = shape.get3dYtiles(egg.frameIndex);
                 return onPad(dx, dy, w, h) && (old.lift != egg.tz || !onPad(ox, oy, w, h));
             default:
-                return false; // Object placement and explicit activation are not walking triggers.
+                return false;
         }
     }
 
@@ -460,7 +458,7 @@ final class EggActivation {
         previous.forEach((actor, pos) -> scripts.positions.add(new int[]{SaveGame.id(actor, visited), pos.x, pos.y, pos.lift}));
     }
 
-    void restore(SaveGame save) {
+    void restore(SaveGame save, ObjectEntry[] objects, ObjectEntry avatar) {
         now = save.world.seconds;
         for (int[] row : save.scripts.encounters) {
             SaveGame.require(row.length >= 2 && row[1] >= 0, "Invalid egg state");
@@ -479,6 +477,20 @@ final class EggActivation {
                 group.items.add(item);
             }
             active.put(egg, group);
+        }
+        // Older saves marked weather eggs hatched without tracking them for unload.
+        // Rebuild the local cache so Ambrosia's short sparkle trigger can fire again.
+        for (ObjectEntry egg : objects) {
+            if (egg == null || egg.egg == null || egg.egg.type() != WEATHER || egg.currentChunk == null) {
+                continue;
+            }
+            if (!inCache(egg, avatar)) {
+                clearHatched(egg);
+                active.remove(egg);
+                scripts.world.weather.discardDistantSparkles(egg);
+            } else if ((egg.egg.typeWord & HATCHED) != 0) {
+                active.computeIfAbsent(egg, ignored -> new Encounter());
+            }
         }
         loopingEgg = save.object(save.scripts.loopingEgg);
         SaveGame.require(loopingEgg == null || loopingEgg.egg != null, "Invalid music egg");

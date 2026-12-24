@@ -69,12 +69,17 @@ public final class Moongates {
                 || (object.egg.data2 == FIRE_USECODE && quality == 20);
     }
 
+    private List<ObjectEntry> liveGates() {
+        gates.removeIf(gate -> gate.currentChunk == null || !isTravelGate(gate));
+        return gates;
+    }
+
     public List<ObjectEntry> getGates() {
-        return Collections.unmodifiableList(gates);
+        return Collections.unmodifiableList(liveGates());
     }
 
     Destination destinationFor(ObjectEntry gate) {
-        if (!isTravelGate(gate)) {
+        if (gate.currentChunk == null || !isTravelGate(gate)) {
             return null;
         }
         if (gate.egg.data2 == FIRE_USECODE) {
@@ -92,6 +97,9 @@ public final class Moongates {
     }
 
     boolean contains(ObjectEntry gate, int x, int y, int lift) {
+        if (gate.currentChunk == null) {
+            return false;
+        }
         GameData.ShapeRecord shape = collision.record(gate.shapeIndex);
         int gx = gate.currentChunk.sx * 256 + gate.currentChunk.cx * 16 + gate.tx;
         int gy = gate.currentChunk.sy * 256 + gate.currentChunk.cy * 16 + gate.ty;
@@ -101,7 +109,7 @@ public final class Moongates {
 
     public void arrived(int x, int y, int lift) {
         arrivalGuard = false;
-        for (ObjectEntry gate : gates) {
+        for (ObjectEntry gate : liveGates()) {
             if (contains(gate, x, y, lift)) {
                 arrivalGuard = true;
                 break;
@@ -111,7 +119,7 @@ public final class Moongates {
 
     public Destination step(PlayerMovement walker) {
         ObjectEntry entered = null;
-        for (ObjectEntry gate : gates) {
+        for (ObjectEntry gate : liveGates()) {
             if (gate.egg.probability > 0 && contains(gate, walker.getX(), walker.getY(), walker.getLift())) {
                 entered = gate;
                 break;

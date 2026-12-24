@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.testng.annotations.Test;
 import ultima7.GameData.ObjectEntry;
+import ultima7.Shapes.ShapeClass;
 import static org.mockito.Mockito.*;
 import static org.testng.Assert.*;
 import static ultima7.ActorMotion.x;
@@ -67,11 +68,51 @@ public class EggEncounterTest {
                 new byte[4], world, map, (a, s) -> fail(), line -> fail(line));
     }
 
+    @Test public void ambrosiaWeatherRearmsAfterLeavingTheChunkCache() throws Exception {
+        try (var f = new NpcSimulationTest.Fixture(24, 24, NpcSimulation.WAIT, NpcSimulationTest.timetable(new int[0][]))) {
+            bind(f);
+            // Ambrosia's outer zone starts continuous sparkles. The inner zone replaces them for ten minutes.
+            var outer = egg(f.data, 80, 0x7c28, WorldWeather.SPARKLE, 0);
+            var inner = egg(f.data, 59, 0x5028, 10 << 8 | WorldWeather.SPARKLE, 0);
+            enter(59, 8);
+            assertEquals(world.weather.type(), WorldWeather.SPARKLE);
+            enter(8, 8);
+            assertEquals(inner.egg.typeWord & EggActivation.HATCHED, 0);
+            assertEquals(outer.egg.typeWord & EggActivation.HATCHED, 0);
+            enter(100, 8);
+            assertEquals(world.weather.type(), WorldWeather.SPARKLE);
+            enter(79, 8);
+            int minute = world.gameMinutes();
+            world.weather.update(minute + 9, avatar);
+            assertEquals(world.weather.type(), WorldWeather.SPARKLE);
+            world.weather.update(minute + 10, avatar);
+            assertEquals(world.weather.type(), WorldWeather.CLEAR);
+        }
+    }
+
+    @Test public void oldSaveDropsDistantContinuousDustAndRearmsWeatherEggs() throws Exception {
+        try (var f = new NpcSimulationTest.Fixture(24, 24, NpcSimulation.WAIT, NpcSimulationTest.timetable(new int[0][]))) {
+            bind(f);
+            var outer = egg(f.data, 89, 0x7e28, WorldWeather.SPARKLE, 0);
+            var inner = egg(f.data, 68, 0x5228, 10 << 8 | WorldWeather.SPARKLE, 0);
+            var once = egg(f.data, 90, 0x0328, WorldWeather.FOG, 0);
+            world.weather.set(WorldWeather.SPARKLE, 0, world.gameMinutes(), outer);
+            scripts.restore(new SaveGame(), new ObjectEntry[]{outer, inner, once});
+            assertEquals(world.weather.type(), WorldWeather.CLEAR);
+            assertEquals(outer.egg.typeWord & EggActivation.HATCHED, 0);
+            assertEquals(inner.egg.typeWord & EggActivation.HATCHED, 0);
+            assertTrue((once.egg.typeWord & EggActivation.HATCHED) != 0);
+            world.weather.set(WorldWeather.SPARKLE, 10, world.gameMinutes(), inner);
+            scripts.restore(new SaveGame(), new ObjectEntry[]{outer, inner});
+            assertEquals(world.weather.type(), WorldWeather.SPARKLE);
+        }
+    }
+
     @Test public void placementAndPickup() throws Exception {
         try (var f = new NpcSimulationTest.Fixture(24, 24, NpcSimulation.WAIT, NpcSimulationTest.timetable(new int[0][]))) {
             bind(f);
             map.record(915).weight = 1;
-            map.record(915).tfa[1] = Shapes.quantity;
+            map.record(915).tfa[1] = ShapeClass.QUANTITY.id;
             egg(f.data, 9, 1 | EggActivation.ONCE, 4, 915);
             egg(f.data, 10, 10 | (6 << 4), 0, 0);
             egg(f.data, 20, 1 | (7 << 4), 4, 895);
@@ -253,6 +294,43 @@ public class EggEncounterTest {
         enter(2800, 1424);
         enter(2881, 1424);
         assertEquals(x(orrery()[0]), 2893);
+    }
+
+    @Test public void sphereDestructionRemovesPreviouslyVisitedMoongatesOnReturn() throws Exception {
+        GdxNativesLoader.load();
+        var graphics = Gdx.graphics;
+        GL20 gl = Gdx.gl, gl20 = Gdx.gl20;
+        GameData game = null;
+        try {
+            Gdx.graphics = new MockGraphics();
+            Gdx.gl = Gdx.gl20 = mock(GL20.class, withSettings().stubOnly());
+            game = GameDataLoader.newGame(Path.of(TestGameData.directory()));
+            bind(game, true);
+            var gates = new Moongates(game.regions, map, game.flags);
+            var britain = gates.getGates().stream().filter(o -> x(o) == 1233 && y(o) == 1311).findFirst().orElseThrow();
+            var cleanup = map.chunkAt(1232 / 16, 1312 / 16).objects.stream()
+                    .filter(o -> o.egg != null && o.egg.data2 == 0x6e0).findFirst().orElseThrow();
+            game.flags[4] = 0;
+            enter(1231, 1314);
+            assertTrue(gates.getGates().contains(britain));
+            assertTrue((cleanup.egg.typeWord & EggActivation.HATCHED) != 0);
+            enter(1023, 2435);
+            game.flags[4] = 1;
+            enter(1231, 1314);
+            assertNull(cleanup.currentChunk);
+            assertNull(britain.currentChunk);
+            gates.arrived(1233, 1311, 0);
+            assertNull(gates.step(new PlayerMovement(map, 4, avatar)));
+            assertNull(gates.destinationFor(britain));
+            assertFalse(gates.contains(britain, 1233, 1311, 0));
+            assertEquals(gates.getGates().size(), 9);
+            assertTrue(gates.getGates().stream().anyMatch(o -> o.egg.data2 == 0x6f9));
+        } finally {
+            if (game != null) game.dispose();
+            Gdx.graphics = graphics;
+            Gdx.gl = gl;
+            Gdx.gl20 = gl20;
+        }
     }
 
     @Test public void alagnersHouseAfterAnEarlierVisit() throws Exception {

@@ -5,6 +5,7 @@ import org.testng.annotations.Test;
 import static org.testng.Assert.*;
 import ultima7.CombatMagicTest.Scene;
 import ultima7.GameData.ObjectEntry;
+import ultima7.Shapes.ShapeClass;
 
 public class WorldMagicTest {
     private static void advance(Scene s, int from) {
@@ -48,8 +49,8 @@ public class WorldMagicTest {
         try (Scene s = new Scene(spell, 30)) {
             var stack = item(s, before);
             item(s, after);
-            s.inventory.record(stack).tfa[1] = Shapes.quantity;
-            s.f.data.records.get(after).tfa[1] = Shapes.quantity;
+            s.inventory.record(stack).tfa[1] = ShapeClass.QUANTITY.id;
+            s.f.data.records.get(after).tfa[1] = ShapeClass.QUANTITY.id;
             assertTrue(s.inventory.setQuantity(stack, 4));
             assertTrue(s.inventory.transfer(stack, s.f.avatar));
             assertNull(s.magic.cast(spell, stack));
@@ -167,7 +168,7 @@ public class WorldMagicTest {
                 for (int i = 1; i < 1024; i++) {
                     if (i < f.data.records.size() && f.data.records.get(i) != null) continue;
                     int kind = tfa[3*i+1] & 15;
-                    var shape = f.data.shape(i, kind == Shapes.monster || kind == Shapes.human, false, 1, 1, 1);
+                    var shape = f.data.shape(i, kind == ShapeClass.MONSTER.id || kind == ShapeClass.HUMAN.id, false, 1, 1, 1);
                     shape.tfa[1] = kind;
                     shape.frames = f.data.records.get(100).frames;
                 }

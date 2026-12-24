@@ -12,6 +12,7 @@ import ultima7.GameData.Chunk;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
 import ultima7.GameData.Region;
+import ultima7.Shapes.ShapeClass;
 
 public final class NpcLoader {
 
@@ -112,9 +113,9 @@ public final class NpcLoader {
             item.tz = (data.get(start + (length == 6 || length == 10 ? 4 : length == 13 ? 10 : 9)) & 255) >>> 4;
             if (length == 12 && shape == 330) item.readStone(word(data, start + 4), data.get(start + 6) & 255, item.quality);
             items.add(item);
-            int shapeClass = shape < records.size() ? records.get(shape).getShapeClass() : -1;
+            ShapeClass shapeClass = shape < records.size() ? records.get(shape).getShapeClass() : ShapeClass.UNKNOWN;
             boolean contents = (length == 12 || length == 13) && word(data, start + 4) != 0
-                    && shapeClass != Shapes.hatchable && shapeClass != Shapes.virtue_stone && shapeClass != Shapes.barge;
+                    && shapeClass != ShapeClass.HATCHABLE && shapeClass != ShapeClass.VIRTUE_STONE && shapeClass != ShapeClass.BARGE;
             data.position(start + length);
             if (contents) {
                 item.contents.addAll(readInventory(data, records, depth + 1));
