@@ -1,10 +1,13 @@
 u7-java
 =========
 
-Porting U7 into java using libGDX API.
+Port of Ultima VII the Black Gate and Forge of Virtue to java using libGDX API.
 
-On the start screen, enter the path to your Ultima VII `STATIC` folder containing `INITGAME.DAT`. 
+On the start screen, enter the path to your original game data binary files in the `STATIC` folder containing `INITGAME.DAT`.
 
-The first-run default is `D:/ultima/ULTIMA7/STATIC`. 
+The game has revised user interface dialogs for inventory, save games, spells, traveling and navigation.
 
-The game remembers the folder after a successful start or load with .prefs preferences.
+![screenshot of gameboard](https://raw.github.com/pantinor/u7-java/master/example1.png)
+
+![screenshot of gameboard](https://raw.github.com/pantinor/u7-java/master/example2.png)
+

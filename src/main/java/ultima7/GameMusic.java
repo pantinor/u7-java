@@ -34,6 +34,14 @@ class GameMusic {
         audio.execute(() -> start("INTRORDM.DAT", MENU, true));
     }
 
+    void ending(int track) {
+        audio.execute(() -> start("ENDSCORE.XMI", track, false));
+    }
+
+    void credits() {
+        audio.execute(() -> start("INTRORDM.DAT", 4, false));
+    }
+
     void play(int track, boolean loop) {
         if (track == 255) {
             stop();
@@ -190,6 +198,9 @@ class GameMusic {
 
     static Sequence read(byte[] archive, int track) throws IOException, InvalidMidiDataException {
         ByteBuffer data = ByteBuffer.wrap(archive).order(ByteOrder.LITTLE_ENDIAN);
+        if (archive.length >= 12 && data.getInt(0) == 0x4d524f46) {
+            return readXmi(data.order(ByteOrder.BIG_ENDIAN), track);
+        }
         if (archive.length < 128 || track < 0 || track >= data.getInt(84)
                 || track >= (archive.length - 128) / 8) {
             return null;
@@ -199,7 +210,58 @@ class GameMusic {
         if (offset <= 0 || length <= 0 || offset > archive.length - length) {
             return null;
         }
-        Sequence sequence = MidiSystem.getSequence(new ByteArrayInputStream(archive, offset, length));
+        return instruments(MidiSystem.getSequence(new ByteArrayInputStream(archive, offset, length)));
+    }
+
+    // Miles XMIDI stores additive delays at 120 Hz and a duration after each note-on.
+    private static Sequence readXmi(ByteBuffer data, int index) throws InvalidMidiDataException, IOException {
+        while (data.remaining() >= 8) {
+            int type = data.getInt(), size = data.getInt();
+            if (size < 0 || size > data.remaining()) throw new IOException("Invalid XMI chunk");
+            if (type == 0x464f524d || type == 0x43415420) { // FORM or CAT
+                data.getInt();
+            } else if (type == 0x45564e54 && index-- == 0) { // EVNT
+                data.limit(data.position() + size);
+                Sequence sequence = new Sequence(Sequence.SMPTE_30, 4);
+                Track part = sequence.createTrack();
+                long tick = 0;
+                while (data.hasRemaining()) {
+                    int status = data.get() & 255;
+                    if (status < 128) {
+                        tick += status;
+                    } else if (status >= 0xf0) {
+                        if (status == 0xff && (data.get() & 255) == 0x2f) break;
+                        int length = variable(data);
+                        data.position(data.position() + length);
+                    } else {
+                        int command = status & 0xf0, a = data.get() & 255;
+                        int b = command == 0xc0 || command == 0xd0 ? 0 : data.get() & 255;
+                        part.add(new MidiEvent(new ShortMessage(status, a, b), tick));
+                        if (command == 0x90) {
+                            int duration = variable(data);
+                            part.add(new MidiEvent(new ShortMessage(status - 16, a, 0), tick + duration));
+                        }
+                    }
+                }
+                return instruments(sequence);
+            } else {
+                data.position(data.position() + size + (size & 1));
+            }
+        }
+        return null;
+    }
+
+    private static int variable(ByteBuffer data) throws IOException {
+        int value = 0;
+        for (int i = 0; i < 4 && data.hasRemaining(); i++) {
+            int b = data.get() & 255;
+            value = (value << 7) | (b & 127);
+            if (b < 128) return value;
+        }
+        throw new IOException("Invalid XMI length");
+    }
+
+    private static Sequence instruments(Sequence sequence) throws InvalidMidiDataException {
         for (Track part : sequence.getTracks()) {
             for (int i = 0; i < part.size(); i++) {
                 MidiMessage message = part.get(i).getMessage();

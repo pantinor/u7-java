@@ -316,13 +316,7 @@ public class GameDataTest {
                 assertTrue(title.getX() >= 510 && title.getRight() <= 1370, "Keep the Guardian's face clear");
                 assertTrue(subtitle.getTop() < title.getY() && subtitle.getY() > splash.getHeight() - 255,
                         "Keep the subtitle between the title and the ruins");
-                for (String name : List.of("start-static-directory", "start-new-game", "load-existing-game", "start-message")) {
-                    Actor control = stage.getRoot().findActor(name);
-                    Vector2 lower = control.localToActorCoordinates(background, new Vector2());
-                    Vector2 upper = control.localToActorCoordinates(background, new Vector2(control.getWidth(), control.getHeight()));
-                    assertTrue(lower.x >= 835 && upper.x <= 1193, name);
-                    assertTrue(lower.y >= splash.getHeight() - 852 && upper.y <= splash.getHeight() - 688, name);
-                }
+                checkMenuFrame(stage, "start-message");
                 GameMusic music = mock(GameMusic.class);
                 when(music.volume()).thenReturn(.2f);
                 when(music.effectsVolume()).thenReturn(.8f);
@@ -371,6 +365,9 @@ public class GameDataTest {
                 click(stage.getRoot().findActor("load-existing-game"));
                 assertNull(stage.getRoot().findActor("save-browser"));
                 assertTrue(message.getText().toString().contains("INITGAME.DAT"));
+                menu.render(0);
+                checkMenuFrame(stage, "start-message");
+                assertTrue(message.getPrefHeight() <= message.getHeight(), "Directory notice must fit");
                 java.nio.file.Files.createFile(directory.resolve("INITGAME.DAT"));
                 click(stage.getRoot().findActor("load-existing-game"));
                 menu.render(0);
@@ -419,6 +416,22 @@ public class GameDataTest {
                     assertEquals(nextStage.getRoot().<Label>findActor("start-message").getText().toString(), "Britannia is saved.");
                 } finally {
                     returned.dispose();
+                }
+                Stage unlocked = new Stage(new ScreenViewport(), batch);
+                Path[] replayed = {null};
+                StartScreen replay = new StartScreen(start, directory, unlocked, skin, splash, "", root -> replayed[0] = root);
+                try {
+                    for (int[] size : new int[][]{{1456, 912}, {1024, 768}, {800, 600}}) {
+                        replay.resize(size[0], size[1]);
+                        replay.render(0);
+                        checkMenuFrame(unlocked, "start-replay");
+                    }
+                    doAnswer(call -> { call.<Runnable>getArgument(0).run(); return null; })
+                            .when(Gdx.app).postRunnable(any(Runnable.class));
+                    click(unlocked.getRoot().findActor("start-replay"));
+                    assertEquals(replayed[0], directory);
+                } finally {
+                    replay.dispose();
                 }
             } finally {
                 java.nio.file.Files.deleteIfExists(directory.resolve("INITGAME.DAT"));
@@ -621,6 +634,19 @@ public class GameDataTest {
         scripts.useTorch(inventory, torch);
         assertEquals(torch.shapeIndex, Inventory.TORCH);
         Inventory.detach(torch);
+    }
+
+    private static void checkMenuFrame(Stage stage, String footer) {
+        Image background = stage.getRoot().findActor("start-splash");
+        for (String name : List.of("start-directory-label", "start-static-directory", "start-new-game",
+                "load-existing-game", footer)) {
+            Actor control = stage.getRoot().findActor(name);
+            Vector2 lower = control.localToActorCoordinates(background, new Vector2());
+            Vector2 upper = control.localToActorCoordinates(background, new Vector2(control.getWidth(), control.getHeight()));
+            assertTrue(lower.x >= 848 && upper.x <= 1180, name + " horizontal bounds " + lower + upper);
+            assertTrue(lower.y >= background.getHeight() - 841 && upper.y <= background.getHeight() - 695,
+                    name + " vertical bounds " + lower + upper);
+        }
     }
 
     private void checkOpening(GameData game) throws Exception {

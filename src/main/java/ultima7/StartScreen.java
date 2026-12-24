@@ -17,9 +17,11 @@ import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.Container;
+import com.badlogic.gdx.scenes.scene2d.ui.Cell;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
+import com.badlogic.gdx.scenes.scene2d.ui.Stack;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
@@ -47,6 +49,10 @@ final class StartScreen extends ScreenAdapter {
     private static final Color GOLD = new Color(0xffda91ff);
 
     private final Start startGame;
+    private final Consumer<Path> replay;
+    private Container<TextButton> replayButton;
+    private Cell<Stack> footer;
+    private boolean footerShown;
     private final Stage stage;
     private final Skin skin;
     private final Group artwork = new Group();
@@ -57,7 +63,13 @@ final class StartScreen extends ScreenAdapter {
     private boolean loadingShown;
 
     StartScreen(Start startGame, Path initialDirectory, Stage stage, Skin skin, Texture splash, String notice) {
+        this(startGame, initialDirectory, stage, skin, splash, notice, null);
+    }
+
+    StartScreen(Start startGame, Path initialDirectory, Stage stage, Skin skin, Texture splash, String notice,
+            Consumer<Path> replay) {
         this.startGame = startGame;
+        this.replay = replay;
         this.stage = stage;
         this.skin = skin;
 
@@ -71,6 +83,7 @@ final class StartScreen extends ScreenAdapter {
         directory = directoryField(initialDirectory);
         message = new Label(notice, skin);
         message.setName("start-message");
+        message.setFontScale(.9f);
         message.setWrap(true);
         message.setAlignment(Align.center);
         artwork.addActor(menu());
@@ -81,17 +94,20 @@ final class StartScreen extends ScreenAdapter {
 
         Table menu = new Table();
 
-        menu.setBounds(841, artwork.getHeight() - 870, 346, 158);
+        // The painted opening is centered at (1014, 768) from the top left.
+        // Keep the controls clear of the corner ornaments and both center tips.
+        menu.setBounds(849, artwork.getHeight() - 840, 330, 144);
 
         Table heading = new Table();
         var rule = skin.newDrawable("white", GOLD);
         Label label = new Label("STATIC Directory", new Label.LabelStyle(skin.getFont("medium24"), GOLD));
         label.setName("start-directory-label");
+        label.setFontScale(.88f);
         heading.add(new Image(rule)).growX().height(1);
         heading.add(label).padLeft(16).padRight(16);
         heading.add(new Image(rule)).growX().height(1);
-        menu.add(heading).colspan(2).growX().padBottom(4).row();
-        menu.add(directory).colspan(2).growX().height(32).padBottom(8).row();
+        menu.add(heading).colspan(2).growX().height(24).padBottom(4).row();
+        menu.add(directory).colspan(2).growX().height(30).padBottom(8).row();
 
         TextButton.TextButtonStyle style = new TextButton.TextButtonStyle();
         style.font = skin.getFont("medium24");
@@ -100,10 +116,32 @@ final class StartScreen extends ScreenAdapter {
         style.up = skin.newDrawable("default-round", new Color(0x624d43ff));
         style.over = skin.newDrawable("default-round", new Color(0x947357ff));
         style.down = skin.newDrawable("default-round-down", new Color(0x49392fff));
-        menu.add(button("New Game", "start-new-game", style, this::newGame)).growX().uniformX().height(40).padRight(6);
-        menu.add(button("Load Game", "load-existing-game", style, this::loadGame)).growX().uniformX().height(40).padLeft(6).row();
-        menu.add(message).colspan(2).growX().height(38).padTop(4);
+        menu.add(button("New Game", "start-new-game", style, this::newGame)).growX().uniformX().height(35).padRight(5);
+        menu.add(button("Load Game", "load-existing-game", style, this::loadGame)).growX().uniformX().height(35).padLeft(5).row();
+        Stack bottom = new Stack(message);
+        if (replay != null) {
+            replayButton = button("Replay Ending", "start-replay", style, root -> Gdx.app.postRunnable(() -> replay.accept(root)));
+            directory.addListener(new ChangeListener() {
+                @Override public void changed(ChangeEvent event, Actor actor) {
+                    if (pendingGame == null) message.setText("");
+                }
+            });
+            bottom.add(replayButton);
+        }
+        footer = menu.add(bottom).colspan(2).growX().height(0);
+        updateFooter();
         return menu;
+    }
+
+    private void updateFooter() {
+        boolean notice = !message.getText().isEmpty();
+        if (replayButton != null) replayButton.setVisible(!notice);
+        boolean show = notice || replayButton != null;
+        if (show != footerShown) {
+            footerShown = show;
+            footer.height(show ? 36 : 0).padTop(show ? 7 : 0);
+            footer.getTable().invalidateHierarchy();
+        }
     }
 
     private TextField directoryField(Path initialDirectory) {
@@ -121,6 +159,7 @@ final class StartScreen extends ScreenAdapter {
 
     private Container<TextButton> button(String text, String name, TextButton.TextButtonStyle style, Consumer<Path> action) {
         TextButton button = new TextButton(text, style);
+        button.getLabel().setFontScale(.88f);
         button.setName(name);
         button.addListener(new ChangeListener() {
             @Override
@@ -156,7 +195,7 @@ final class StartScreen extends ScreenAdapter {
                 stage.setKeyboardFocus(null);
                 return root;
             }
-            message.setText("Choose the Ultima VII STATIC folder containing INITGAME.DAT.");
+            message.setText("Choose the Ultima VII STATIC folder\ncontaining INITGAME.DAT.");
         } catch (InvalidPathException invalid) {
             message.setText("Enter a valid path to the Ultima VII STATIC folder.");
         }
@@ -270,11 +309,12 @@ final class StartScreen extends ScreenAdapter {
                 return;
             } catch (IOException | RuntimeException failure) {
                 Gdx.app.error("StartScreen", "New game failed", failure);
-                message.setText("Unable to start a new game. Check the STATIC directory.\n" + failure.getMessage());
+                message.setText("Unable to start a new game.\nCheck the STATIC directory.");
             }
         }
         Gdx.gl.glClearColor(.055f, .075f, .11f, 1);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+        updateFooter();
         stage.act(delta);
         stage.draw();
         loadingShown = pendingGame != null;

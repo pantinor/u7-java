@@ -52,7 +52,7 @@ final class NpcTaskExecutor implements AutoCloseable {
 
     NpcTaskExecutor(NavigationMap map) {
         this.map = map;
-        int workers = Math.max(1, Math.min(4, Integer.getInteger("ultima7.npcWorkers", 4)));
+        int workers = 4;
         AtomicInteger ids = new AtomicInteger();
         pool = new ThreadPoolExecutor(workers, workers, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(256), job -> {
             Thread thread = new Thread(job, "npc-path-" + ids.incrementAndGet());
@@ -69,7 +69,6 @@ final class NpcTaskExecutor implements AutoCloseable {
                 try {
                     path = NpcPathfinder.calculate(map, request);
                 } finally {
-                    // A failed calculation must also release the NPC for a live retry.
                     if (!pool.isShutdown()) {
                         results.offer(new Result(request, path));
                     }

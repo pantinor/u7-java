@@ -14,8 +14,12 @@ final class GuardianSpeech implements AutoCloseable {
     private Sound playing;
 
     GuardianSpeech(Path directory, Audio audio) {
+        this(audio == null ? List.of() : GameDataLoader.optionalFlex(directory.resolve("U7SPEECH.SPC")), audio);
+    }
+
+    GuardianSpeech(List<byte[]> recordings, Audio audio) {
         this.audio = audio;
-        tracks = audio == null ? List.of() : GameDataLoader.optionalFlex(directory.resolve("U7SPEECH.SPC"));
+        tracks = audio == null ? List.of() : recordings;
     }
 
     void play(int track, float volume) {
@@ -45,6 +49,14 @@ final class GuardianSpeech implements AutoCloseable {
             pcm[2 * i + 1] = (byte) (voc[block + 6 + i] ^ 0x80);
         }
         return new PcmWave(pcm, rate);
+    }
+
+    void pause() {
+        if (playing != null) playing.pause();
+    }
+
+    void resume() {
+        if (playing != null) playing.resume();
     }
 
     @Override

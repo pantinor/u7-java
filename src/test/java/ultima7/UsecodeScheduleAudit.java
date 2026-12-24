@@ -15,8 +15,8 @@ import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
 import static org.testng.Assert.*;
 
-/** Opt-in branch probes, run with -Dtest=UsecodeScheduleAudit -Dultima7.traceUsecode=true. */
 public class UsecodeScheduleAudit {
+    
     private final GameData data = new GameData();
     private Usecode code;
     private byte[] initial;
@@ -52,7 +52,6 @@ public class UsecodeScheduleAudit {
         data.dispose();
     }
 
-    // Isolate each interaction on a level floor with real shapes and an independent flag copy.
     private final class Scene {
         final CollisionTestWorld map = new CollisionTestWorld();
         final byte[] flags = initial.clone();

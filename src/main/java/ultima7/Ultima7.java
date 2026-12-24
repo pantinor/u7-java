@@ -60,8 +60,32 @@ public class Ultima7 extends Game {
 
     private void showMenu(Path directory, String message) {
         Stage stage = new Stage(new ScreenViewport());
-        replaceScreen(new StartScreen(this::startGame, directory, stage, SKIN, splash, message), null);
+        replaceScreen(new StartScreen(this::startGame, directory, stage, SKIN, splash, message,
+                java.nio.file.Files.isRegularFile(ENDING_FLAG) ? root -> playEnding(root, true) : null), null);
         music.menu();
+    }
+
+    private static final Path ENDING_FLAG = SaveGame.DIRECTORY.resolve("endgame.flg");
+
+    private void playEnding(Path root, boolean replay) {
+        if (!replay) {
+            try {
+                java.nio.file.Files.createDirectories(SaveGame.DIRECTORY);
+                if (!java.nio.file.Files.exists(ENDING_FLAG)) java.nio.file.Files.createFile(ENDING_FLAG);
+            } catch (IOException e) {
+                Gdx.app.error("Ultima7", "Could not save ending unlock", e);
+            }
+        }
+        music.stop();
+        music.setDirectory(root);
+        try {
+            EndgameData ending = new EndgameData(root);
+            replaceScreen(new EndgameScreen(ending, music, SKIN.getFont("medium24"), replay,
+                    () -> showMenu(root, "")), null);
+        } catch (IOException e) {
+            Gdx.app.error("Ultima7", "Ending unavailable", e);
+            showMenu(root, "Britannia is saved. Check ENDGAME.DAT.");
+        }
     }
 
     private void startGame(Path root, Path path) throws IOException {
@@ -70,9 +94,10 @@ public class Ultima7 extends Game {
         GameScreen next;
         try {
             next = new GameScreen(loaded, music, saved, save -> startGame(root, save),
-                    outcome -> showMenu(root, outcome == UsecodeWorld.Outcome.SAVED
-                            ? "The Black Gate is destroyed.\nBritannia is saved."
-                            : "You returned to Earth.\nThe Guardian entered Britannia."));
+                    outcome -> {
+                        if (outcome == UsecodeWorld.Outcome.SAVED) playEnding(root, false);
+                        else showMenu(root, "You returned to Earth.\nThe Guardian entered Britannia.");
+                    });
         } catch (RuntimeException failure) {
             loaded.dispose();
             throw failure;

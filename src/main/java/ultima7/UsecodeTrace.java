@@ -3,14 +3,9 @@ package ultima7;
 import java.util.List;
 import ultima7.GameData.ObjectEntry;
 
-/**
- * Opt in with -Dultima7.traceUsecode=true. Offsets are relative to the first
- * opcode.
- */
 final class UsecodeTrace {
 
     static final boolean ENABLED = Boolean.getBoolean("ultima7.traceUsecode");
-    // The VM can re-enter through an intrinsic. A task retains the site that created it.
     private static final ThreadLocal<String> CURRENT = new ThreadLocal<>();
 
     static String site() {
