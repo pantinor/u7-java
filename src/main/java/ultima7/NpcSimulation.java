@@ -19,7 +19,7 @@ final class NpcSimulation extends Action {
     static final int ACTIVE_RADIUS = 40, INACTIVE_RADIUS = 48;
     static final double STEP_SECONDS = .2, GAME_MINUTE_SECONDS = 5;
     private static final double FLEE_STEP_SECONDS = 2 * STEP_SECONDS;
-    static final int COMBAT = 0, DANCE = 4, LOITER = 11, SLEEP = 14, WAIT = 15, FOLLOW = 31;
+    static final int COMBAT = 0, DANCE = 4, STAND = 10, LOITER = 11, SLEEP = 14, WAIT = 15, FOLLOW = 31;
 
     private static final int[][] FORMATION = {
         {-2, 2}, {2, 2},
@@ -121,6 +121,8 @@ final class NpcSimulation extends Action {
             wakeTimes.remove(actor);
             if (actor == avatar && rest != null && rest.lying) {
                 finishRest();
+            } else if (scheduleType(actor) == SLEEP && !usecode.isDead(actor)) {
+                setSchedule(actor, STAND);
             } else if ((actor.frameIndex & 15) == 13 && !usecode.isDead(actor)) {
                 motion.stand();
             }
@@ -587,6 +589,8 @@ final class NpcSimulation extends Action {
         combat.leave(actor);
         if (controls != null && !usecode.canTakeCombatDamage(actor)) {
             controls.dropOrdersFor(actor);
+        } else if (controls != null && controls.engagedOpponent() == actor) {
+            controls.cancel(avatar);
         }
         for (State s : states) {
             if (s.actor == actor || s.opponent == actor) {
@@ -1075,7 +1079,7 @@ final class NpcSimulation extends Action {
                 }
             // Fall through for the original stationary NPCs.
             case WAIT:
-            case 10:
+            case STAND:
             case 24:
                 s.motion.stand();
                 enqueue(s, 2);

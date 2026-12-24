@@ -26,6 +26,7 @@ final class AreaPeek implements Disposable {
     private U7MapRenderer renderer;
     private FrameBuffer buffer;
     private TextureRegion image;
+    private Texture crystalBall;
     private boolean visible;
     private float spellSeconds;
     private boolean refresh;
@@ -54,12 +55,31 @@ final class AreaPeek implements Disposable {
         if (keycode != KEY) {
             return false;
         }
-        dismiss();
+        if (!viewingCrystalBall()) dismiss();
         return true;
     }
 
     boolean isVisible() {
-        return visible;
+        return visible || viewingCrystalBall();
+    }
+
+    boolean viewingCrystalBall() {
+        return crystalBall != null;
+    }
+
+    void showCrystalBall(int[] tile, GameData.Frame border) {
+        dismiss();
+        Pixmap scene = renderer().captureCrystalBall(tile[0], tile[1], border);
+        try {
+            crystalBall = new Texture(scene);
+        } finally {
+            scene.dispose();
+        }
+    }
+
+    private U7MapRenderer renderer() {
+        if (renderer == null) renderer = new U7MapRenderer(game, normalScale / ZOOM_OUT);
+        return renderer;
     }
 
     void showFor(float seconds) {
@@ -74,13 +94,17 @@ final class AreaPeek implements Disposable {
     }
 
     void dismiss() {
+        if (crystalBall != null) {
+            crystalBall.dispose();
+            crystalBall = null;
+        }
         remote = null;
         spellSeconds = 0;
         visible = false;
     }
 
     void checkHeld(boolean keyPressed) {
-        if (!keyPressed && spellSeconds <= 0) {
+        if (visible && !keyPressed && spellSeconds <= 0) {
             dismiss();
         }
     }
@@ -98,6 +122,22 @@ final class AreaPeek implements Disposable {
     }
 
     void render(Batch batch, float width, float height, float delta, int x, int y, int lift) {
+        if (viewingCrystalBall()) {
+            float fit = Math.min(width / crystalBall.getWidth(), height / crystalBall.getHeight());
+            float scale = fit >= 1 ? (float) Math.floor(fit) : fit;
+            float w = crystalBall.getWidth() * scale, h = crystalBall.getHeight() * scale;
+            batchColor.set(batch.getColor());
+            batch.begin();
+            try {
+                solid(batch, 0, 0, width, height, 0, 0, 0, 1);
+                batch.setColor(Color.WHITE);
+                batch.draw(crystalBall, (width - w) / 2, (height - h) / 2, w, h);
+            } finally {
+                batch.end();
+                batch.setColor(batchColor);
+            }
+            return;
+        }
         if (!visible) {
             return;
         }
@@ -106,7 +146,6 @@ final class AreaPeek implements Disposable {
             buffer.getColorBufferTexture().setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
             image = new TextureRegion(buffer.getColorBufferTexture());
             image.flip(false, true);
-            renderer = new U7MapRenderer(game, normalScale / ZOOM_OUT);
         }
         if (remote != null) {
             x = remote[0];
@@ -151,7 +190,7 @@ final class AreaPeek implements Disposable {
         try {
             Gdx.gl.glClearColor(0, 0, 0, 1);
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
-            renderer.setView(camera);
+            renderer().setView(camera);
             renderer.renderPeek();
         } finally {
             buffer.end();

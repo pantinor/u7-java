@@ -239,6 +239,10 @@ final class SpellCasting {
             if (invalid != null) {
                 return invalid;
             }
+        } else if (spell == SpellCatalog.AWAKEN) {
+            if (target == null || target.npc == null || target.currentChunk == null || target.hidden || world.isDead(target)) {
+                return "Choose a living character.";
+            }
         } else if (spell == SpellCatalog.RESURRECT) {
             if (world.deadPartyNear(caster).stream().noneMatch(actor -> actor == target)) {
                 return "Choose a nearby fallen companion.";

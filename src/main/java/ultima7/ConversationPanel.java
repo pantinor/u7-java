@@ -88,6 +88,7 @@ final class ConversationPanel extends Table implements Disposable {
         header.add(portrait);
         Table caption = new Table();
         speakerName = GameFrame.headingLabel(skin, "");
+        speakerName.setName("conversation-speaker");
         caption.add(speakerName).left().row();
         advanceHint = label("Click the text or press Enter or Space", "medium16");
         advanceHint.setWrap(true);
@@ -168,7 +169,8 @@ final class ConversationPanel extends Table implements Disposable {
             boolean hasPortrait = portrait.getDrawable() != null;
             header.getCell(portrait).size(hasPortrait ? 96 : 0).padRight(hasPortrait ? 16 : 0);
             hintRow.setActor(advanceHint.isVisible() ? advanceHint : null);
-            speakerName.setText(target != null && target.npc != null ? UsecodeWorld.name(target) : "");
+            String name = session == null ? "" : speakerLabel(session.speaker());
+            speakerName.setText(name.isEmpty() ? speakerLabel(target) : name);
             return;
         }
         if (topRow.getActor() != overview) {
@@ -483,10 +485,13 @@ final class ConversationPanel extends Table implements Disposable {
         } else if (open) {
             for (int n = 0; n < session.transcript().size(); n++) {
                 String text = session.transcript().get(n);
-                ObjectEntry speaker = world.faceActor(session.speakerAt(n));
-                if (!text.startsWith("> ") && speaker != null && speaker != target) {
-                    messages.add(label(UsecodeWorld.name(speaker), "medium16")).growX().padBottom(3);
-                    messages.row();
+                Object speaker = session.speakerAt(n);
+                if (!text.startsWith("> ") && world.faceActor(speaker) != target) {
+                    String name = speakerLabel(speaker);
+                    if (!name.isEmpty()) {
+                        messages.add(label(name, "medium16")).growX().padBottom(3);
+                        messages.row();
+                    }
                 }
                 message(text);
             }
@@ -552,6 +557,17 @@ final class ConversationPanel extends Table implements Disposable {
         scrollToLatest = true;
         topics.setScrollY(0);
         topics.updateVisualScroll();
+    }
+
+    private String speakerLabel(Object speaker) {
+        // These usecode portrait numbers are independent of the NPC roster.
+        if (speaker instanceof Number) {
+            int face = Math.abs(Usecode.integer(speaker));
+            if (face == 277) return "The Guardian";
+            if (face == 284) return "The Time Lord";
+        }
+        ObjectEntry actor = world.faceActor(speaker);
+        return actor != null && actor.npc != null ? UsecodeWorld.name(actor) : "";
     }
 
     private void showPortrait(Object speaker, int frame) {

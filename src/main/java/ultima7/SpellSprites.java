@@ -2,10 +2,6 @@ package ultima7;
 
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.utils.Disposable;
-import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -33,27 +29,31 @@ final class SpellSprites implements Disposable {
         double start;
     }
 
-    void start(ObjectEntry anchor, Object[] args, double now) {
+    private ShapeRecord sprite(int id) {
         if (archive == null) {
-            try {
-                byte[] data = Files.readAllBytes(game.staticDir.resolve("SPRITES.VGA"));
-                archive = GameDataLoader.readFlex(ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN));
-            } catch (IOException e) {
-                archive = List.of();
-            }
+            archive = GameDataLoader.optionalFlex(game.staticDir.resolve("SPRITES.VGA"));
         }
-        int i = anchor == null ? 0 : 1;
-        int id = integer(args[i++]);
         if (id < 0 || id >= archive.size() || archive.get(id) == null) {
-            return;
+            return null;
         }
-        Effect effect = new Effect();
-        effect.sprite = decoded.computeIfAbsent(id, key -> {
+        return decoded.computeIfAbsent(id, key -> {
             byte[] data = archive.get(key);
             ShapeRecord sprite = new ShapeRecord(key, 0, data.length, data);
             sprite.createTextures(game.dayPalette());
             return sprite;
         });
+    }
+
+    GameData.Frame crystalBallBorder() {
+        ShapeRecord shape = sprite(10);
+        return shape == null ? null : shape.frame(0);
+    }
+
+    void start(ObjectEntry anchor, Object[] args, double now) {
+        int i = anchor == null ? 0 : 1;
+        Effect effect = new Effect();
+        effect.sprite = sprite(integer(args[i++]));
+        if (effect.sprite == null) return;
         effect.anchor = anchor;
         effect.x = integer(args[i++]);
         effect.y = integer(args[i++]);

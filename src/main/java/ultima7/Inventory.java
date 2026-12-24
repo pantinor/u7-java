@@ -810,6 +810,28 @@ final class Inventory {
         return place(item, collision, x, y, lift, true);
     }
 
+    String stackCrate(ObjectEntry item, ObjectEntry base, WorldCollision collision) {
+        if (item == base || base.currentChunk == null || base.owner != null
+                || !(carried(item) || canGrab(item, collision) && containsIdentity(item.currentChunk.objects, item))) {
+            return "That crate cannot be moved there.";
+        }
+        ShapeRecord shape = record(base);
+        if (shape.get3dXtiles(item.frameIndex) != shape.get3dXtiles(base.frameIndex)
+                || shape.get3dYtiles(item.frameIndex) != shape.get3dYtiles(base.frameIndex)) {
+            return "The crates must face the same way to stack.";
+        }
+        int x = ActorMotion.x(base), y = ActorMotion.y(base);
+        int top = base.tz + shape.get3dHeight();
+        if (top > holder.tz + 4 || !collision.canPlace(holder, item, x, y, top)) {
+            return "The top of that crate is out of reach.";
+        }
+        if (collision.findItemDropLift(item, x, y, top, top) != top) {
+            return "There is no room on top of that crate.";
+        }
+        placeAtLift(item, collision, x, y, top);
+        return null;
+    }
+
     void landProjectile(ObjectEntry item, WorldCollision collision, int x, int y, int lift) {
         for (int radius = 0; radius <= 1; radius++) {
             for (int dx = -radius; dx <= radius; dx++) {
@@ -831,6 +853,11 @@ final class Inventory {
         if (checkReach && !collision.canPlace(holder, item, x, y, destinationLift)) {
             return "That spot is out of reach.";
         }
+        placeAtLift(item, collision, x, y, destinationLift);
+        return null;
+    }
+
+    private void placeAtLift(ObjectEntry item, WorldCollision collision, int x, int y, int destinationLift) {
         GameData.Chunk chunk = collision.chunkAt(x / 16, y / 16);
         detach(item);
         item.tx = x % 16;
@@ -841,7 +868,6 @@ final class Inventory {
         item.flat = record(item).get3dHeight() == 0;
         chunk.objects.add(item);
         collision.itemPlaced(item);
-        return null;
     }
 
     private static boolean containsIdentity(List<ObjectEntry> items, ObjectEntry item) {

@@ -18,7 +18,7 @@ final class EggActivation {
     private static final int TELEPORT = 7, PATH_SHAPE = 275, PATH_FRAME = 6, LINK_RANGE = 256;
     private static final int MONSTER = 1, MUSIC = 2, VOICE = 4, USECODE = 5, WEATHER = 8, NIGHT = 0x80, RESET = 0x8000;
     private static final int MISSILE = 6, BUTTON = 10, PLACED = 6, EXTERNAL = 7;
-    private static final int ORRERY = 0x6e1;
+    private static final int ORRERY = 0x6e1, ALAGNER_SCENE = 0x6c1, ALAGNER_GUARDIAN = 0x6d8;
     private boolean firstAvatarUpdate = true;
     private final MonsterSpawner creatures;
     private final Map<ObjectEntry, Encounter> active = new IdentityHashMap<>();
@@ -109,6 +109,10 @@ final class EggActivation {
                 break;
             case USECODE:
                 if (!scripts.enqueue(egg, data.data2, Usecode.EGG_PROXIMITY)) return false;
+                // Inventory pauses the script queue. Resume it after an item-drop trigger.
+                if (data.criteria() == PLACED && scripts.world.gumps != null) {
+                    scripts.world.gumps.close(null);
+                }
                 break;
             default:
                 return false;
@@ -204,7 +208,8 @@ final class EggActivation {
             scripts.world.playSound(7);
         }
         int delay = egg.egg.data2 >>> 8;
-        group.nextShot = delay > 0 && (egg.egg.typeWord & ONCE) == 0 ? now + delay * .1 : 0;
+        // Missile eggs count standard animation ticks between shots.
+        group.nextShot = delay > 0 && (egg.egg.typeWord & ONCE) == 0 ? now + delay * NpcSimulation.STEP_SECONDS : 0;
     }
 
     void tick(double seconds, int hour, ObjectEntry avatar) {
@@ -331,6 +336,7 @@ final class EggActivation {
         Position old = previous.computeIfAbsent(actor, ignored -> new Position());
         int tx = x(actor), ty = y(actor);
         boolean initial = avatar && firstAvatarUpdate;
+        Position entryFrom = initial ? new Position() : old;
         boolean moved = old.x != tx || old.y != ty || old.lift != actor.tz;
         if (!initial && !moved) {
             return;
@@ -370,12 +376,14 @@ final class EggActivation {
                     if (arriving && (type == TELEPORT || type == MUSIC)) {
                         continue;
                     }
-                    // Refresh the display on room entry, including a save loaded inside.
-                    if (avatar && type == USECODE && data.data2 == ORRERY && data.criteria() == 0
-                            && cached(tx - x(egg), ty - y(egg))
-                            && (initial || !cached(old.x - x(egg), old.y - y(egg)))) {
-                        clearHatched(egg);
-                        trigger(egg, false);
+                    // These scripts decide what to show on each visit. Alagner's scripts
+                    // remove their own triggers once the taunt or scene cleanup finishes.
+                    if (avatar && type == USECODE && (data.data2 == ORRERY
+                            || data.data2 == ALAGNER_SCENE || data.data2 == ALAGNER_GUARDIAN)) {
+                        if (crossed(egg, actor, true, entryFrom) && !scripts.eggPending(egg)) {
+                            clearHatched(egg);
+                            trigger(egg, false);
+                        }
                     } else if (moved && crossed(egg, actor, avatar, old) && trigger(egg, false)) {
                         return;
                     }

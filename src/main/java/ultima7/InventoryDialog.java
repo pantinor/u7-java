@@ -421,9 +421,7 @@ final class InventoryDialog extends Dialog implements UsecodeWorld.Gumps {
         if (dragged != null || !ownerOf(selected).carried(selected)) {
             return;
         }
-        String error = world.dropNear(ownerOf(selected), selected);
-        status.setText(error == null ? "" : error);
-        refresh();
+        result(world.dropNear(ownerOf(selected), selected));
     }
 
     private void emptyContainers() {
@@ -717,9 +715,7 @@ final class InventoryDialog extends Dialog implements UsecodeWorld.Gumps {
                 if (placingOnMap) {
                     placingOnMap = false;
                     dragged = null;
-                    String error = world.dropAt(ownerOf(item), item, event.getStageX(), event.getStageY());
-                    status.setText(error == null ? "" : error);
-                    refresh();
+                    result(world.dropAt(ownerOf(item), item, event.getStageX(), event.getStageY()));
                     return;
                 }
 

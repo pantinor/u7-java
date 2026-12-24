@@ -1,12 +1,7 @@
 package ultima7;
 
 import com.badlogic.gdx.Audio;
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.audio.Sound;
-import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -52,22 +47,7 @@ final class CombatSounds implements AutoCloseable {
     }
 
     static List<byte[]> loadBank(Path directory) {
-        Path file = directory.resolve("ADLIBSFX.DAT");
-        if (!Files.isRegularFile(file)) {
-            return List.of();
-        }
-        try {
-            byte[] bytes = Files.readAllBytes(file);
-            if (bytes.length < 128) {
-                return List.of();
-            }
-            return GameDataLoader.readFlex(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN));
-        } catch (IOException | IllegalArgumentException ex) {
-            if (Gdx.app != null) {
-                Gdx.app.error("CombatSounds", "Cannot load " + file, ex);
-            }
-            return List.of();
-        }
+        return GameDataLoader.optionalFlex(directory.resolve("ADLIBSFX.DAT"));
     }
 
     void play(int effect, float volume) {

@@ -122,6 +122,22 @@ public class UsecodeScheduleAudit {
         craft("Penumbra-wool", 653, 651, 654);
     }
 
+    @Test public void penumbraPlaqueRecognizesDroppedInventoryStack() {
+        Scene s = new Scene("Penumbra-plaque");
+        var plaque = s.item(820, 0, 41, 40);
+        plaque.quality = 8; // Lockpick clue.
+        var egg = s.item(275, 7, 40, 41);
+        egg.egg = new GameData.EggData(0x9665, 100, 0, 0x334);
+        s.start();
+        var inventory = s.world.inventoryFor(s.avatar);
+        var picks = s.carry(627, 139, 7); // The saved stack of eleven.
+        assertNull(inventory.drop(picks, s.map.collision, 42, 40, 0));
+        s.ticks(1);
+        assertEquals(plaque.quality, 9, "A drop one tile east should reveal the ring clue");
+        assertEquals(inventory.quantity(picks), 11);
+        assertNotNull(picks.currentChunk);
+    }
+
     @Test public void weaveCloth() {
         craft("loom", 654, 261, 851);
     }

@@ -12,6 +12,7 @@ public class Shapes {
     public static final int SOUL_CAGE = 747;
     public static final int WELL_OF_SOULS = 748;
     public static final int VIAL = 754;
+    public static final int CRATE = 804;
 
     public static boolean isEditorMarker(int sid) {
         return sid == PATH || sid == BARGE || sid == EGG || sid == TRAP;
@@ -852,7 +853,7 @@ public class Shapes {
         SHAPE_NAMES.put(801, "BACKPACK");
         SHAPE_NAMES.put(802, "BAG");
         SHAPE_NAMES.put(803, "BASKET");
-        SHAPE_NAMES.put(804, "CRATE");
+        SHAPE_NAMES.put(CRATE, "CRATE");
         SHAPE_NAMES.put(805, "FORSKIS");
         SHAPE_NAMES.put(806, "GUARD");
         SHAPE_NAMES.put(807, "LIGHTNING");

@@ -174,7 +174,7 @@ public class CombatEncounterTest {
         }
     }
 
-    @Test public void avatarSwitchesOpponentsAndFinishesDownedMonsterLast() {
+    @Test public void avatarSwitchesOpponentsAndLeavesSleepingMonsterForManualSelection() {
         try (Fixture f = encounter()) {
             ObjectEntry second = f.person(2, 8, 9, NpcSimulation.COMBAT);
             ObjectEntry down = f.person(3, 7, 8, NpcSimulation.COMBAT);
@@ -194,8 +194,8 @@ public class CombatEncounterTest {
                 if (hit.actor == f.avatar) hits.add(hit.target);
             });
             for (int i = 0; i < 140; i++) sim.act(.05f);
-            assertEquals(hits.size(), 3);
-            assertSame(hits.get(2), down);
+            assertEquals(hits.size(), 2);
+            assertFalse(hits.contains(down));
             assertFalse(controls.active);
             assertNull(controls.engagedOpponent());
         }
@@ -275,7 +275,7 @@ public class CombatEncounterTest {
         }
     }
 
-    @Test public void orderedAttackContinuesThroughMonsterKnockout() {
+    @Test public void sleepingMonsterCanBeRetargetedAfterKnockout() {
         try (Fixture f = encounter()) {
             f.npc.npc.spawnEgg = new ObjectEntry();
             prepare(f, f.avatar, 127);
@@ -286,11 +286,30 @@ public class CombatEncounterTest {
             assertEquals(f.world.applyCombatDamage(f.npc, 6), 6);
             assertEquals(f.sim.wakeAt(f.npc), wake);
             assertTrue(f.sim.validOpponent(f.avatar, f.npc));
+            assertNull(controls.engagedOpponent());
+            controls.select(f.npc);
             f.run(2);
             assertTrue(f.world.isDead(f.npc));
             assertEquals(f.sim.wakeAt(f.npc), 0.0);
             assertNull(controls.order(f.avatar));
             assertFalse(f.sim.validOpponent(f.avatar, f.npc));
+        }
+    }
+
+    @Test public void avatarCanSelectUnconsciousFixedEnemyForFinishingBlow() {
+        try (Fixture f = encounter()) {
+            prepare(f, f.avatar, 127);
+            var controls = new CombatControls(f.world, f.sim, new PlayerMovement(f.data.collision, 4, f.avatar),
+                    f.data.collision, message -> fail(message));
+            f.world.applyCombatDamage(f.npc, 20);
+            f.run(.3);
+            assertTrue(f.world.asleep(f.npc));
+            assertNull(controls.engagedOpponent());
+            controls.select(f.npc);
+            assertSame(controls.engagedOpponent(), f.npc);
+            f.run(2);
+            assertTrue(f.world.isDead(f.npc));
+            assertNull(controls.order(f.avatar));
         }
     }
 
@@ -300,8 +319,7 @@ public class CombatEncounterTest {
             assertEquals(f.world.health(f.npc), -6);
             assertFalse(f.world.isDead(f.npc));
             assertTrue(f.world.asleep(f.npc));
-            assertFalse(f.sim.validOpponent(f.avatar, f.npc));
-            assertEquals(f.world.applyCombatDamage(f.npc, 2), 0);
+            assertTrue(f.sim.validOpponent(f.avatar, f.npc));
             for (int i = 0; i < 7; i++) f.world.recoverConsciousness(f.npc);
             f.run(3);
             assertFalse(f.world.asleep(f.npc));

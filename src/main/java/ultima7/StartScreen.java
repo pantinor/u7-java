@@ -71,7 +71,7 @@ final class StartScreen extends ScreenAdapter {
         directory = directoryField(initialDirectory);
         message = new Label(notice, skin);
         message.setName("start-message");
-        message.setEllipsis(true);
+        message.setWrap(true);
         message.setAlignment(Align.center);
         artwork.addActor(menu());
         stage.addActor(artwork);
@@ -80,8 +80,8 @@ final class StartScreen extends ScreenAdapter {
     private Table menu() {
 
         Table menu = new Table();
-        menu.setBounds(790, artwork.getHeight() - 880, 448, 244);
-        menu.padTop(16);
+
+        menu.setBounds(841, artwork.getHeight() - 850, 346, 158);
 
         Table heading = new Table();
         var rule = skin.newDrawable("white", GOLD);
@@ -90,21 +90,21 @@ final class StartScreen extends ScreenAdapter {
         heading.add(new Image(rule)).growX().height(1);
         heading.add(label).padLeft(16).padRight(16);
         heading.add(new Image(rule)).growX().height(1);
-        menu.add(heading).colspan(2).growX().padBottom(12).row();
-        menu.add(directory).colspan(2).growX().height(46).padBottom(22).row();
+        menu.add(heading).colspan(2).growX().padBottom(4).row();
+        menu.add(directory).colspan(2).growX().height(32).padBottom(8).row();
 
         TextButton.TextButtonStyle style = new TextButton.TextButtonStyle();
         style.font = skin.getFont("medium24");
         style.fontColor = GOLD;
         style.overFontColor = Color.WHITE;
-        style.up = skin.newDrawable("default-round", new Color(0x534e85ff));
-        style.over = skin.newDrawable("default-round", new Color(0x827fbaff));
-        style.down = skin.newDrawable("default-round-down", new Color(0x504673ff));
+        style.up = skin.newDrawable("default-round", new Color(0x624d43ff));
+        style.over = skin.newDrawable("default-round", new Color(0x947357ff));
+        style.down = skin.newDrawable("default-round-down", new Color(0x49392fff));
         menu.add(button("New Game", "start-new-game", style, this::newGame))
-                .growX().uniformX().height(60).padRight(8);
+                .growX().uniformX().height(40).padRight(6);
         menu.add(button("Load Game", "load-existing-game", style, this::loadGame))
-                .growX().uniformX().height(60).padLeft(8).row();
-        menu.add(message).colspan(2).growX().height(42).padTop(10);
+                .growX().uniformX().height(40).padLeft(6).row();
+        menu.add(message).colspan(2).growX().height(38).padTop(4);
         return menu;
     }
 
@@ -173,19 +173,20 @@ final class StartScreen extends ScreenAdapter {
         }
         BitmapFont font = skin.getFont("splashTitle");
         Label title = new Label(TITLE, new Label.LabelStyle(font, Color.WHITE));
-        title.setFontScale(906 / title.getPrefWidth(), 148 / font.getCapHeight());
-        title.setSize(906, 148);
-        addLine(title, "start-title", 115);
+        title.setFontScale(780 / title.getPrefWidth(), 126 / font.getCapHeight());
+        title.setSize(780, 126);
+        addLine(title, "start-title", 119);
 
         Label subtitle = new Label(SUBTITLE, new Label.LabelStyle(skin.getFont("splashSubtitle"), new Color(0xd4e2ffff)));
+        subtitle.setFontScale(.84f);
         subtitle.pack();
-        addLine(subtitle, "start-subtitle", 305);
+        addLine(subtitle, "start-subtitle", 226);
     }
 
     private void addLine(Label line, String name, int centerY) {
         line.setName(name);
         line.setTouchable(Touchable.disabled);
-        line.setPosition(791, artwork.getHeight() - centerY, Align.center);
+        line.setPosition(936, artwork.getHeight() - centerY, Align.center);
         artwork.addActor(line);
     }
 

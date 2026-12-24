@@ -140,8 +140,10 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         return drawnObjects;
     }
 
+    private enum View { GAME, OVERVIEW, CRYSTAL_BALL }
+
     void render(boolean highlightItems) {
-        renderWorld(false, highlightItems);
+        renderWorld(View.GAME, highlightItems);
     }
 
     // Native map pixels are already top-down, before the frame and Scene2D overlays.
@@ -163,10 +165,27 @@ public class U7MapRenderer implements MapRenderer, Disposable {
     }
 
     void renderPeek() {
-        renderWorld(true, false);
+        renderWorld(View.OVERVIEW, false);
     }
 
-    private void renderWorld(boolean peek, boolean highlightItems) {
+    // Black Gate display_area paints the original 40 by 25 tiles, then overlays
+    // SPRITES.VGA shape 10 using the same palette transforms as the map.
+    Pixmap captureCrystalBall(int tileX, int tileY, Frame border) {
+        int left = (tileX - 20) * TILE_DIM, top = (tileY - 12) * TILE_DIM;
+        int width = 320, height = 200;
+        viewBounds.set(left * unitScale, (MAP_TILE_HEIGHT * TILE_DIM - top - height) * unitScale,
+                width * unitScale, height * unitScale);
+        renderWorld(View.CRYSTAL_BALL, false);
+        if (border != null) {
+            indexedSurface.draw(border, left + (width - border.width) / 2,
+                    top + (height - border.height) / 2, true);
+        }
+        return captureMap();
+    }
+
+    private void renderWorld(View view, boolean highlightItems) {
+        boolean peek = view != View.GAME;
+        boolean drawTextures = weather == null && view != View.CRYSTAL_BALL;
         try {
             beginRender();
 
@@ -225,7 +244,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                         if (ground.isRawChunkBits() && ground.frames.length > 0) {
                             indexedSurface.draw(ground.frames[nearby.frameIndex], col * TILE_DIM,
                                     (MAP_TILE_HEIGHT - row - 1) * TILE_DIM, false);
-                            if (weather == null) {
+                            if (drawTextures) {
                                 batch.draw(ground.frames[nearby.frameIndex].texture, x, y, dim, dim);
                             }
                         }
@@ -236,7 +255,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                     TextureRegion tr = rec.frames[shape.frameIndex].texture;
                     indexedSurface.draw(rec.frames[shape.frameIndex], col * TILE_DIM,
                             (MAP_TILE_HEIGHT - row - 1) * TILE_DIM, false);
-                    if (weather == null) {
+                    if (drawTextures) {
                         batch.draw(tr, x, y, dim, dim);
                     }
 
@@ -258,15 +277,15 @@ public class U7MapRenderer implements MapRenderer, Disposable {
                     }
                 }
             }
-            if (peek) {
+            if (view == View.OVERVIEW) {
                 candidates.removeIf(object -> Shapes.isRoofOrMountain(object.shapeIndex));
             }
             candidates.removeIf(o -> o.npc != null && invisible.test(o) && !partyMember.test(o));
-            drawnObjects = objects.orderObjects(candidates, stateTime, worldView,
-                    peek ? WorldVisibility.NO_CUTOFF : visibility.getCutoffLift());
+            int cutoff = view == View.CRYSTAL_BALL ? 4 : peek ? WorldVisibility.NO_CUTOFF : visibility.getCutoffLift();
+            drawnObjects = objects.orderObjects(candidates, stateTime, worldView, cutoff);
             drawnObjects.removeIf(object -> object == draggedObject || object.owner != null);
             for (ObjectEntry object : drawnObjects) {
-                drawObject(object, highlightItems);
+                drawObject(object, highlightItems, drawTextures);
             }
             if (weather != null) {
                 drawAtmosphere(peek);
@@ -327,7 +346,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         }
     }
 
-    private void drawObject(ObjectEntry e, boolean highlightItems) {
+    private void drawObject(ObjectEntry e, boolean highlightItems, boolean drawTextures) {
 
         ShapeRecord rec = game.records.get(e.shapeIndex);
 
@@ -355,7 +374,7 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         boolean veiled = e.npc != null && invisible.test(e);
         indexedSurface.draw(frame, worldX, worldY, rec.isTranslucent(),
                 highlightItems && Inventory.movable(e, rec), e == focused ? 0xff4030ff : e == selected ? 0x37acffff : 0, veiled);
-        if (weather != null) {
+        if (!drawTextures) {
             return;
         }
         if (veiled || rec.isTranslucent() && frame.hasTranslucentPixels()) {

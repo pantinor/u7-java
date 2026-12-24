@@ -391,6 +391,18 @@ final class GameDataLoader {
         return ByteBuffer.wrap(Files.readAllBytes(path)).order(ByteOrder.LITTLE_ENDIAN);
     }
 
+    static List<byte[]> optionalFlex(Path file) {
+        if (Files.isRegularFile(file)) {
+            try {
+                ByteBuffer archive = readFile(file);
+                if (archive.limit() >= 128) return readFlex(archive);
+            } catch (IOException | IllegalArgumentException ex) {
+                System.err.println("Cannot load " + file + ": " + ex.getMessage());
+            }
+        }
+        return List.of();
+    }
+
     static List<byte[]> readFlex(ByteBuffer archive) {
         int count = read4(archive, 0x54);
         if (count < 0 || 0x80L + 8L * count > archive.limit()) {

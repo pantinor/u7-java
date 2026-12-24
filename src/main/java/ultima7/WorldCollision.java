@@ -2,6 +2,7 @@ package ultima7;
 
 import java.util.BitSet;
 import java.util.List;
+import java.util.function.Consumer;
 import ultima7.GameData.Chunk;
 import ultima7.GameData.ObjectEntry;
 import ultima7.GameData.ShapeRecord;
@@ -15,15 +16,15 @@ public final class WorldCollision {
     private final Region[][] regions;
     private final List<ShapeRecord> records;
     private NpcSimulation simulation;
-    private EggActivation eggs;
+    private Consumer<ObjectEntry> onPlacement;
 
-    void bindEggs(EggActivation eggs) {
-        this.eggs = eggs;
+    void onPlacement(Consumer<ObjectEntry> listener) {
+        onPlacement = listener;
     }
 
     void itemPlaced(ObjectEntry item) {
-        if (eggs != null) {
-            eggs.placed(item);
+        if (onPlacement != null) {
+            onPlacement.accept(item);
         }
     }
 
@@ -293,13 +294,18 @@ public final class WorldCollision {
     }
 
     int findItemDropLift(ObjectEntry item, int x, int y, int preferredLift) {
+        if (preferredLift < 0 || preferredLift > MAX_LIFT) return -1;
+        return findItemDropLift(item, x, y, preferredLift - 4, preferredLift + 4);
+    }
+
+    int findItemDropLift(ObjectEntry item, int x, int y, int minLift, int maxLift) {
         ShapeRecord info = item == null ? null : record(item.shapeIndex);
-        if (info == null || preferredLift < 0 || preferredLift > MAX_LIFT) {
+        if (info == null) {
             return -1;
         }
         int xs = info.get3dXtiles(item.frameIndex), ys = info.get3dYtiles(item.frameIndex);
         int height = Math.max(1, info.get3dHeight());
-        for (int lift = Math.min(MAX_LIFT - height, preferredLift + 4); lift >= Math.max(0, preferredLift - 4); lift--) {
+        for (int lift = Math.min(MAX_LIFT - height, maxLift); lift >= Math.max(0, minLift); lift--) {
             boolean valid = true;
             for (int ty = y - ys + 1; ty <= y && valid; ty++) {
                 for (int tx = x - xs + 1; tx <= x; tx++) {

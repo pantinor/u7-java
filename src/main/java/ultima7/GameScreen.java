@@ -74,6 +74,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private final ObjectEntry[] impactTargets = new ObjectEntry[impacts.length];
     private final double[] impactTimes = new double[impacts.length];
     private final CombatSounds combatSounds;
+    private final GuardianSpeech guardianSpeech;
     private final java.util.ArrayDeque<String> progressNotices = new java.util.ArrayDeque<>();
     private int nextImpact;
     private boolean pauseHeld;
@@ -197,9 +198,10 @@ public class GameScreen extends InputAdapter implements Screen {
         avatarStatus = new AvatarStatus(avatar, usecodeWorld, npcSimulation, progressNotices::addLast);
         frame = new GameFrame(game.whitePixel());
         peek = new AreaPeek(game, MAP_VIEWPORT_DIM, unitScale);
-        scripts.viewArea = peek::showArea;
+        scripts.viewTile = peek::showArea;
         scripts.wizardEye = ticks -> peek.showFor(ticks * .15f);
         spellSprites = new SpellSprites(game);
+        scripts.viewArea = tile -> peek.showCrystalBall(tile, spellSprites.crystalBallBorder());
         usecodeWorld.spriteEffect = (anchor, args) -> spellSprites.start(anchor, args, npcSimulation.elapsedSeconds());
         int avatarHeight = game.records.get(avatar.shapeIndex).get3dHeight();
         movement = new PlayerMovement(collision, Math.max(1, avatarHeight), avatar);
@@ -243,6 +245,8 @@ public class GameScreen extends InputAdapter implements Screen {
         }
 
         combatSounds = new CombatSounds(game, Gdx.audio);
+        guardianSpeech = new GuardianSpeech(game.staticDir, Gdx.audio);
+        usecodeWorld.voice = track -> guardianSpeech.play(track, music.effectsVolume());
         npcSimulation.combat.onSound(id -> combatSounds.play(id, music.effectsVolume()));
         npcSimulation.combat.onImpact(this::showImpact);
         combatPanel.setTouchable(Touchable.disabled);
@@ -686,6 +690,10 @@ public class GameScreen extends InputAdapter implements Screen {
 
     @Override
     public boolean keyDown(int keycode) {
+        if (peek.viewingCrystalBall()) {
+            if (keycode == Keys.ESCAPE || keycode == Keys.ENTER || keycode == Keys.SPACE) peek.dismiss();
+            return true;
+        }
         if (conversation.choosingBook()) {
             return conversation.keyDown(keycode);
         }
@@ -1019,7 +1027,8 @@ public class GameScreen extends InputAdapter implements Screen {
             spellbook.chooseWorldTarget = (magic, spell) -> {
                 aiming = magic;
                 aimedSpell = spell;
-                log(SpellCatalog.NAMES[spell] + " — choose a target, I for inventory, Esc to cancel.");
+                log(spell == SpellCatalog.AWAKEN ? "Awaken — choose a character on the map, Esc to cancel."
+                        : SpellCatalog.NAMES[spell] + " — choose a target, I for inventory, Esc to cancel.");
             };
             spellbook.open(stage, initial);
         } catch (IOException ex) {
@@ -1128,6 +1137,9 @@ public class GameScreen extends InputAdapter implements Screen {
                 }
             }
             return "Cannot give items to that character.";
+        }
+        if (target != null && target.shapeIndex == Shapes.CRATE && item.shapeIndex == Shapes.CRATE) {
+            return source.stackCrate(item, target, collision);
         }
         if (inventory.container(target)) {
             if (!canAccessContainer(target)) {
@@ -1381,6 +1393,11 @@ public class GameScreen extends InputAdapter implements Screen {
 
     @Override
     public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+        if (peek.viewingCrystalBall()) {
+            peek.dismiss();
+            clicks.reset();
+            return true;
+        }
         if (conversation.choosingBook()) {
             return false;
         }
@@ -1589,6 +1606,7 @@ public class GameScreen extends InputAdapter implements Screen {
         peek.dispose();
         movementCursor.dispose();
         combatSounds.close();
+        guardianSpeech.close();
         renderer.dispose();
         batch.dispose();
         stage.dispose();

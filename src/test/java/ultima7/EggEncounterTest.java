@@ -110,12 +110,12 @@ public class EggEncounterTest {
             var shot = sim.combat.projectiles.get(0);
             assertEquals(shot.endX, 18);
             assertEquals(shot.endY, 8);
-            scripts.update(.49, 12);
+            scripts.update(.99, 12);
             assertEquals(sim.combat.projectiles.size(), 1);
-            scripts.update(.5, 12);
+            scripts.update(1, 12);
             assertEquals(sim.combat.projectiles.size(), 2);
             assertTrue(new ActorMotion(map, avatar).move(90, 90, 0));
-            scripts.update(1, 12);
+            scripts.update(2, 12);
             assertEquals(sim.combat.projectiles.size(), 2);
         }
     }
@@ -253,6 +253,42 @@ public class EggEncounterTest {
         enter(2800, 1424);
         enter(2881, 1424);
         assertEquals(x(orrery()[0]), 2893);
+    }
+
+    @Test public void alagnersHouseAfterAnEarlierVisit() throws Exception {
+        GdxNativesLoader.load();
+        var graphics = Gdx.graphics;
+        GL20 gl = Gdx.gl, gl20 = Gdx.gl20;
+        GameData game = null;
+        try {
+            Gdx.graphics = new MockGraphics();
+            Gdx.gl = Gdx.gl20 = mock(GL20.class, withSettings().stubOnly());
+            game = GameDataLoader.newGame(Path.of(TestGameData.directory()));
+            game.flags[0x3b] = 1;
+            bind(game, true);
+            var tracks = new java.util.ArrayList<Integer>();
+            world.voice = tracks::add;
+            var victim = map.chunkAt(2234 / 16, 1913 / 16).objects.stream()
+                    .filter(o -> o.shapeIndex == 867 && x(o) == 2234 && y(o) == 1913).findFirst().orElseThrow();
+            enter(2232, 1915);
+            assertEquals(victim.tz, 6);
+            assertFalse(tracks.contains(3));
+            enter(2170, 1915);
+            game.flags[343] = 1;
+            enter(2232, 1910);
+            assertEquals(victim.tz, 1);
+            assertEquals(game.flags[404], 1);
+            assertFalse(tracks.contains(3));
+            enter(2232, 1915);
+            enter(2232, 1910);
+            enter(2232, 1915);
+            assertEquals(java.util.Collections.frequency(tracks, 3), 1);
+        } finally {
+            if (game != null) game.dispose();
+            Gdx.graphics = graphics;
+            Gdx.gl = gl;
+            Gdx.gl20 = gl20;
+        }
     }
 
     @Test public void originalEncountersAndSave() throws Exception {

@@ -15,6 +15,7 @@ import static ultima7.Usecode.integer;
 final class UsecodeScheduler {
 
     Consumer<int[]> viewArea = tile -> {};
+    Consumer<int[]> viewTile = tile -> {};
     Runnable displayMap = () -> {};
     java.util.function.IntConsumer wizardEye = ticks -> {};
     int telekinesisFunction = -1;
@@ -288,7 +289,10 @@ final class UsecodeScheduler {
         actors = world.actors();
         creatures = world.encounters(map);
         eggs = new EggActivation(map, this, creatures);
-        map.bindEggs(eggs);
+        map.onPlacement(item -> {
+            world.registerPlaced(item);
+            eggs.placed(item);
+        });
         partyTorch = new PartyTorch(world, this);
         world.bindScripts(this, map);
         // Black Gate starts with the Avatar hidden until the arrival sequence reveals them.
@@ -571,6 +575,10 @@ final class UsecodeScheduler {
         return enqueue(caller, function, event, null);
     }
 
+    boolean eggPending(ObjectEntry egg) {
+        return events.stream().anyMatch(e -> e.caller == egg && e.event == Usecode.EGG_PROXIMITY);
+    }
+
     boolean enqueue(ObjectEntry caller, int function, int event, ObjectEntry caster) {
         if (caller != null && code.hasFunction(function)) {
             events.add(new Event(caller, function, event, caster));
@@ -791,7 +799,7 @@ final class UsecodeScheduler {
         for (int budget = MAX_EVENTS; budget > 0; budget--) {
             if (!events.isEmpty()) {
                 Event e = events.remove();
-                if (e.track >= 0) world.speechTrack = e.track;
+                if (e.track >= 0) world.startSpeech(e.track);
                 // Weapon callbacks receive the struck object without prompting the player again.
                 int spell = e.function - SpellCatalog.BASE;
                 Usecode.World context = world;

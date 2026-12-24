@@ -67,6 +67,34 @@ public class WorldCollisionTest {
     }
 
     @Test
+    public void cratesSnapToTheSelectedTopAndRequireClearanceAcrossBothTiles() {
+        world.shape(1, true, false, 1, 1, 4);
+        world.shape(Shapes.CRATE, true, false, 2, 1, 1).weight = 1;
+        world.shape(3, true, false, 1, 1, 1);
+        Inventory inventory = new Inventory(world.records, world.object(1, 13, 8, 0));
+        ObjectEntry base = world.object(Shapes.CRATE, 16, 8, 0);
+        ObjectEntry upper = world.object(Shapes.CRATE, 13, 10, 0);
+        ObjectEntry cargo = inventory.create(3, 0, 0);
+        assertTrue(inventory.transfer(cargo, upper));
+        ObjectEntry obstruction = world.object(3, 15, 8, 1);
+        assertNotNull(inventory.stackCrate(upper, base, world.collision));
+        assertEquals(ActorMotion.y(upper), 10);
+        Inventory.detach(obstruction);
+        assertNull(inventory.stackCrate(upper, base, world.collision));
+        assertNull(upper.owner);
+        assertEquals(ActorMotion.x(upper), 16);
+        assertEquals(ActorMotion.y(upper), 8);
+        assertEquals(upper.tz, 1);
+        assertSame(cargo.owner, upper);
+        ObjectEntry carried = inventory.create(Shapes.CRATE, 0, 0);
+        assertTrue(inventory.transfer(carried, inventory.holder));
+        assertNotNull(inventory.stackCrate(carried, base, world.collision));
+        assertSame(carried.owner, inventory.holder);
+        assertNull(inventory.stackCrate(carried, upper, world.collision));
+        assertEquals(carried.tz, 2);
+    }
+
+    @Test
     public void invalidMapReleasesLeaveTheItemInPlace() {
         world.shape(1, true, false, 1, 1, 4);
         world.shape(2, false, false, 1, 1, 1).weight = 11;

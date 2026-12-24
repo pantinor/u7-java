@@ -129,7 +129,8 @@ final class CombatAI {
             if (!seekers.contains(foe) || foe == unreachable || foe == actor || !valid(actor, foe)) continue;
             int d = distance(actor, foe);
             boolean down = world.health(foe) <= 0;
-            if (distance(avatar, foe) > PARTY_LEASH || d > SIGHT || !down && world.asleep(foe)) continue;
+            if (distance(avatar, foe) > PARTY_LEASH || d > SIGHT
+                    || world.asleep(foe) && (actor == avatar || !down)) continue;
             if (deck != null && !combatReady(deck, actor, foe)) continue;
             if ((foe != current || actor == avatar) && !map.canSeeActor(actor, foe, SIGHT)) continue;
             if (!down && fleeing(foe) && mode != BERSERK && d > 5 && distance(avatar, foe) > 5) continue;

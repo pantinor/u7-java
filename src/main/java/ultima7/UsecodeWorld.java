@@ -38,6 +38,12 @@ final class UsecodeWorld implements Usecode.World {
     }
     Outcome outcome;
     int speechTrack = -1;
+    java.util.function.IntConsumer voice = track -> {};
+
+    void startSpeech(int track) {
+        speechTrack = track;
+        voice.accept(track);
+    }
     boolean recovering;
     double stoppedSeconds, scriptOffset;
     ObjectEntry cameraActor;
@@ -113,13 +119,14 @@ final class UsecodeWorld implements Usecode.World {
         if (object.shapeIndex == Shapes.BARGE) {
             return barges.move(object, tx - x(object), ty - y(object), lift, true);
         }
-        if (!scripts.place(object, tx, ty, lift)) {
-            return false;
-        }
+        return scripts.place(object, tx, ty, lift);
+    }
+
+    // A carried item may be entering the searchable world for the first time.
+    void registerPlaced(ObjectEntry object) {
         if (objects.stream().noneMatch(existing -> existing == object)) {
             objects.add(object);
         }
-        return true;
     }
     private java.util.function.Consumer<String> progress = text -> {
     };
@@ -662,9 +669,7 @@ final class UsecodeWorld implements Usecode.World {
     void destroy(ObjectEntry object) {
         for (ObjectEntry child : new ArrayList<>(object.contents)) {
             Corpses.place(inventory, object, child);
-            if (objects.stream().noneMatch(entry -> entry == child)) {
-                objects.add(child);
-            }
+            registerPlaced(child);
         }
         remove(object);
     }
@@ -852,7 +857,7 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     boolean canTakeCombatDamage(ObjectEntry target) {
-        return hasCombatant(target) && (health(target) > 0 || target.npc.generated() && target != avatar && !isParty(target));
+        return hasCombatant(target) && (health(target) > 0 || target != avatar && !isParty(target));
     }
 
     void poisonPulse(ObjectEntry actor, int damage) {
@@ -1165,14 +1170,15 @@ final class UsecodeWorld implements Usecode.World {
             case 0x4f: {
                 List<Object> view = list(args[0]);
                 if (scripts != null && view.size() >= 2) {
-                    scripts.viewArea.accept(new int[]{integer(view.get(0)), integer(view.get(1)),
+                    (id == 0x4f ? scripts.viewArea : scripts.viewTile).accept(new int[]{integer(view.get(0)), integer(view.get(1)),
                         view.size() > 2 ? integer(view.get(2)) : 0});
                 }
                 return 0;
             }
             case 0x74:
             case 0x8f:
-                speechTrack = integer(args[0]);
+                startSpeech(integer(args[0]));
+                // Also run the original subtitle script, including when audio is unavailable.
                 return 0;
             case 0x75:
                 outcome = integer(args[0]) != 0 ? Outcome.SAVED : Outcome.LEFT;
@@ -1354,9 +1360,6 @@ final class UsecodeWorld implements Usecode.World {
                 if (tile.size() < 2 || !scripts.place(lastCreated, integer(tile.get(0)), integer(tile.get(1)),
                         tile.size() > 2 ? integer(tile.get(2)) : 0)) {
                     return 0;
-                }
-                if (objects.stream().noneMatch(entry -> entry == lastCreated)) {
-                    objects.add(lastCreated);
                 }
                 lastCreated = null;
                 return 1;

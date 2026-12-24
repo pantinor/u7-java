@@ -31,7 +31,7 @@ final class SpellCatalog {
         0xff, 0x8e, 0x3e, 0x0f, 0xf0, 0x1a, 0x0d, 0x1a
     };
 
-    static final int DETECT_TRAP = 10, LOCATE = 14, CONJURE = 32;
+    static final int AWAKEN = 0, DETECT_TRAP = 10, LOCATE = 14, CONJURE = 32;
     static final int CURE = 9, MASS_CURE = 20, PROTECTION = 21, HEAL = 25, GREAT_HEAL = 44, RESTORATION = 63, RESURRECT = 68;
 
     static final int FIRE_BLAST = 18, PARALYZE = 28, POISON = 30, SLEEP = 31, LIGHTNING = 33, DEATH_BOLT = 57;
@@ -48,7 +48,7 @@ final class SpellCatalog {
     }
 
     static boolean targeted(int id) {
-        return offensive(id) || id == INVISIBILITY || id == 0 || id == CURE || id == PROTECTION || id == HEAL || id == GREAT_HEAL || id == RESURRECT;
+        return offensive(id) || id == INVISIBILITY || id == AWAKEN || id == CURE || id == PROTECTION || id == HEAL || id == GREAT_HEAL || id == RESURRECT;
     }
 
     static final int DOUSE = 2, IGNITE = 6, DESTROY_TRAP = 16, ENCHANT = 17, TELEKINESIS = 22,
@@ -73,7 +73,7 @@ final class SpellCatalog {
 
     static final String[] DESCRIPTIONS = {
         // Linear
-        "Wake a sleeping companion. Choose the party member who should rise and rejoin the group.",
+        "Wake a sleeper. Choose a companion or select someone on the map.",
         "Call down a storm under clear skies, or calm the weather if a storm is already raging.",
         "Snuff out a single small, ordinary flame. Enchanted fires resist this spell.",
         "Send sparks of many colors dancing through the air. The display is harmless to onlookers.",

@@ -297,14 +297,15 @@ public class GameDataTest {
                 for (String id : List.of("start-new-game", "load-existing-game")) {
                     assertSame(stage.getRoot().<TextButton>findActor(id).getStyle().font, skin.getFont("medium24"));
                 }
-                assertTrue(title.getY() > splash.getHeight() - 216, "Keep title above the jewel");
-                assertTrue(subtitle.getTop() < splash.getHeight() - 275, "Keep subtitle below the jewel");
+                assertTrue(title.getX() >= 510 && title.getRight() <= 1370, "Keep the Guardian's face clear");
+                assertTrue(subtitle.getTop() < title.getY() && subtitle.getY() > splash.getHeight() - 255,
+                        "Keep the subtitle between the title and the ruins");
                 for (String name : List.of("start-static-directory", "start-new-game", "load-existing-game", "start-message")) {
                     Actor control = stage.getRoot().findActor(name);
                     Vector2 lower = control.localToActorCoordinates(background, new Vector2());
                     Vector2 upper = control.localToActorCoordinates(background, new Vector2(control.getWidth(), control.getHeight()));
-                    assertTrue(lower.x >= 780 && upper.x <= 1250, name);
-                    assertTrue(lower.y >= splash.getHeight() - 893 && upper.y <= splash.getHeight() - 624, name);
+                    assertTrue(lower.x >= 835 && upper.x <= 1193, name);
+                    assertTrue(lower.y >= splash.getHeight() - 852 && upper.y <= splash.getHeight() - 688, name);
                 }
                 GameMusic music = mock(GameMusic.class);
                 when(music.volume()).thenReturn(.2f);
@@ -987,10 +988,14 @@ public class GameDataTest {
 
         List<int[]> views = new java.util.ArrayList<>();
         scheduler.viewArea = views::add;
+        List<int[]> tiles = new java.util.ArrayList<>();
+        scheduler.viewTile = tiles::add;
         var viewer = scheduler.interact(inventory.create(770, 0, 0));
         assertEquals(viewer.waiting(), Usecode.Wait.DONE, viewer.error());
-        assertEquals(views.size(), 2);
-        assertEquals(views.get(1), new int[]{2892, 1420, 3});
+        assertEquals(tiles.size(), 1);
+        assertEquals(tiles.get(0), new int[]{2892, 1420, 0});
+        assertEquals(views.size(), 1);
+        assertEquals(views.get(0), new int[]{2892, 1420, 3});
         world.intrinsic(0x92, new Object[]{-1}, avatar);
         assertSame(world.cameraActor, world.actor(-1));
         world.intrinsic(0x92, new Object[]{-356}, avatar);
@@ -1401,6 +1406,20 @@ public class GameDataTest {
                     com.badlogic.gdx.scenes.scene2d.Group rows = (com.badlogic.gdx.scenes.scene2d.Group) pane.getActor();
                     assertEquals(((Label) rows.getChildren().get(0)).getText().toString(), "Iolo: First");
                     assertEquals(((Label) rows.getChildren().get(1)).getText().toString(), "Petre: Second");
+
+                    ObjectEntry timeLord = new ObjectEntry();
+                    timeLord.shapeIndex = 617;
+                    Usecode.Session audience = new Usecode(game.staticDir.resolve("USECODE"))
+                            .start(timeLord.shapeIndex, timeLord, new byte[game.flags.length], world);
+                    panel.present(timeLord, audience, false);
+                    assertEquals(panel.<Label>findActor("conversation-speaker").getText().toString(), "The Time Lord");
+                    audience.choose("about time");
+                    OriginalConversationTest.settle(audience);
+                    assertTrue(audience.choices().contains("Wisps"));
+                    audience.choose("Wisps");
+                    panel.present(timeLord, audience, false);
+                    assertEquals(((Label) rows.getChildren().get(rows.getChildren().size - 2)).getText().toString(), "The Time Lord");
+                    panel.close();
 
                     checkArrestPanel(panel, game, world);
                     byte[] menu = UsecodeTest.function(0x900, 0, 1, "job\0Hello\0Welcome\0", new int[0],

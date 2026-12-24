@@ -380,7 +380,12 @@ final class SpellbookDialog extends Dialog {
         } else {
             details.add(grid).grow().row();
         }
-        details.add(button("Cancel", "spell-cancel", () -> select(selected))).size(132, 36).padTop(12).row();
+        Table actions = new Table();
+        if (selected == SpellCatalog.AWAKEN) {
+            actions.add(button("Other target", "spell-other-target", this::aimOnMap)).size(150, 36).padRight(8);
+        }
+        actions.add(button("Cancel", "spell-cancel", () -> select(selected))).size(132, 36);
+        details.add(actions).padTop(12).row();
         status.setText(targets.isEmpty() ? "No fallen companions nearby. Place their body on the ground."
                 : "Esc cancels without spending mana or reagents.");
     }
@@ -511,13 +516,17 @@ final class SpellbookDialog extends Dialog {
 
     java.util.function.BiConsumer<SpellCasting, Integer> chooseWorldTarget;
 
+    private void aimOnMap() {
+        dismiss();
+        chooseWorldTarget.accept(magic, selected);
+    }
+
     private void cast() {
         if (cast.isDisabled()) {
             return;
         }
         if (SpellCatalog.worldTarget(selected)) {
-            dismiss();
-            chooseWorldTarget.accept(magic, selected);
+            aimOnMap();
         } else if (SpellCatalog.targeted(selected)) {
             targeting = true;
             refresh();
