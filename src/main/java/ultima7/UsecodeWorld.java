@@ -463,6 +463,7 @@ final class UsecodeWorld implements Usecode.World {
 
     void bindScripts(UsecodeScheduler scripts, WorldCollision map) {
         this.scripts = scripts;
+        inventory.map = map;
         for (ObjectEntry actor : actors.values()) {
             actor.equipmentChanged = scripts::equipmentChanged;
         }
@@ -1760,7 +1761,9 @@ final class UsecodeWorld implements Usecode.World {
     }
 
     Inventory inventoryFor(ObjectEntry member) {
-        return new Inventory(inventory.records, member);
+        Inventory result = new Inventory(inventory.records, member);
+        result.map = inventory.map;
+        return result;
     }
 
     void partyMode(ObjectEntry member, int mode) {

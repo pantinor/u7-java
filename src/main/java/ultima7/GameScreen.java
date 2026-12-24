@@ -145,9 +145,7 @@ public class GameScreen extends InputAdapter implements Screen {
     private static final int POINTER_X = TILE_DIM * 52;
     private static final int POINTER_Y = TILE_DIM * 56;
     static final int VIEW_TILES = (int) (MAP_VIEWPORT_DIM / (TILE_DIM * unitScale));
-    // The camera is offset from the Avatar. Leave two extra tiles for sprite overhang.
-    static final int OFFSCREEN_RADIUS = 2 + (int) (Math.max(Math.max(POINTER_X, POINTER_Y),
-            MAP_VIEWPORT_DIM - Math.min(POINTER_X, POINTER_Y)) / (TILE_DIM * unitScale));
+    static final int OFFSCREEN_RADIUS = 2 + (int) (Math.max(Math.max(POINTER_X, POINTER_Y), MAP_VIEWPORT_DIM - Math.min(POINTER_X, POINTER_Y)) / (TILE_DIM * unitScale));
     private final PlayerMovement movement;
     private final WorldCollision collision;
     private final MovementCursor movementCursor;
@@ -178,12 +176,13 @@ public class GameScreen extends InputAdapter implements Screen {
         inventory = new Inventory(game.records, avatar);
         usecodeWorld = new UsecodeWorld(game.regions, inventory);
         usecodeWorld.onProgress(progressNotices::addLast);
+        
         try {
-            npcSimulation = new NpcSimulation(collision,
-                    NpcSchedules.load(game.staticDir.resolve("SCHEDULE.DAT")), usecodeWorld);
+            npcSimulation = new NpcSimulation(collision, NpcSchedules.load(game.staticDir.resolve("SCHEDULE.DAT")), usecodeWorld);
         } catch (IOException | IllegalArgumentException exception) {
             throw new IllegalStateException("Unable to load original NPC schedules", exception);
         }
+        
         try {
             scripts = new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")), game.flags,
                     usecodeWorld, collision, this::presentScript, this::log);
@@ -195,6 +194,7 @@ public class GameScreen extends InputAdapter implements Screen {
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load Usecode", exception);
         }
+        
         avatarStatus = new AvatarStatus(avatar, usecodeWorld, npcSimulation, progressNotices::addLast);
         frame = new GameFrame(game.whitePixel());
         peek = new AreaPeek(game, MAP_VIEWPORT_DIM, unitScale);
@@ -691,7 +691,9 @@ public class GameScreen extends InputAdapter implements Screen {
     @Override
     public boolean keyDown(int keycode) {
         if (peek.viewingCrystalBall()) {
-            if (keycode == Keys.ESCAPE || keycode == Keys.ENTER || keycode == Keys.SPACE) peek.dismiss();
+            if (keycode == Keys.ESCAPE || keycode == Keys.ENTER || keycode == Keys.SPACE) {
+                peek.dismiss();
+            }
             return true;
         }
         if (conversation.choosingBook()) {
@@ -1133,7 +1135,7 @@ public class GameScreen extends InputAdapter implements Screen {
         if (target != null && target.npc != null) {
             for (ObjectEntry member : usecodeWorld.partyMembers()) {
                 if (member == target) {
-                    return new Inventory(game.records, member).store(item, member);
+                    return usecodeWorld.inventoryFor(member).store(item, member);
                 }
             }
             return "Cannot give items to that character.";
@@ -1597,6 +1599,7 @@ public class GameScreen extends InputAdapter implements Screen {
 
     @Override
     public void dispose() {
+        npcSimulation.close();
         if (saves != null) {
             saves.dispose();
         }

@@ -108,6 +108,27 @@ public class EggEncounterTest {
         }
     }
 
+    @Test public void removingItemFromPedestalTriggersOriginOnlyAfterSuccessfulMove() throws Exception {
+        try (var f = new NpcSimulationTest.Fixture(24, 24, NpcSimulation.WAIT, NpcSimulationTest.timetable(new int[0][]))) {
+            bind(f);
+            enter(8, 8);
+            map.record(915).weight = 1;
+            var inventory = world.inventoryFor(avatar);
+            var pedestal = egg(f.data, 10, 0x8465, 15, 1);
+            pedestal.tz = 2;
+            var item = f.data.object(915, 10, 8, 2);
+            assertNotNull(inventory.moveOnMap(item, map, 50, 50, 0));
+            assertFalse(scripts.eggPending(pedestal));
+            assertNull(inventory.store(item, avatar));
+            assertTrue(scripts.eggPending(pedestal));
+            scripts.update(1, 12);
+            assertFalse(scripts.eggPending(pedestal));
+            var second = f.data.object(915, 10, 8, 2);
+            assertNull(inventory.moveOnMap(second, map, 8, 9, 0));
+            assertTrue(scripts.eggPending(pedestal));
+        }
+    }
+
     @Test public void placementAndPickup() throws Exception {
         try (var f = new NpcSimulationTest.Fixture(24, 24, NpcSimulation.WAIT, NpcSimulationTest.timetable(new int[0][]))) {
             bind(f);

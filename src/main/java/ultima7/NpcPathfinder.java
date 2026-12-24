@@ -14,6 +14,18 @@ import ultima7.GameData.ShapeRecord;
 final class NpcPathfinder {
 
     static final int MAX_NODES = 2048;
+    private static final Direction[] DIRECTIONS = Direction.values();
+
+    static final class PathStep {
+
+        final int x, y, z;
+
+        PathStep(Node node) {
+            x = node.x;
+            y = node.y;
+            z = node.z;
+        }
+    }
 
     static final class Node {
 
@@ -32,6 +44,8 @@ final class NpcPathfinder {
     private ObjectEntry bed;
     private final WorldCollision world;
     private final ActorMotion motion;
+    private final NavigationMap navigation;
+    private final NpcTaskExecutor.Request request;
     private final int gx, gy, gz, tolerance, sx, sy;
     final boolean fromOffscreen;
     private final int radius;
@@ -40,7 +54,7 @@ final class NpcPathfinder {
             .thenComparingInt(n -> n.estimate).thenComparingInt(n -> n.y).thenComparingInt(n -> n.x).thenComparingInt(n -> n.z));
     private final Map<Long, Integer> costs = new HashMap<>();
     boolean done;
-    List<Node> path;
+    List<PathStep> path;
     int expanded;
     ObjectEntry opponent, flankPartner;
 
@@ -59,17 +73,57 @@ final class NpcPathfinder {
     }
 
     NpcPathfinder(WorldCollision world, ActorMotion motion, int x, int y, int z, int tolerance, int entryRadius) {
+        this(world, motion, x, y, z, tolerance, entryRadius, x, y);
+    }
+
+    NpcPathfinder(WorldCollision world, ActorMotion motion, int x, int y, int z, int tolerance,
+            int entryRadius, int centerX, int centerY) {
         this.world = world;
         this.motion = motion;
+        navigation = null;
+        request = null;
         gx = x;
         gy = y;
         gz = z;
         this.tolerance = tolerance;
         radius = entryRadius;
         fromOffscreen = radius > 0;
-        sx = fromOffscreen ? gx : ActorMotion.x(motion.actor);
-        sy = fromOffscreen ? gy : ActorMotion.y(motion.actor);
-        if (!fromOffscreen) addStart(sx, sy, motion.actor.tz);
+        sx = fromOffscreen ? centerX : ActorMotion.x(motion.actor);
+        sy = fromOffscreen ? centerY : ActorMotion.y(motion.actor);
+        if (!fromOffscreen) {
+            addStart(sx, sy, motion.actor.tz);
+        }
+    }
+
+    private NpcPathfinder(NavigationMap navigation, NpcTaskExecutor.Request request) {
+        this.navigation = navigation;
+        this.request = request;
+        world = null;
+        motion = null;
+        gx = request.goalX;
+        gy = request.goalY;
+        gz = request.goalZ;
+        tolerance = request.tolerance;
+        radius = request.radius;
+        fromOffscreen = radius > 0;
+        sx = fromOffscreen ? request.centerX : request.startX;
+        sy = fromOffscreen ? request.centerY : request.startY;
+        if (!fromOffscreen) {
+            addStart(sx, sy, request.startZ);
+        }
+    }
+
+    static List<PathStep> calculate(NavigationMap map, NpcTaskExecutor.Request request) {
+        NpcPathfinder search = new NpcPathfinder(map, request);
+        while (!search.done && !Thread.currentThread().isInterrupted()) {
+            search.advance(64);
+        }
+        return search.path;
+    }
+
+    private int walkingLift(int fromX, int fromY, int z, int x, int y) {
+        return navigation == null ? motion.walkingLift(fromX, fromY, z, x, y, null)
+                : navigation.walkingLift(request, fromX, fromY, z, x, y);
     }
 
     private void addStart(int x, int y, int z) {
@@ -77,14 +131,15 @@ final class NpcPathfinder {
         costs.put(key(x, y, z), 0);
     }
 
-    // Search from all four edges at once. Charge each candidate to the normal path budget.
     private void addEdgeStart() {
         int side = edgeIndex / (2 * radius);
         int offset = edgeIndex++ % (2 * radius) - radius;
-        int x = gx + (side == 0 ? offset : side == 1 ? radius : side == 2 ? -offset : -radius);
-        int y = gy + (side == 0 ? -radius : side == 1 ? offset : side == 2 ? radius : -offset);
-        int z = motion.walkingLift(x, y, gz, x, y, null);
-        if (z >= 0) addStart(x, y, z);
+        int x = sx + (side == 0 ? offset : side == 1 ? radius : side == 2 ? -offset : -radius);
+        int y = sy + (side == 0 ? -radius : side == 1 ? offset : side == 2 ? radius : -offset);
+        int z = walkingLift(x, y, gz, x, y);
+        if (z >= 0) {
+            addStart(x, y, z);
+        }
     }
 
     NpcPathfinder(WorldCollision world, ActorMotion motion, ObjectEntry bed) {
@@ -102,7 +157,9 @@ final class NpcPathfinder {
     }
 
     private boolean canAttack(Node n) {
-        if (tolerance <= 1) return adjacent(world, motion.actor, opponent, n.x, n.y, n.z);
+        if (tolerance <= 1) {
+            return adjacent(world, motion.actor, opponent, n.x, n.y, n.z);
+        }
         return Math.abs(n.z - opponent.tz) <= 1
                 && world.canSeeActorFrom(motion.actor, opponent, tolerance, n.x, n.y, n.z);
     }
@@ -130,20 +187,25 @@ final class NpcPathfinder {
                             : Math.max(Math.abs(n.x - gx), Math.abs(n.y - gy)) <= tolerance && Math.abs(n.z - gz) <= 1) {
                 path = new ArrayList<>();
                 for (Node step = n; step != null && (fromOffscreen || step.previous != null); step = step.previous) {
-                    path.add(step);
+                    path.add(new PathStep(step));
                 }
                 Collections.reverse(path);
                 done = true;
                 break;
             }
-            for (Direction d : Direction.values()) {
+            for (Direction d : DIRECTIONS) {
                 int x = n.x + d.dx, y = n.y + d.dy;
                 if (Math.abs(x - sx) > 64 || Math.abs(y - sy) > 64) {
                     continue;
                 }
-                int z = motion.walkingLift(n.x, n.y, n.z, x, y, null);
+                int z = walkingLift(n.x, n.y, n.z, x, y);
+                if (z < 0 && navigation != null) {
+                    continue;
+                }
                 boolean yielding = z < 0 && world.passActor(motion.actor, n.x, n.y, n.z, x, y, false);
-                if (yielding) z = n.z;
+                if (yielding) {
+                    z = n.z;
+                }
                 ObjectEntry door = null;
                 if (z < 0) {
                     door = doorAt(world, x, y, n.z);
@@ -167,7 +229,6 @@ final class NpcPathfinder {
     }
 
     private int estimate(int x, int y, int z) {
-        // Prefer a different side from our ally, but still accept the front in a doorway.
         if (flankPartner != null && opponent != null && tolerance == 1 && adjacent(world, motion.actor, opponent, x, y, z)) {
             int dot = (x - gx) * (ActorMotion.x(flankPartner) - gx) + (y - gy) * (ActorMotion.y(flankPartner) - gy);
             return dot > 0 ? 32 : dot == 0 ? 8 : 0;

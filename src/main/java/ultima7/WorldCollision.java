@@ -17,6 +17,20 @@ public final class WorldCollision {
     private final List<ShapeRecord> records;
     private NpcSimulation simulation;
     private Consumer<ObjectEntry> onPlacement;
+    interface Departure {
+        void leaving(ObjectEntry item, int toX, int toY, int toLift);
+    }
+    private Departure onDeparture;
+
+    void onDeparture(Departure listener) {
+        onDeparture = listener;
+    }
+
+    void itemLeaving(ObjectEntry item, int x, int y, int lift) {
+        if (onDeparture != null && item.currentChunk != null) {
+            onDeparture.leaving(item, x, y, lift);
+        }
+    }
 
     void onPlacement(Consumer<ObjectEntry> listener) {
         onPlacement = listener;

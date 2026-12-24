@@ -121,13 +121,23 @@ final class EggActivation {
         return false;
     }
 
-    void placed(ObjectEntry item) {
+    void checkItemTriggers(ObjectEntry item, int toX, int toY, int toLift) {
         if (item.egg == null && item.npc == null) {
-            nearby(item, 16, PLACED);
+            nearby(item, 16, PLACED, toX, toY, toLift);
         }
     }
 
+    private static boolean covers(ObjectEntry egg, int tx, int ty, int lift) {
+        int radius = (egg.egg.typeWord >>> 10) & 31;
+        return Math.abs(x(egg) - tx) <= radius && Math.abs(y(egg) - ty) <= radius
+                && Math.abs(egg.tz - lift) < 4;
+    }
+
     private void nearby(ObjectEntry source, int radius, int criterion) {
+        nearby(source, radius, criterion, -1, -1, -1);
+    }
+
+    private void nearby(ObjectEntry source, int radius, int criterion, int toX, int toY, int toLift) {
         int sx = x(source), sy = y(source);
         List<ObjectEntry> targets = new ArrayList<>();
         for (int cy = Math.max(0, sy - radius) / 16; cy <= (sy + radius) / 16; cy++) {
@@ -143,8 +153,11 @@ final class EggActivation {
                         continue;
                     }
                     int distance = Math.max(Math.abs(x(target) - sx), Math.abs(y(target) - sy));
-                    if (distance > radius || criterion == PLACED && (distance > ((data.typeWord >>> 10) & 31)
-                            || Math.abs(target.tz - source.tz) >= 4)) {
+                    if (distance > radius || criterion == PLACED && !covers(target, sx, sy, source.tz)) {
+                        continue;
+                    }
+                    // A move within the same trigger area will already fire on placement.
+                    if (toX >= 0 && covers(target, toX, toY, toLift)) {
                         continue;
                     }
                     if (criterion == EXTERNAL && (data.typeWord & HATCHED) != 0) {

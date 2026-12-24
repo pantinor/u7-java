@@ -289,9 +289,10 @@ final class UsecodeScheduler {
         actors = world.actors();
         creatures = world.encounters(map);
         eggs = new EggActivation(map, this, creatures);
+        map.onDeparture(eggs::checkItemTriggers);
         map.onPlacement(item -> {
             world.registerPlaced(item);
-            eggs.placed(item);
+            eggs.checkItemTriggers(item, -1, -1, -1);
         });
         partyTorch = new PartyTorch(world, this);
         world.bindScripts(this, map);

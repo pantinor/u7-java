@@ -49,7 +49,10 @@ public class NpcSimulationTest {
             a.frame = data.records.get(100).frame(0); return a;
         }
         void run(double seconds) { for (int i = 0; i < Math.ceil(seconds * 20); i++) sim.act(.05f); }
-        @Override public void close() { for (Frame f : allocated) f.bi.dispose(); }
+        @Override public void close() {
+            sim.close();
+            for (Frame f : allocated) f.bi.dispose();
+        }
     }
 
     @Test public void originalScheduleLayoutAndMidnightFallback() {
@@ -128,6 +131,92 @@ public class NpcSimulationTest {
             new ActorMotion(f.data.collision, f.avatar).move(100, 100, 0); f.run(1);
             assertTrue(f.sim.state(f.npc).active);
         }
+    }
+
+    private static NpcSimulation.State waitForSubmission(Fixture f) {
+        var state = f.sim.state(f.npc);
+        for (int i = 0; i < 120 && state.pending == null; i++) f.sim.act(.05f);
+        assertNotNull(state.pending);
+        return state;
+    }
+
+    private static void drainWorker(Fixture f, NpcSimulation.State state) throws InterruptedException {
+        // Freeze game time so the live fallback cannot mask a failed worker search.
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (state.pending != null && System.nanoTime() < deadline) {
+            Thread.sleep(1);
+            f.sim.act(0);
+        }
+        assertNull(state.pending);
+    }
+
+    @Test public void distantNpcWalksIntoViewForANearbyShiftWithoutMovingAvatar() throws Exception {
+        try (Fixture f = new Fixture(90, 90, 10, timetable(new int[][]{{2, 10, 90, 90}, {3, 10, 15, 12}}))) {
+            f.sim.setGameMinutes(539);
+            f.run(4);
+            assertFalse(f.sim.state(f.npc).active);
+            var s = waitForSubmission(f);
+            assertTrue(s.pending.radius > 0);
+            assertEquals(ActorMotion.x(f.npc), 90);
+            drainWorker(f, s);
+            assertNotNull(s.path);
+            assertTrue(CombatAI.distance(f.avatar, f.npc) >= GameScreen.OFFSCREEN_RADIUS);
+            assertTrue(ActorMotion.x(f.npc) < 90);
+            f.run(12);
+            assertFalse(s.travel);
+            assertTrue(Math.abs(ActorMotion.x(f.npc) - 15) <= 3);
+            assertTrue(Math.abs(ActorMotion.y(f.npc) - 12) <= 3);
+            assertEquals(ActorMotion.x(f.avatar), 8);
+            assertEquals(ActorMotion.y(f.avatar), 8);
+        }
+    }
+
+    @Test public void scheduleChangeInvalidatesPendingApproach() {
+        try (Fixture f = new Fixture(90, 90, 10, timetable(new int[][]{{2, 10, 15, 12}}))) {
+            var s = waitForSubmission(f);
+            f.sim.setSchedule(f.npc, NpcSimulation.WAIT);
+            assertNull(s.pending);
+            f.run(12);
+            assertEquals(ActorMotion.x(f.npc), 90);
+            assertEquals(ActorMotion.y(f.npc), 90);
+            assertFalse(s.travel);
+        }
+    }
+
+    @Test public void liveBlockerOverridesWorkerRouteAndTriggersReplan() throws Exception {
+        try (Fixture f = new Fixture(12, 10, 10, timetable(new int[][]{{2, 10, 25, 10}}))) {
+            var s = waitForSubmission(f);
+            f.data.shape(101, true, false, 1, 1, 6);
+            f.data.object(101, 13, 10, 0);
+            drainWorker(f, s);
+            assertEquals(ActorMotion.x(f.npc), 12);
+            assertEquals(s.retries, 1);
+            f.run(12);
+            assertTrue(ActorMotion.x(f.npc) >= 22);
+        }
+    }
+
+    @Test public void navigationUsesOnlyFixedGeometryAndRespectsChunkEdges() {
+        var data = new CollisionTestWorld();
+        data.shape(101, true, false, 2, 1, 6);
+        data.shape(102, false, true, 1, 1, 0);
+        var wall = data.object(101, 16, 8, 0);
+        wall.fixed = true;
+        data.terrain(14, 9, 102);
+        data.object(101, 13, 8, 0); // Movable obstruction, checked at execution.
+        var map = new NavigationMap(data.collision);
+        var request = new NpcTaskExecutor.Request(1, 11, 8, 0, 18, 8, 0, 0, 1, 1, 4, 0, 0, 0);
+        // Changes after construction cannot leak into a running search.
+        data.chunk(16, 8).objects.clear();
+        data.terrain(14, 9, 0);
+        assertEquals(map.walkingLift(request, 14, 8, 0, 15, 8), -1);
+        assertEquals(map.walkingLift(request, 14, 8, 0, 15, 7), -1);
+        assertEquals(map.walkingLift(request, 14, 8, 0, 14, 9), -1);
+        assertEquals(map.walkingLift(request, 11, 8, 0, 12, 8), 0);
+        var route = NpcPathfinder.calculate(map, request);
+        assertNotNull(route);
+        assertTrue(route.stream().anyMatch(step -> step.y != 8));
+        assertEquals(route.get(route.size() - 1).x, 18);
     }
 
     @Test public void partyMembersFollowAndLeaveTheirDailyJobsAlone() {

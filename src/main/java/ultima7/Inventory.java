@@ -20,6 +20,7 @@ final class Inventory {
 
     final List<ShapeRecord> records;
     final ObjectEntry holder;
+    WorldCollision map;
 
     Inventory(List<ShapeRecord> records, ObjectEntry holder) {
         this.records = records;
@@ -370,6 +371,9 @@ final class Inventory {
         ObjectEntry outer = outermost(destination);
         if (outer != outermost(item) && (long) weight(outer) + weight(item) > capacity(outer)) {
             return false;
+        }
+        if (map != null) {
+            map.itemLeaving(item, -1, -1, -1);
         }
         detach(item);
         item.owner = destination;
@@ -860,6 +864,7 @@ final class Inventory {
 
     private void placeAtLift(ObjectEntry item, WorldCollision collision, int x, int y, int destinationLift) {
         GameData.Chunk chunk = collision.chunkAt(x / 16, y / 16);
+        collision.itemLeaving(item, x, y, destinationLift);
         detach(item);
         item.tx = x % 16;
         item.ty = y % 16;
