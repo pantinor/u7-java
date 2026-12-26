@@ -17,9 +17,15 @@ final class ObjectRendering {
     private static final int[] ALTERNATE_POSE = {0, 0, 0, 0, 7, 8, 9, 4, 5, 6, 0, 12, 11, 0, 9, 3};
     private final IdentityHashMap<Frame, Frame> actorSprites = new IdentityHashMap<>();
     private final List<ShapeRecord> records;
+    private final boolean editor;
 
     ObjectRendering(List<ShapeRecord> records) {
+        this(records, false);
+    }
+
+    ObjectRendering(List<ShapeRecord> records, boolean editor) {
         this.records = records;
+        this.editor = editor;
     }
 
     List<ObjectEntry> orderObjects(List<ObjectEntry> objects, float stateTime, Rectangle view) {
@@ -30,7 +36,7 @@ final class ObjectRendering {
         List<OrderingInfo> infos = new ArrayList<>();
         Set<ObjectEntry> unique = Collections.newSetFromMap(new IdentityHashMap<>());
         for (ObjectEntry object : objects) {
-            if (!unique.add(object) || object.hidden || Shapes.isEditorMarker(object.shapeIndex) || object.tz >= cutoffLift) {
+            if (!unique.add(object) || object.hidden || (!editor && Shapes.isEditorMarker(object.shapeIndex)) || object.tz >= cutoffLift) {
                 continue;
             }
             ShapeRecord record = records.get(object.shapeIndex);
@@ -90,7 +96,7 @@ final class ObjectRendering {
     Frame frameFor(ObjectEntry object, float stateTime) {
         ShapeRecord record = records.get(object.shapeIndex);
         if (object.npc == null) {
-            return record.frame(record.anim == null ? object.frameIndex : record.anim.getKeyFrameIndex(stateTime));
+            return record.frame(editor || record.anim == null ? object.frameIndex : record.anim.getKeyFrameIndex(stateTime));
         }
 
         // Use the same sprite for bounds, drawing and picking. Keep the actual frame

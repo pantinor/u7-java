@@ -32,6 +32,17 @@ final class GameDataLoader {
         game = new GameData(staticDir, requiredFile(initialFiles, "FLAGINIT"));
     }
 
+    private GameDataLoader(GameData terrain) {
+        initialFiles = Map.of();
+        game = terrain;
+    }
+
+    static void loadTerrainArt(GameData terrain) throws IOException {
+        GameDataLoader loader = new GameDataLoader(terrain);
+        loader.loadPalettes();
+        loader.loadShapes();
+    }
+
     static GameData newGame(Path staticDir) throws IOException {
         return new GameDataLoader(staticDir).load();
     }
@@ -52,7 +63,6 @@ final class GameDataLoader {
             while (end < 13 && member[end] != 0) {
                 end++;
             }
-            // DOS archives can spell extensionless names with a trailing dot (flaginit.).
             if (end > 0 && member[end - 1] == '.') {
                 end--;
             }
@@ -75,6 +85,7 @@ final class GameDataLoader {
             loadTransforms();
             loadPalettes();
             loadShapes();
+            loadShapeAttributes();
             loadRegions();
             if (save == null) {
                 loadObjects();
@@ -142,7 +153,6 @@ final class GameDataLoader {
             sbb.get(rec.data);
             rec.createTextures(game.dayPalette());
         }
-        loadShapeAttributes();
     }
 
     private void loadShapeAttributes() throws IOException {
@@ -247,8 +257,8 @@ final class GameDataLoader {
                 object.ty = data[p] & 15;
                 object.tz = data[p + 1] & 15;
                 object.shapeIndex = (data[p + 2] & 255) | ((data[p + 3] & 3) << 8);
-                object.frameIndex = (data[p + 3] >> 2) & 31;
-                object.frame = records.get(object.shapeIndex).frames[object.frameIndex];
+                object.frameIndex = (data[p + 3] & 255) >>> 2;
+                object.frame = records.get(object.shapeIndex).frame(object.frameIndex);
                 object.currentChunk = chunk;
                 chunk.objects.add(object);
             }
@@ -338,7 +348,9 @@ final class GameDataLoader {
                 int probability = bb.get() & 0xff;
                 int data1 = read2(bb);
                 e.quality = data1 & 0xff;
-                if (e.shapeIndex == 330) e.readStone(type, probability, e.quality);
+                if (e.shapeIndex == 330) {
+                    e.readStone(type, probability, e.quality);
+                }
                 e.tz = (bb.get() >> 4) & 0xf;
                 int data2 = read2(bb);
                 if (rec.getShapeClass() == ShapeClass.BARGE) {
@@ -396,7 +408,9 @@ final class GameDataLoader {
         if (Files.isRegularFile(file)) {
             try {
                 ByteBuffer archive = readFile(file);
-                if (archive.limit() >= 128) return readFlex(archive);
+                if (archive.limit() >= 128) {
+                    return readFlex(archive);
+                }
             } catch (IOException | IllegalArgumentException ex) {
                 System.err.println("Cannot load " + file + ": " + ex.getMessage());
             }

@@ -2,9 +2,6 @@
 /.settings
 /.classpath
 /.project
-/party.sav
-/test-output
-/sprites-atlas.txt
-/journal.save
 /nbactions.xml
-/saves/
+/saves
+/maps
