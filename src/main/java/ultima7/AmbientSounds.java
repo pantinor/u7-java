@@ -39,7 +39,6 @@ final class AmbientSounds implements AutoCloseable {
         }
     }
 
-    // Keep one voice per effect, even where dozens of shoreline tiles meet.
     private static final class Source {
 
         Sound sound;
@@ -83,8 +82,6 @@ final class AmbientSounds implements AutoCloseable {
     }
 
     private void locate(int shape, int frame, int dx, int dy, int lift, int listenerLift) {
-        // Black Gate shape_info SFX assignments. Share a voice across
-        // shapes using the same loop, retaining the strongest source.
         Source source;
         float gain;
         switch (shape) {
@@ -225,8 +222,6 @@ final class AmbientSounds implements AutoCloseable {
             dy -= (info.get3dYtiles(frame) - 1) / 2;
             lift += info.get3dHeight() * 3 / 4;
         }
-        // Exult measures squared distance in screen tiles, then attenuates
-        // another 8/256 per lift of the listener.
         int dz = lift - listenerLift;
         int sx = 2 * Math.abs(dx) - dz, sy = 2 * Math.abs(dy) - dz;
         int distance = (sx * sx + sy * sy) / 4;
@@ -242,7 +237,6 @@ final class AmbientSounds implements AutoCloseable {
             }
         }
         clock.target = bubbles.target = cave.target = energy.target = poison.target = 0;
-        // Allow for the offset from an object's anchor to its projected center.
         int radius = RANGE + CHUNK;
         for (int cy = Math.max(0, y - radius) / CHUNK; cy <= (y + radius) / CHUNK; cy++) {
             for (int cx = Math.max(0, x - radius) / CHUNK; cx <= (x + radius) / CHUNK; cx++) {
@@ -260,7 +254,6 @@ final class AmbientSounds implements AutoCloseable {
                     for (int col = Math.max(0, -RANGE - dx); col < CHUNK && dx + col <= RANGE; col++) {
                         Shape tile = chunk.shapes[row][col];
                         if (tile != null && tile.shapeIndex != 0) {
-                            // Non-flat terrain is already represented by live objects.
                             GameData.ShapeRecord info = world.record(tile.shapeIndex);
                             if (info == null || info.isRawChunkBits()) {
                                 locate(tile.shapeIndex, tile.frameIndex, dx + col, dy + row, 0, z);
