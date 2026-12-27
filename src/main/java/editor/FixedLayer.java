@@ -12,8 +12,8 @@ import java.util.Map;
 import ultima7.GameData.Chunk;
 import ultima7.GameData.ObjectEntry;
 
-/** Original four-byte IFIX records, grouped by FLEX region and chunk. */
 final class FixedLayer {
+
     static final int REGIONS = 144;
     private static final int DATA = 128 + 256 * 8;
     private final Map<Integer, List<Item>> chunks = new HashMap<>();
@@ -21,6 +21,7 @@ final class FixedLayer {
     private final boolean[] changed = new boolean[REGIONS];
 
     static final class Item extends ObjectEntry {
+
         final int x, y;
         private final int reserved;
 
@@ -54,7 +55,9 @@ final class FixedLayer {
         FixedLayer layer = new FixedLayer();
         for (int region = 0; region < REGIONS; region++) {
             Path path = folder.resolve(file(region));
-            if (!original && Files.notExists(path)) continue; // Legacy terrain-only map.
+            if (!original && Files.notExists(path)) {
+                continue; // Legacy terrain-only map.
+            }
             layer.decode(region, Files.readAllBytes(path));
         }
         return layer;
@@ -67,7 +70,9 @@ final class FixedLayer {
         }
         for (int i = 0; i < 256; i++) {
             int offset = b.getInt(128 + i * 8), length = b.getInt(132 + i * 8);
-            if (length == 0) continue;
+            if (length == 0) {
+                continue;
+            }
             if (offset < DATA || length < 0 || length % 4 != 0 || offset > data.length - length) {
                 throw new IOException("Invalid chunk " + i + " in " + file(region));
             }
@@ -92,7 +97,9 @@ final class FixedLayer {
         List<Item> items = chunks.computeIfAbsent(item.key(), k -> new ArrayList<>());
         for (Item old : items) {
             if (old.x == item.x && old.y == item.y && old.tz == item.tz
-                    && old.shapeIndex == item.shapeIndex && old.frameIndex == item.frameIndex) return false;
+                    && old.shapeIndex == item.shapeIndex && old.frameIndex == item.frameIndex) {
+                return false;
+            }
         }
         items.add(item);
         changed[item.key() / 256] = true;
@@ -102,7 +109,9 @@ final class FixedLayer {
     int remove(Item item) {
         List<Item> items = chunks.get(item.key());
         for (int i = 0; i < items.size(); i++) {
-            if (items.get(i) != item) continue;
+            if (items.get(i) != item) {
+                continue;
+            }
             items.remove(i);
             changed[item.key() / 256] = true;
             return i;
@@ -118,11 +127,14 @@ final class FixedLayer {
 
     boolean replace(Item before, Item after, EditHistory history) {
         if (before.x == after.x && before.y == after.y && before.tz == after.tz
-                && before.shapeIndex == after.shapeIndex && before.frameIndex == after.frameIndex) return false;
+                && before.shapeIndex == after.shapeIndex && before.frameIndex == after.frameIndex) {
+            return false;
+        }
         for (Item item : at(after.x / 16, after.y / 16)) {
             if (item != before && item.x == after.x && item.y == after.y && item.tz == after.tz
-                    && item.shapeIndex == after.shapeIndex && item.frameIndex == after.frameIndex)
+                    && item.shapeIndex == after.shapeIndex && item.frameIndex == after.frameIndex) {
                 throw new IllegalArgumentException("That object is already there.");
+            }
         }
         Item next = new Item(after.x, after.y, before.reserved | after.tz, after.shapeIndex, after.frameIndex);
         int oldIndex = remove(before);
@@ -141,16 +153,25 @@ final class FixedLayer {
 
     byte[] encode(int region) {
         byte[] source = archives[region];
-        if (!changed[region] && source != null) return source;
+        if (!changed[region] && source != null) {
+            return source;
+        }
         int bytes = DATA;
-        for (int i = 0; i < 256; i++) bytes += chunks.getOrDefault(region * 256 + i, List.of()).size() * 4;
+        for (int i = 0; i < 256; i++) {
+            bytes += chunks.getOrDefault(region * 256 + i, List.of()).size() * 4;
+        }
         ByteBuffer b = ByteBuffer.allocate(bytes).order(ByteOrder.LITTLE_ENDIAN);
-        if (source != null) b.put(source, 0, 128);
-        else b.putInt(80, 0xffff1a00).putInt(84, 256).putInt(88, 0xcc);
+        if (source != null) {
+            b.put(source, 0, 128);
+        } else {
+            b.putInt(80, 0xffff1a00).putInt(84, 256).putInt(88, 0xcc);
+        }
         b.position(DATA);
         for (int i = 0; i < 256; i++) {
             List<Item> items = chunks.get(region * 256 + i);
-            if (items == null || items.isEmpty()) continue;
+            if (items == null || items.isEmpty()) {
+                continue;
+            }
             b.putInt(128 + i * 8, b.position());
             b.putInt(132 + i * 8, items.size() * 4);
             for (Item item : items) {

@@ -69,6 +69,10 @@ public class U7MapRenderer implements MapRenderer, Disposable {
         return visibility.getCutoffLift() < 31;
     }
 
+    boolean isObserverInDungeon() {
+        return visibility.getDungeonLift() > 0;
+    }
+
     void setDraggedObject(ObjectEntry object) {
         draggedObject = object;
     }

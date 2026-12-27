@@ -74,6 +74,8 @@ public class GameScreen extends InputAdapter implements Screen {
     private final ObjectEntry[] impactTargets = new ObjectEntry[impacts.length];
     private final double[] impactTimes = new double[impacts.length];
     private final CombatSounds combatSounds;
+    private final GameMusic music;
+    private final AmbientSounds ambience;
     private final GuardianSpeech guardianSpeech;
     private final java.util.ArrayDeque<String> progressNotices = new java.util.ArrayDeque<>();
     private int nextImpact;
@@ -171,18 +173,19 @@ public class GameScreen extends InputAdapter implements Screen {
         this.ending = ending;
         this.loader = loader;
         this.game = game;
+        this.music = music;
         collision = new WorldCollision(game.regions, game.records);
         avatar = findAvatar();
         inventory = new Inventory(game.records, avatar);
         usecodeWorld = new UsecodeWorld(game.regions, inventory);
         usecodeWorld.onProgress(progressNotices::addLast);
-        
+
         try {
             npcSimulation = new NpcSimulation(collision, NpcSchedules.load(game.staticDir.resolve("SCHEDULE.DAT")), usecodeWorld);
         } catch (IOException | IllegalArgumentException exception) {
             throw new IllegalStateException("Unable to load original NPC schedules", exception);
         }
-        
+
         try {
             scripts = new UsecodeScheduler(new Usecode(game.staticDir.resolve("USECODE")), game.flags,
                     usecodeWorld, collision, this::presentScript, this::log);
@@ -194,7 +197,7 @@ public class GameScreen extends InputAdapter implements Screen {
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load Usecode", exception);
         }
-        
+
         avatarStatus = new AvatarStatus(avatar, usecodeWorld, npcSimulation, progressNotices::addLast);
         frame = new GameFrame(game.whitePixel());
         peek = new AreaPeek(game, MAP_VIEWPORT_DIM, unitScale);
@@ -245,6 +248,7 @@ public class GameScreen extends InputAdapter implements Screen {
         }
 
         combatSounds = new CombatSounds(game, Gdx.audio);
+        ambience = new AmbientSounds(collision, combatSounds);
         guardianSpeech = new GuardianSpeech(game.staticDir, Gdx.audio);
         usecodeWorld.voice = track -> guardianSpeech.play(track, music.effectsVolume());
         npcSimulation.combat.onSound(id -> combatSounds.play(id, music.effectsVolume()));
@@ -488,6 +492,7 @@ public class GameScreen extends InputAdapter implements Screen {
     }
 
     private void suspendWorld() {
+        ambience.stop();
         worldSuspended = true;
         pauseHeld = false;
         if (spellbook != null) {
@@ -638,6 +643,11 @@ public class GameScreen extends InputAdapter implements Screen {
         renderer.setAtmosphere(usecodeWorld.weather, minute, npcSimulation.elapsedSeconds());
         renderer.selectActors(interfacePaused() || tactics.member == avatar ? null : tactics.member, interfacePaused() ? null : tactics.target);
         renderer.render(Gdx.input.isKeyPressed(Keys.TAB) && !worldPaused());
+        if (!worldSuspended) {
+            ambience.update(delta, ActorMotion.x(observer), ActorMotion.y(observer), observer.tz,
+                    minute / 60 % 24, weather, renderer.isObserverInside(), renderer.isObserverInDungeon(),
+                    music.isPlaying(), music.effectsVolume());
+        }
         updateMapHover(Gdx.input.getX(), Gdx.input.getY());
         Rectangle panel = GameFrame.panelBounds(viewport.getWorldWidth(), viewport.getWorldHeight(), MAP_SCREEN_X, MAP_SCREEN_Y, MAP_VIEWPORT_DIM);
         conversation.fit(panel);
@@ -1608,6 +1618,7 @@ public class GameScreen extends InputAdapter implements Screen {
         spellSprites.dispose();
         peek.dispose();
         movementCursor.dispose();
+        ambience.close();
         combatSounds.close();
         guardianSpeech.close();
         renderer.dispose();

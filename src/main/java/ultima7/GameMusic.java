@@ -15,7 +15,7 @@ class GameMusic {
     private static final int MENU = 3;
     private Path directory;
     private final ExecutorService audio = Executors.newSingleThreadExecutor(r -> new Thread(r, "Ultima MIDI"));
-    private Sequencer player;
+    private volatile Sequencer player;
     private Synthesizer synth;
     private volatile int current = -1;
     private boolean paused, unavailable;
@@ -52,6 +52,11 @@ class GameMusic {
 
     int track() {
         return current;
+    }
+
+    boolean isPlaying() {
+        Sequencer active = player;
+        return volume > 0 && active != null && active.isRunning();
     }
 
     private void start(String archive, int track, boolean loop) {
@@ -217,7 +222,9 @@ class GameMusic {
     private static Sequence readXmi(ByteBuffer data, int index) throws InvalidMidiDataException, IOException {
         while (data.remaining() >= 8) {
             int type = data.getInt(), size = data.getInt();
-            if (size < 0 || size > data.remaining()) throw new IOException("Invalid XMI chunk");
+            if (size < 0 || size > data.remaining()) {
+                throw new IOException("Invalid XMI chunk");
+            }
             if (type == 0x464f524d || type == 0x43415420) { // FORM or CAT
                 data.getInt();
             } else if (type == 0x45564e54 && index-- == 0) { // EVNT
@@ -230,7 +237,9 @@ class GameMusic {
                     if (status < 128) {
                         tick += status;
                     } else if (status >= 0xf0) {
-                        if (status == 0xff && (data.get() & 255) == 0x2f) break;
+                        if (status == 0xff && (data.get() & 255) == 0x2f) {
+                            break;
+                        }
                         int length = variable(data);
                         data.position(data.position() + length);
                     } else {
@@ -256,7 +265,9 @@ class GameMusic {
         for (int i = 0; i < 4 && data.hasRemaining(); i++) {
             int b = data.get() & 255;
             value = (value << 7) | (b & 127);
-            if (b < 128) return value;
+            if (b < 128) {
+                return value;
+            }
         }
         throw new IOException("Invalid XMI length");
     }

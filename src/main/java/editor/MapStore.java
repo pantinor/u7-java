@@ -6,8 +6,8 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
-/** Only direct children of the project's maps directory are writable. */
 final class MapStore {
+
     private final Path root, assets;
 
     MapStore(Path project, Path assets) throws IOException {
@@ -44,7 +44,9 @@ final class MapStore {
         for (int i = 0; i < FixedLayer.REGIONS; i++) {
             replace(folder.resolve(FixedLayer.file(i)), objects.encode(i));
         }
-        if (initial != null) replace(folder.resolve("INITGAME.DAT"), initial);
+        if (initial != null) {
+            replace(folder.resolve("INITGAME.DAT"), initial);
+        }
         terrain.save(folder);
     }
 

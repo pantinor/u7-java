@@ -13,8 +13,8 @@ import ultima7.GameData.ObjectEntry;
 import ultima7.Shapes;
 import editor.FixedLayer.Item;
 
-/** Projection operates in unscaled, top-down U7 pixels. One lift is half a tile. */
 final class FixedTool {
+
     private final FixedLayer layer;
     private final IregLayer movable;
     private final ChunkPalette art;
@@ -23,7 +23,10 @@ final class FixedTool {
     private final int[] allShapes, movableShapes;
     int index, frame, lift, ceiling = 15;
     boolean visible = true;
-    enum Placement { AUTO, IFIX, IREG }
+
+    enum Placement {
+        AUTO, IFIX, IREG
+    }
     Placement placement = Placement.AUTO;
     boolean showIreg = true;
     private List<ObjectEntry> ordered = List.of();
@@ -43,8 +46,12 @@ final class FixedTool {
     }
 
     static Placement automatic(int shape, Shapes.ShapeClass kind) {
-        if (Shapes.isEditorMarker(shape)) return null;
-        if (IregLayer.placeable(kind)) return Placement.IREG;
+        if (Shapes.isEditorMarker(shape)) {
+            return null;
+        }
+        if (IregLayer.placeable(kind)) {
+            return Placement.IREG;
+        }
         switch (kind) {
             case HUMAN:
             case MONSTER:
@@ -103,22 +110,32 @@ final class FixedTool {
 
     private void order(float x, float y, float w, float h, boolean scenery) {
         if (cachedVisible == visible && cachedIreg == showIreg && cachedScenery == scenery && cachedCeiling == ceiling
-                && cached.contains(x, y) && cached.contains(x + w, y + h)) return;
+                && cached.contains(x, y) && cached.contains(x + w, y + h)) {
+            return;
+        }
         cached.set(x - 128, y - 128, w + 256, h + 256);
         List<ObjectEntry> items = new ArrayList<>();
         int x0 = Math.max(0, (int) (x / 128) - 3), y0 = Math.max(0, (int) (y / 128) - 3);
         for (int cy = y0; cy < map.height && cy <= (y + h) / 128 + 4; cy++) {
             for (int cx = x0; cx < map.width && cx <= (x + w) / 128 + 4; cx++) {
-                if (scenery) art.addScenery(items, map.get(cx, cy), cx, cy);
+                if (scenery) {
+                    art.addScenery(items, map.get(cx, cy), cx, cy);
+                }
                 if (showIreg) {
                     for (IregLayer.Item item : movable.at(cx, cy)) {
                         if (!item.trigger() && !Shapes.isEditorMarker(item.shapeIndex)
-                                && (item.frameIndex & 31) < art.frames(item.shapeIndex)) items.add(item);
+                                && (item.frameIndex & 31) < art.frames(item.shapeIndex)) {
+                            items.add(item);
+                        }
                     }
                 }
-                if (!visible) continue;
+                if (!visible) {
+                    continue;
+                }
                 for (Item item : layer.at(cx, cy)) {
-                    if ((item.frameIndex & 31) < art.frames(item.shapeIndex)) items.add(item);
+                    if ((item.frameIndex & 31) < art.frames(item.shapeIndex)) {
+                        items.add(item);
+                    }
                 }
             }
         }
@@ -136,32 +153,47 @@ final class FixedTool {
 
     void revealDestination() {
         Placement target = destination();
-        if (target == null) return;
-        if (target == Placement.IREG) showIreg = true;
-        else visible = true;
+        if (target == null) {
+            return;
+        }
+        if (target == Placement.IREG) {
+            showIreg = true;
+        } else {
+            visible = true;
+        }
         ceiling = Math.max(ceiling, lift);
     }
 
     ObjectEntry hit(float x, float y) {
-        if (cachedCeiling < 0) return null;
+        if (cachedCeiling < 0) {
+            return null;
+        }
         for (int i = ordered.size() - 1; i >= 0; i--) {
             ObjectEntry item = ordered.get(i);
-            if (!(visible && item instanceof Item) && !(showIreg && item instanceof IregLayer.Item)) continue;
+            if (!(visible && item instanceof Item) && !(showIreg && item instanceof IregLayer.Item)) {
+                continue;
+            }
             Sprite s = art.sprite(item.shapeIndex, item.frameIndex);
             if (item.tz <= ceiling && s.contains((int) Math.floor(x) - origin(ChunkPalette.tileX(item), item.tz) + s.left,
-                    (int) Math.floor(y) - origin(ChunkPalette.tileY(item), item.tz) + s.above)) return item;
+                    (int) Math.floor(y) - origin(ChunkPalette.tileY(item), item.tz) + s.above)) {
+                return item;
+            }
         }
         return null;
     }
 
     boolean pick(float x, float y) {
         ObjectEntry item = hit(x, y);
-        if (item == null) return false;
+        if (item == null) {
+            return false;
+        }
         Placement source = item.fixed ? Placement.IFIX : Placement.IREG;
         Placement mode = placement == Placement.AUTO && automatic(item.shapeIndex, art.kind(item.shapeIndex)) == source
                 ? Placement.AUTO : source;
         int found = Arrays.binarySearch(mode == Placement.IREG ? movableShapes : allShapes, item.shapeIndex);
-        if (found < 0) return false;
+        if (found < 0) {
+            return false;
+        }
         selectLayer(mode);
         index = found;
         frame = item.frameIndex;
@@ -177,9 +209,13 @@ final class FixedTool {
     boolean edit(float px, float py, boolean erase, EditHistory history) {
         if (erase) {
             ObjectEntry target = hit(px, py);
-            if (target == null) return false;
+            if (target == null) {
+                return false;
+            }
             if (target instanceof IregLayer.Item) {
-                if (!movable.change((IregLayer.Item) target, null, history)) return false;
+                if (!movable.change((IregLayer.Item) target, null, history)) {
+                    return false;
+                }
             } else {
                 Item item = (Item) target;
                 int position = layer.remove(item);
@@ -187,13 +223,19 @@ final class FixedTool {
             }
         } else {
             int x = tile(px, lift), y = tile(py, lift);
-            if (!active() || !fits(x, y)) return false;
+            if (!active() || !fits(x, y)) {
+                return false;
+            }
             if (destination() == Placement.IREG) {
                 IregLayer.Item item = movable.create(null, shapes[index], frame, x, y, lift);
-                if (!movable.change(null, item, history)) return false;
+                if (!movable.change(null, item, history)) {
+                    return false;
+                }
             } else {
                 Item item = new Item(x, y, lift, shapes[index], frame);
-                if (!layer.add(item)) return false;
+                if (!layer.add(item)) {
+                    return false;
+                }
                 history.record(() -> layer.remove(item), () -> layer.add(item));
             }
         }
@@ -208,7 +250,9 @@ final class FixedTool {
     }
 
     void render(Batch batch, float left, float top, float panX, float panY, float w, float h, float zoom, boolean scenery) {
-        if (!visible && !showIreg && !scenery) return;
+        if (!visible && !showIreg && !scenery) {
+            return;
+        }
         order(panX / zoom, panY / zoom, w / zoom, h / zoom, scenery);
         for (ObjectEntry item : ordered) {
             draw(batch, art.sprite(item.shapeIndex, item.frameIndex), ChunkPalette.tileX(item), ChunkPalette.tileY(item), item.tz,

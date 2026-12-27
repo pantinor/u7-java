@@ -133,12 +133,71 @@ public final class AdlibEffect {
         return new AdlibEffect(record).render(hold);
     }
 
+    // BG uses both 60000 and 0xffff for sustained effects.
+    private static boolean sustained(byte[] record) {
+        if (record == null || record.length < 60) return false;
+        ByteBuffer header = ByteBuffer.wrap(record).order(ByteOrder.LITTLE_ENDIAN);
+        int hold = header.getChar(2);
+        return header.getChar(0) == record.length && (hold == 60000 || hold == 0xffff);
+    }
+
+    // Effect 82 doubles as a daytime call. Its sustained AdLib envelope
+    // doesn't release on its own, so fade the final 100 ms explicitly.
+    public static byte[] renderCall(byte[] record) {
+        if (!sustained(record)) return render(record);
+        byte[] pcm = new AdlibEffect(record).render(TICKS / 3 + 1, 0);
+        if (pcm == null) return null;
+        ByteBuffer samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN);
+        int end = RATE / 3, fade = RATE / 10;
+        for (int i = 0; i < fade; i++) {
+            int pos = 2 * (end - 1 - i);
+            samples.putShort(pos, (short) (samples.getShort(pos) * i / fade));
+        }
+        return java.util.Arrays.copyOf(pcm, end * 2);
+    }
+
+    public static byte[] renderLoop(byte[] record) {
+        if (!sustained(record)) return render(record);
+
+        // Leave the release out of the loop. Blend the last 100 ms into the
+        // beginning, then wrap directly into the sample following that blend.
+        byte[] pcm = new AdlibEffect(record).render(4 * TICKS + 1, 0);
+        if (pcm == null) return null;
+        ByteBuffer samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN);
+        int end = 4 * RATE, fade = RATE / 10;
+        for (int i = 0; i < fade; i++) {
+            int tail = 2 * (end - fade + i);
+            int mixed = samples.getShort(tail) * (fade - i) + samples.getShort(2 * i) * i;
+            samples.putShort(tail, (short) (mixed / fade));
+        }
+        // Balance sustained loops around -24 dB RMS. Limit boost to 3x and
+        // leave peak headroom even on effects with brief loud transients.
+        double energy = 0;
+        int peak = 0;
+        for (int i = fade; i < end; i++) {
+            int sample = samples.getShort(2 * i);
+            energy += sample * sample;
+            peak = Math.max(peak, Math.abs(sample));
+        }
+        if (peak > 0) {
+            double gain = Math.min(3, Math.min(28000.0 / peak, 2068 / Math.sqrt(energy / (end - fade))));
+            for (int i = fade; i < end; i++) {
+                samples.putShort(2 * i, (short) Math.round(samples.getShort(2 * i) * gain));
+            }
+        }
+        return java.util.Arrays.copyOfRange(pcm, 2 * fade, 2 * end);
+    }
+
     private byte[] render(int hold) {
+        return render(hold, 3 * TICKS);
+    }
+
+    private byte[] render(int hold, int releaseTicks) {
         ByteArrayOutputStream pcm = new ByteArrayOutputStream();
         int[] samples = new int[4 * (RATE / TICKS + 1)];
         start(false);
         // Bound malformed or non-terminating release scripts.
-        for (int tick = 0; tick < hold + 3 * TICKS; tick++) {
+        for (int tick = 0; tick < hold + releaseTicks; tick++) {
             if (Thread.currentThread().isInterrupted()) {
                 return null;
             }

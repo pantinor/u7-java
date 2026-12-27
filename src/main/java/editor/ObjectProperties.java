@@ -18,8 +18,8 @@ import ultima7.Shapes;
 import ultima7.Shapes.ShapeClass;
 import editor.IregLayer.Item;
 
-/** All nested dialogs edit a private draft. Only the outer Apply changes the map. */
 final class ObjectProperties extends Dialog {
+
     private final Skin ui;
     private final ChunkPalette art;
     private final ChunkMap map;
@@ -80,7 +80,8 @@ final class ObjectProperties extends Dialog {
         inventory.setFlickScroll(false);
         inventory.setOverscroll(false, false);
         inventory.addListener(new InputListener() {
-            @Override public void enter(InputEvent e, float x, float y, int pointer, Actor from) {
+            @Override
+            public void enter(InputEvent e, float x, float y, int pointer, Actor from) {
                 // Dialog.hide restores focus before the fade ends. Don't take it back.
                 Actor focus = getStage().getScrollFocus();
                 if (focus != null && focus.isDescendantOf(ObjectProperties.this)) {
@@ -92,7 +93,9 @@ final class ObjectProperties extends Dialog {
         count.setColor(Color.GOLD);
         editItem = action("Edit item", () -> child(contents.getSelectedIndex()));
         removeItem = action("Remove", () -> {
-            if (draft.children.isEmpty()) return;
+            if (draft.children.isEmpty()) {
+                return;
+            }
             int i = contents.getSelectedIndex();
             draft.children.remove(i);
             draft.updateContents();
@@ -116,14 +119,19 @@ final class ObjectProperties extends Dialog {
         int current = 0;
         for (int i = 0; i < ids.length; i++) {
             names[i] = name(ids[i]) + "   #" + ids[i];
-            if (ids[i] == object.shapeIndex) current = i;
+            if (ids[i] == object.shapeIndex) {
+                current = i;
+            }
         }
         choices.setItems(names);
         choices.setMaxListCount(8);
         choices.setSelectedIndex(current);
         choices.addListener(new ChangeListener() {
-            @Override public void changed(ChangeEvent event, Actor actor) {
-                if (shape.getText().equals(ids[choices.getSelectedIndex()].toString())) return;
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                if (shape.getText().equals(ids[choices.getSelectedIndex()].toString())) {
+                    return;
+                }
                 frame.setText("0");
                 shape.setText(ids[choices.getSelectedIndex()].toString());
             }
@@ -134,9 +142,13 @@ final class ObjectProperties extends Dialog {
         Table position = new Table(skin);
         position.defaults().left().padRight(8);
         for (String caption : new String[]{"Shape", "Frame", depth == 0 ? "World X" : "Bag X",
-                depth == 0 ? "World Y" : "Bag Y", "Lift"}) position.add(caption);
+            depth == 0 ? "World Y" : "Bag Y", "Lift"}) {
+            position.add(caption);
+        }
         position.row();
-        for (TextField input : new TextField[]{shape, frame, x, y, lift}) position.add(input).size(94, 32);
+        for (TextField input : new TextField[]{shape, frame, x, y, lift}) {
+            position.add(input).size(94, 32);
+        }
         body.add(position).padTop(6).row();
         body.add(fields).width(510).minHeight(60).padTop(8).row();
         body.add(error).width(510).height(36).row();
@@ -145,10 +157,13 @@ final class ObjectProperties extends Dialog {
                 .button(new TextButton("Apply", ui, "emphasis"), true).key(Keys.ESCAPE, false);
         getButtonTable().padBottom(10);
         ChangeListener update = new ChangeListener() {
-            @Override public void changed(ChangeEvent event, Actor actor) {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
                 if (actor == shape && !shape.getText().isEmpty()) {
                     int i = Arrays.asList(ids).indexOf(Integer.valueOf(shape.getText()));
-                    if (i >= 0) choices.setSelectedIndex(i);
+                    if (i >= 0) {
+                        choices.setSelectedIndex(i);
+                    }
                 }
                 refresh();
             }
@@ -170,7 +185,9 @@ final class ObjectProperties extends Dialog {
     private static int read(TextField field, String name, int min, int max) {
         if (!field.getText().isEmpty()) {
             int n = Integer.parseInt(field.getText());
-            if (n >= min && n <= max) return n;
+            if (n >= min && n <= max) {
+                return n;
+            }
         }
         throw new IllegalArgumentException(name + " must be " + min + " to " + max + ".");
     }
@@ -181,15 +198,19 @@ final class ObjectProperties extends Dialog {
 
     private int shapeId() {
         int id = read(shape, "Shape", 0, 1023);
-        if (Arrays.binarySearch(art.shapes(), id) < 0) throw new IllegalArgumentException("Choose an object shape ID.");
+        if (Arrays.binarySearch(art.shapes(), id) < 0) {
+            throw new IllegalArgumentException("Choose an object shape ID.");
+        }
         return id;
     }
 
     private int frameId(int id) {
         int f = read(frame, "Frame", 0, 63);
         int last = art.frames(id) - 1;
-        if ((f & 31) > last) throw new IllegalArgumentException("Frame must be 0 to " + last
-                + " or reflected frame 32 to " + (32 + last) + ".");
+        if ((f & 31) > last) {
+            throw new IllegalArgumentException("Frame must be 0 to " + last
+                    + " or reflected frame 32 to " + (32 + last) + ".");
+        }
         return f;
     }
 
@@ -252,7 +273,9 @@ final class ObjectProperties extends Dialog {
             temporary.setChecked(same && draft.data.length == 10 && (draft.data[6] & 1) != 0);
             row.add(temporary);
         }
-        if (!container) return;
+        if (!container) {
+            return;
+        }
         fields.add(count).left().padTop(10).padBottom(4).row();
         fields.add(inventory).size(500, 60).left().row();
         Table buttons = new Table(ui);
@@ -267,7 +290,10 @@ final class ObjectProperties extends Dialog {
     private TextButton action(String label, Runnable task) {
         TextButton b = new TextButton(label, ui, "editor");
         b.addListener(new ChangeListener() {
-            @Override public void changed(ChangeEvent event, Actor actor) { task.run(); }
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                task.run();
+            }
         });
         return b;
     }
@@ -277,21 +303,25 @@ final class ObjectProperties extends Dialog {
         for (int i = 0; i < items.length; i++) {
             Item item = draft.children.get(i);
             items[i] = (i + 1) + ".  " + name(item.shapeIndex) + "  #" + item.shapeIndex
-                    + (item.container() ? "   (" + item.children.size() + " inside)" :
-                    item.kind == ShapeClass.QUANTITY ? "   x " + item.quantity() : "   frame " + item.frameIndex);
+                    + (item.container() ? "   (" + item.children.size() + " inside)"
+                    : item.kind == ShapeClass.QUANTITY ? "   x " + item.quantity() : "   frame " + item.frameIndex);
         }
         count.setText("Contents   /   " + items.length + (items.length == 1 ? " item" : " items"));
         contents.setItems(items);
         editItem.setDisabled(items.length == 0);
         removeItem.setDisabled(items.length == 0);
-        if (items.length > 0) contents.setSelectedIndex(selected);
+        if (items.length > 0) {
+            contents.setSelectedIndex(selected);
+        }
         visibleRows = 0;
     }
 
     @Override
     public void act(float delta) {
         super.act(delta);
-        if (getStage() == null) return;
+        if (getStage() == null) {
+            return;
+        }
         boolean resizeList = inventory.getParent() == fields
                 && (visibleRows == 0 || stageHeight != getStage().getHeight());
         if (resizeList) {
@@ -321,12 +351,20 @@ final class ObjectProperties extends Dialog {
     }
 
     private void child(int index) {
-        if (depth >= 64) { error.setText("Container depth limit reached."); return; }
-        if (index >= draft.children.size()) return;
+        if (depth >= 64) {
+            error.setText("Container depth limit reached.");
+            return;
+        }
+        if (index >= draft.children.size()) {
+            return;
+        }
         Item source = index < 0 ? layer.create(null, 644, 0, 255, 255, 0) : draft.children.get(index);
         new ObjectProperties(ui, art, map, layer, source, depth + 1, edited -> {
-            if (index < 0) draft.children.add((Item) edited);
-            else draft.children.set(index, (Item) edited);
+            if (index < 0) {
+                draft.children.add((Item) edited);
+            } else {
+                draft.children.set(index, (Item) edited);
+            }
             draft.updateContents();
             listContents(index < 0 ? draft.children.size() - 1 : index);
         }).show(getStage());
@@ -334,7 +372,9 @@ final class ObjectProperties extends Dialog {
 
     @Override
     protected void result(Object answer) {
-        if (!Boolean.TRUE.equals(answer)) return;
+        if (!Boolean.TRUE.equals(answer)) {
+            return;
+        }
         try {
             int id = shapeId(), f = frameId(id);
             int tx = read(x, "X", 0, depth == 0 ? map.width * 16 - 1 : 255);
@@ -347,7 +387,9 @@ final class ObjectProperties extends Dialog {
             Item item = layer.create(draft, id, f, tx, ty, z);
             if (item.kind == ShapeClass.QUANTITY) {
                 int count = read(value, "Quantity", 1, 127);
-                if (count != item.quantity()) item.setQuality(count);
+                if (count != item.quantity()) {
+                    item.setQuality(count);
+                }
                 item.setFlag(128, take.isChecked());
             } else if (item.kind != ShapeClass.QUALITY_FLAGS && item.kind != ShapeClass.SPELLBOOK
                     && item.kind != ShapeClass.VIRTUE_STONE) {
@@ -362,9 +404,12 @@ final class ObjectProperties extends Dialog {
                 extended.prefix = item.prefix;
                 item = extended;
             }
-            if (item.data.length == 10)
+            if (item.data.length == 10) {
                 item.data[6] = (byte) (item.data[6] & ~1 | (temporary.isChecked() ? 1 : 0));
-            if (item.container() && !draft.container()) item.updateContents();
+            }
+            if (item.container() && !draft.container()) {
+                item.updateContents();
+            }
             commit.accept(item);
         } catch (IllegalArgumentException e) {
             error.setText(e.getMessage());

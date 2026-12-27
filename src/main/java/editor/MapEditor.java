@@ -32,12 +32,12 @@ import utils.FreeTypeSkin;
 
 public final class MapEditor extends ApplicationAdapter {
 
-    private static final Path PROJECT = Path.of(System.getProperty("u7.project", ".")).toAbsolutePath().normalize();
+    private static final Path PROJECT = Path.of(".").toAbsolutePath().normalize();
     private static final Path MAPS = PROJECT.resolve("maps");
     private MapStore store;
     private FixedLayer fixed;
     private IregLayer movable;
-    
+
     private Stage stage;
     private Skin skin;
     private TextButton.TextButtonStyle standard, selectedStyle;
@@ -126,7 +126,6 @@ public final class MapEditor extends ApplicationAdapter {
             windowWidth = Gdx.graphics.getWidth();
             windowHeight = Gdx.graphics.getHeight();
         }
-        // Borderless fullscreen avoids switching the monitor's video mode.
         Gdx.graphics.setUndecorated(!fullscreen);
         if (Gdx.graphics.setWindowedMode(fullscreen ? windowWidth : desktop.width,
                 fullscreen ? windowHeight : desktop.height)) {
@@ -256,7 +255,9 @@ public final class MapEditor extends ApplicationAdapter {
                 fixed = FixedLayer.load(folder, false);
                 Path saved = folder.resolve("INITGAME.DAT");
                 blank = Files.notExists(saved);
-                if (!blank) archive = saved;
+                if (!blank) {
+                    archive = saved;
+                }
             }
             movable = new IregLayer(Files.readAllBytes(archive), palette::kind, blank);
             Pixmap pixels = new Pixmap(map.width, map.height, Pixmap.Format.RGBA8888);
@@ -374,6 +375,7 @@ public final class MapEditor extends ApplicationAdapter {
     }
 
     private final class Board extends Widget {
+
         final EditHistory history;
         final TextButton undoButton = button("Undo", () -> replay(false));
         final TextButton redoButton = button("Redo", () -> replay(true));
@@ -391,9 +393,14 @@ public final class MapEditor extends ApplicationAdapter {
         }
 
         private void replay(boolean forward) {
-            if (forward ? !history.canRedo() : !history.canUndo()) return;
-            if (forward) history.redo();
-            else history.undo();
+            if (forward ? !history.canRedo() : !history.canUndo()) {
+                return;
+            }
+            if (forward) {
+                history.redo();
+            } else {
+                history.undo();
+            }
             tool.invalidate();
             updateHistory();
         }
@@ -454,7 +461,9 @@ public final class MapEditor extends ApplicationAdapter {
             boolean visible = active / columns >= firstRow && active / columns < firstRow + visibleRows;
             firstRow = firstRow * columns / value;
             columns = value;
-            if (visible) firstRow = Math.max(firstRow, active / columns - visibleRows + 1);
+            if (visible) {
+                firstRow = Math.max(firstRow, active / columns - visibleRows + 1);
+            }
             clamp();
             refresh();
         }
@@ -520,7 +529,9 @@ public final class MapEditor extends ApplicationAdapter {
             number.setMessageText("Name or ID");
             number.setMaxLength(40);
             number.setTextFieldListener((field, c) -> {
-                if (c == '\r' || c == '\n') findShape(field.getText());
+                if (c == '\r' || c == '\n') {
+                    findShape(field.getText());
+                }
             });
             options.add(number).width(130);
             options.add(button("Go", () -> findShape(number.getText()))).width(44);
@@ -539,7 +550,9 @@ public final class MapEditor extends ApplicationAdapter {
 
         private void findShape(String query) {
             String term = query.trim().toUpperCase(java.util.Locale.ROOT).replace(' ', '_');
-            if (term.isEmpty()) return;
+            if (term.isEmpty()) {
+                return;
+            }
             int match = -1;
             for (int step = 1; step <= tool.shapes.length; step++) {
                 int i = (tool.index + step) % tool.shapes.length;
@@ -549,7 +562,9 @@ public final class MapEditor extends ApplicationAdapter {
                     match = i;
                     break;
                 }
-                if (match < 0 && label.contains(term)) match = i;
+                if (match < 0 && label.contains(term)) {
+                    match = i;
+                }
             }
             if (match < 0) {
                 details.setText("No match on this layer.");
@@ -582,13 +597,18 @@ public final class MapEditor extends ApplicationAdapter {
             limitLabel.setText("Show 0 to " + tool.ceiling);
             frameLabel.setText("Frame " + tool.frame);
             Placement target = tool.destination();
-            details.setColor(inspecting || target == null ? Color.WHITE :
-                    target == Placement.IFIX ? Color.CYAN : Color.YELLOW);
-            if (inspecting) details.setText("Edit visible IFIX and IREG objects");
-            else if (target == null) details.setText("Auto cannot place #" + tool.shapes[tool.index]
-                    + " (" + palette.kind(tool.shapes[tool.index]) + "). Choose IFIX for scenery only.");
-            else if (!tool.active()) details.setText("Click Place to show " + target + " at lift " + tool.lift);
-            else details.setText(target + "   /   " + tool.description());
+            details.setColor(inspecting || target == null ? Color.WHITE
+                    : target == Placement.IFIX ? Color.CYAN : Color.YELLOW);
+            if (inspecting) {
+                details.setText("Edit visible IFIX and IREG objects");
+            } else if (target == null) {
+                details.setText("Auto cannot place #" + tool.shapes[tool.index]
+                        + " (" + palette.kind(tool.shapes[tool.index]) + "). Choose IFIX for scenery only.");
+            } else if (!tool.active()) {
+                details.setText("Click Place to show " + target + " at lift " + tool.lift);
+            } else {
+                details.setText(target + "   /   " + tool.description());
+            }
             options.setVisible(shapeMode);
             Table tools = (Table) options.getParent();
             tools.getCell(options).height(shapeMode ? 30 : 0);
@@ -599,25 +619,36 @@ public final class MapEditor extends ApplicationAdapter {
 
         private void mode(boolean edit) {
             inspecting = edit;
-            if (!edit) tool.revealDestination();
+            if (!edit) {
+                tool.revealDestination();
+            }
             stage.setKeyboardFocus(null);
             refresh();
         }
 
         private void selectLayer(Placement placement) {
             tool.selectLayer(placement);
-            if (placement == Placement.IFIX) tool.visible = true;
-            if (placement == Placement.IREG) tool.showIreg = true;
+            if (placement == Placement.IFIX) {
+                tool.visible = true;
+            }
+            if (placement == Placement.IREG) {
+                tool.showIreg = true;
+            }
             firstRow = tool.index / columns;
             mode(inspecting);
         }
 
         private void switchTab(boolean objects) {
-            if (shapeMode) firstShape = firstRow * columns;
-            else firstChunk = firstRow * columns;
+            if (shapeMode) {
+                firstShape = firstRow * columns;
+            } else {
+                firstChunk = firstRow * columns;
+            }
             firstRow = (objects ? firstShape : firstChunk) / columns;
             shapeMode = objects;
-            if (!objects) terrain = true;
+            if (!objects) {
+                terrain = true;
+            }
             stage.setKeyboardFocus(null);
             refresh();
         }
@@ -660,7 +691,9 @@ public final class MapEditor extends ApplicationAdapter {
                     || x >= map.width * 16 || y >= map.height * 16) {
                 x = y = z = -1;
             }
-            if (x == lastX && y == lastY && z == lastZ) return;
+            if (x == lastX && y == lastY && z == lastZ) {
+                return;
+            }
             lastX = x;
             lastY = y;
             lastZ = z;
@@ -668,11 +701,15 @@ public final class MapEditor extends ApplicationAdapter {
         }
 
         private void edit(float x, float y, boolean erase) {
-            if (x < panelWidth() || x >= getWidth() || y < 0 || y >= getHeight()) return;
+            if (x < panelWidth() || x >= getWidth() || y < 0 || y >= getHeight()) {
+                return;
+            }
             if (shapeMode) {
                 if (inspecting && !erase) {
                     ObjectEntry target = tool.hit(worldX(x), worldY(y));
-                    if (target != null) properties(target);
+                    if (target != null) {
+                        properties(target);
+                    }
                     return;
                 }
                 float px = worldX(x), py = worldY(y);
@@ -685,8 +722,9 @@ public final class MapEditor extends ApplicationAdapter {
                     tool.revealDestination();
                     refresh();
                 }
-                if (tool.edit(px, py, erase, history)) updateHistory();
-                else if (!erase) {
+                if (tool.edit(px, py, erase, history)) {
+                    updateHistory();
+                } else if (!erase) {
                     details.setText(tool.fits(FixedTool.tile(px, tool.lift), FixedTool.tile(py, tool.lift))
                             ? "This shape is already here at lift " + tool.lift
                             : "Move the entire footprint inside the map.");
@@ -751,7 +789,9 @@ public final class MapEditor extends ApplicationAdapter {
                             tool.index = id;
                             tool.frame = 0;
                             mode(false);
-                        } else selected = id;
+                        } else {
+                            selected = id;
+                        }
                         dragging = true;
                     } else if (button == Buttons.LEFT && (Gdx.input.isKeyPressed(Keys.SHIFT_LEFT)
                             || Gdx.input.isKeyPressed(Keys.SHIFT_RIGHT))) {
@@ -803,7 +843,9 @@ public final class MapEditor extends ApplicationAdapter {
 
                 @Override
                 public boolean scrolled(InputEvent e, float x, float y, float dx, float dy) {
-                    if (stage.getActors().peek() != root) return false;
+                    if (stage.getActors().peek() != root) {
+                        return false;
+                    }
                     int step = dy > 0 ? 1 : -1;
                     if (x < panelWidth()) {
                         firstRow += step * 2;
@@ -904,8 +946,12 @@ public final class MapEditor extends ApplicationAdapter {
                 float offset = shapeMode ? tool.lift * size / 32f : 0;
                 grid(batch, top, size / 16, offset, tileColor, 1, .55f);
             }
-            if (chunkGrid.isChecked()) grid(batch, top, size, 0, chunkColor, 1, .9f);
-            if (superGrid.isChecked()) grid(batch, top, size * 16, 0, superColor, 2, 1);
+            if (chunkGrid.isChecked()) {
+                grid(batch, top, size, 0, chunkColor, 1, .9f);
+            }
+            if (superGrid.isChecked()) {
+                grid(batch, top, size * 16, 0, superColor, 2, 1);
+            }
             batch.setColor(Color.WHITE);
         }
 

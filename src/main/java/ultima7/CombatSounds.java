@@ -35,15 +35,35 @@ final class CombatSounds implements AutoCloseable {
                 ids.add(shape.monster.attackSound);
             }
         }
-        for (int id : ids) load(id);
+        for (int id : ids) {
+            load(id);
+        }
     }
 
     private Sound load(int id) {
-        if (id < 0 || id >= bank.size() || bank.get(id) == null) return null;
+        if (id < 0 || id >= bank.size() || bank.get(id) == null) {
+            return null;
+        }
         return sounds.computeIfAbsent(id, key -> {
             byte[] pcm = AdlibEffect.render(bank.get(key));
             return pcm == null ? null : audio.newSound(new PcmWave(pcm, AdlibEffect.RATE));
         });
+    }
+
+    Sound newAmbientEffect(int id) {
+        if (id < 0 || id >= bank.size()) {
+            return null;
+        }
+        byte[] pcm = id == 82 ? AdlibEffect.renderCall(bank.get(id)) : AdlibEffect.render(bank.get(id));
+        return pcm == null ? null : audio.newSound(new PcmWave(pcm, AdlibEffect.RATE));
+    }
+
+    Sound newLoop(int id) {
+        if (id < 0 || id >= bank.size()) {
+            return null;
+        }
+        byte[] pcm = AdlibEffect.renderLoop(bank.get(id));
+        return pcm == null ? null : audio.newSound(new PcmWave(pcm, AdlibEffect.RATE));
     }
 
     static List<byte[]> loadBank(Path directory) {
@@ -51,7 +71,9 @@ final class CombatSounds implements AutoCloseable {
     }
 
     void play(int effect, float volume) {
-        if (volume <= 0) return;
+        if (volume <= 0) {
+            return;
+        }
         Sound sound = load(effect);
         if (sound != null) {
             sound.play(volume);
